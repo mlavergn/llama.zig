@@ -33,13 +33,13 @@
 
 const std = @import("std");
 const mtmd = @import("mtmd");
-const llama = @import("llama");
 const common_chat = @import("common_chat");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
 const json = @import("json");
+const ggml = @import("ggml");
 
 const ResultQueue = mod.queue.Response(*mod.result.Result);
 
@@ -70,7 +70,7 @@ const child_addr = "127.0.0.1";
 const stream_lookup_timeout_ms = 250;
 
 fn timeMs() i64 {
-    return llama.impl.llama_c.ggml_time_ms();
+    return ggml.runtime.ggml_time_ms();
 }
 
 // -----------------------------------------------------------------------------
@@ -2908,7 +2908,7 @@ fn serverStateFromStr(str: []const u8) mod.context.ServerState {
     if (std.mem.eql(u8, str, "loading")) return .loading;
     if (std.mem.eql(u8, str, "ready")) return .ready;
     if (std.mem.eql(u8, str, "sleeping")) return .sleeping;
-    _ = llama.impl.llama_c.ggml_abort("tools/server/server-common.h", 838, "GGML_ASSERT(%s) failed", "false && \"invalid server_state string\"");
+    _ = ggml.runtime.ggml_abort("tools/server/server-common.h", 838, "GGML_ASSERT(%s) failed", "false && \"invalid server_state string\"");
     unreachable;
 }
 

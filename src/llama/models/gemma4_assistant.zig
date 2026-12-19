@@ -13,6 +13,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_gemma4_assistant`'s `load_arch_hparams`
 /// (models/gemma4-assistant.cpp:3 @1579b0254).
@@ -116,22 +117,22 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const cp = b.cparams;
     const n_embd_backbone: i64 = hp.nEmbdInp();
 
-    var inp_tokens: *llama.impl.llama_c.ggml_tensor = undefined;
-    var inp_embd: *llama.impl.llama_c.ggml_tensor = undefined;
-    var inp_h: *llama.impl.llama_c.ggml_tensor = undefined;
+    var inp_tokens: *ggml.types.ggml_tensor = undefined;
+    var inp_embd: *ggml.types.ggml_tensor = undefined;
+    var inp_h: *ggml.types.ggml_tensor = undefined;
     {
         const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/gemma4-assistant.cpp", 92, "out of memory");
         inp.* = .{ .n_embd = n_embd_backbone, .n_embd_state = n_embd_backbone };
 
-        inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.ubatch.n_tokens);
+        inp.tokens = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, b.ubatch.n_tokens);
         b.cb(inp.tokens.?, "inp_tokens", -1);
-        llama.impl.llama_c.ggml_set_input(inp.tokens);
+        ggml.ops.ggml_set_input(inp.tokens.?);
         inp_tokens = inp.tokens.?;
         b.res.t_inp_tokens = inp.tokens;
 
-        inp.embd = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_embd_backbone, b.ubatch.n_tokens);
+        inp.embd = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, n_embd_backbone, b.ubatch.n_tokens);
         b.cb(inp.embd.?, "inp_embd", -1);
-        llama.impl.llama_c.ggml_set_input(inp.embd);
+        ggml.ops.ggml_set_input(inp.embd.?);
         inp_embd = inp.embd.?;
         b.res.t_inp_embd = inp.embd;
 
@@ -146,14 +147,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const ctx_other: *const llama.context.Context = @ptrCast(@alignCast(cp.ctx_other.?));
     const model_other = ctx_other.getModel();
 
-    var x: *llama.impl.llama_c.ggml_tensor = if (b.ubatch.token != null) llama.impl.llama_c.ggml_get_rows(ctx, model_other.tok_embd, inp_tokens) else inp_embd;
-    x = llama.impl.llama_c.ggml_scale(ctx, x, stdlib.libm.sqrtfInt(n_embd_backbone));
+    var x: *ggml.types.ggml_tensor = if (b.ubatch.token != null) ggml.ops.ggml_get_rows(ctx, model_other.tok_embd.?, inp_tokens) else inp_embd;
+    x = ggml.ops.ggml_scale(ctx, x, stdlib.libm.sqrtfInt(n_embd_backbone));
     b.cb(x, "inp_embd_target", -1);
 
-    const xh: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, x, inp_h, 0);
+    const xh: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, x, inp_h, 0);
     b.cb(xh, "inp_xh", -1);
 
-    var cur: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(model.nextn_proj_pre.?, xh);
+    var cur: *ggml.types.ggml_tensor = b.buildLoraMm(model.nextn_proj_pre.?, xh);
     b.cb(cur, "pre_proj", -1);
 
     const inp_attn = b.buildAttnInpKvIswa();
@@ -174,7 +175,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur_norm, "attn_norm", il);
 
         var Qcur = b.buildLoraMm(layer.wq.?, cur_norm);
-        Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, n_head, b.n_tokens);
+        Qcur = ggml.ops.ggml_reshape_3d(ctx, Qcur, n_embd_head, n_head, b.n_tokens);
         Qcur = b.buildNorm(Qcur, layer.attn_q_norm, null, .rms, il);
         b.cb(Qcur, "Qcur_normed", il);
 
@@ -184,14 +185,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, null, null, null, null, null, hp.f_attention_scale, il);
 
         if (il == b.n_layer_nextn - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
         }
 
         cur = b.buildNorm(cur, layer.attn_post_norm, null, .rms, il);
         b.cb(cur, "attn_post_norm", il);
 
-        const attn_out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        const attn_out: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
         b.cb(attn_out, "attn_out", il);
 
         cur = b.buildNorm(attn_out, layer.ffn_norm, null, .rms, il);
@@ -203,9 +204,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, -1);
         b.cb(cur, "ffn_post_norm", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, attn_out);
+        cur = ggml.ops.ggml_add(ctx, cur, attn_out);
 
-        cur = llama.impl.llama_c.ggml_mul(ctx, cur, layer.out_scale);
+        cur = ggml.ops.ggml_mul(ctx, cur, layer.out_scale.?);
         b.cb(cur, "out_scaled", il);
 
         inpL = cur;
@@ -219,11 +220,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(logits, "result_output", -1);
     b.res.t_logits = logits;
 
-    const h_next: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(model.nextn_proj_post.?, cur);
+    const h_next: *ggml.types.ggml_tensor = b.buildLoraMm(model.nextn_proj_post.?, cur);
     b.cb(h_next, "h_nextn", -1);
     b.res.t_h_nextn = h_next;
 
-    llama.impl.llama_c.ggml_build_forward_expand(b.gf, h_next);
+    ggml.graph.ggml_build_forward_expand(b.gf, h_next);
 }
 
 // -----------------------------------------------------------------------------

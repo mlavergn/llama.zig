@@ -31,9 +31,9 @@ fn u(x: i64) u64 {
 }
 
 /// Ports `ggml_cuda_out_prod` (out-prod.cu:27 @1579b0254).
-pub fn outProd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn outProd(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     const ne00 = src0.ne[0];
     const ne01 = src0.ne[1];
@@ -56,9 +56,9 @@ pub fn outProd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tenso
     const nb2 = dst.nb[2];
     const nb3 = dst.nb[3];
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type  == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "dst->type  == GGML_TYPE_F32");
 
     ggml.impl.assert(ne01 == ne11, "ne01 == ne11");
     ggml.impl.assert(ne0 == ne00, "ne0 == ne00");

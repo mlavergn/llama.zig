@@ -28,6 +28,43 @@ const ggml = @import("../module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
+// -----------------------------------------------------------------------------
+// ggml-cpu.h
+//
+// The header's declarations, in the C ABI's shapes: enums are the
+// integer type and constants C gives them, struct fields keep `[*c]`.
+
+/// Ports `struct ggml_cplan` (ggml-cpu.h:12 @1579b0254).
+pub const ggml_cplan = extern struct {
+    work_size: usize = 0,
+    work_data: [*c]u8 = null,
+    n_threads: c_int = 0,
+    threadpool: ?*ggml.types.ggml_threadpool = null,
+    abort_callback: ggml.types.ggml_abort_callback = null,
+    abort_callback_data: ?*anyopaque = null,
+    use_ref: bool = false,
+};
+
+/// Ports `enum ggml_numa_strategy` (ggml-cpu.h:28 @1579b0254).
+pub const ggml_numa_strategy = c_uint;
+pub const GGML_NUMA_STRATEGY_DISABLED: c_int = 0;
+pub const GGML_NUMA_STRATEGY_DISTRIBUTE: c_int = 1;
+pub const GGML_NUMA_STRATEGY_ISOLATE: c_int = 2;
+pub const GGML_NUMA_STRATEGY_NUMACTL: c_int = 3;
+pub const GGML_NUMA_STRATEGY_MIRROR: c_int = 4;
+pub const GGML_NUMA_STRATEGY_COUNT: c_int = 5;
+
+/// Ports `ggml_vec_dot_t` (ggml-cpu.h:114 @1579b0254).
+pub const ggml_vec_dot_t = ?*const fn (n: c_int, noalias s: [*c]f32, bs: usize, noalias x: ?*const anyopaque, bx: usize, noalias y: ?*const anyopaque, by: usize, nrc: c_int) callconv(.c) void;
+
+/// Ports `struct ggml_type_traits_cpu` (ggml-cpu.h:117 @1579b0254).
+pub const ggml_type_traits_cpu = extern struct {
+    from_float: ggml.types.ggml_from_float_t = null,
+    vec_dot: ggml_vec_dot_t = null,
+    vec_dot_type: ggml.types.ggml_type = std.mem.zeroes(ggml.types.ggml_type),
+    nrows: i64 = 0,
+};
+
 /// Ports `CACHE_LINE_SIZE` (ops.h:17 @1579b0254), the non-POWER, non-s390x arm.
 pub const cache_line_size = 64;
 
@@ -75,7 +112,7 @@ pub const Threadpool = struct {
     cond: stdlib.sync.Condition,
 
     cgraph: ?*const ggml.impl.CGraph,
-    cplan: ?*const ggml.impl.ggml_c.ggml_cplan,
+    cplan: ?*const ggml.cpu.defs.ggml_cplan,
 
     /// Holds both the graph counter and the active thread count: the low
     /// `n_threads_bits` are the thread count, the rest a monotonic graph id.
@@ -96,7 +133,7 @@ pub const Threadpool = struct {
     prio: i32,
     poll: u32,
 
-    ec: ggml.impl.ggml_c.enum_ggml_status,
+    ec: ggml.types.ggml_status,
 };
 
 /// Ports `struct ggml_compute_state` (ggml-cpu.c:517 @1579b0254), the per-thread half of
@@ -106,7 +143,7 @@ pub const ComputeState = struct {
     last_graph: c_int,
     pending: bool,
 
-    cpumask: [ggml.impl.ggml_c.GGML_MAX_N_THREADS]bool,
+    cpumask: [ggml.types.GGML_MAX_N_THREADS]bool,
     threadpool: *Threadpool,
     ith: c_int,
 };
@@ -155,7 +192,7 @@ pub const UnaryLocals = struct {
     /// - `dst`: the result, supplying the unsuffixed names.
     ///
     /// Return: the sixteen locals, by value.
-    pub fn of(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) UnaryLocals {
+    pub fn of(src0: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor) UnaryLocals {
         return .{
             .ne00 = src0.ne[0],
             .ne01 = src0.ne[1],
@@ -222,7 +259,7 @@ pub const TernaryLocals = struct {
     /// - `dst`: the result, supplying the unsuffixed names.
     ///
     /// Return: the thirty-two locals, by value.
-    pub fn of(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, src2: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) TernaryLocals {
+    pub fn of(src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, src2: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor) TernaryLocals {
         return .{
             .ne00 = src0.ne[0],
             .ne01 = src0.ne[1],
@@ -301,7 +338,7 @@ pub const BinaryLocals = struct {
     /// - `dst`: the result, supplying the unsuffixed names.
     ///
     /// Return: the twenty-four locals, by value.
-    pub fn of(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) BinaryLocals {
+    pub fn of(src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor) BinaryLocals {
         return .{
             .ne00 = src0.ne[0],
             .ne01 = src0.ne[1],

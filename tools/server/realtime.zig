@@ -43,6 +43,7 @@ const stdlib = @import("stdlib");
 const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 /// `nullptr`, in an object's list.
 const jnull: json.Value = .null;
@@ -177,7 +178,7 @@ pub const Deps = struct {
     params: *const tools_common.params.Params,
     mctx: ?*mtmd.mtmd.Context,
     cap: *const mtmd.helper.Cap,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
 };
 
 /// `req.should_stop`'s kin: the reader's stop test.
@@ -1511,11 +1512,11 @@ pub const RealtimeSlot = struct {
     err_msg: []const u8 = "",
     err_type: mod.common.ErrorType = .server,
 
-    ctx: ?*llama.impl.llama_c.llama_context,
-    model: ?*const llama.impl.llama_c.llama_model,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    ctx: ?*llama.api.types.llama_context,
+    model: ?*const llama.api.types.llama_model,
+    vocab: ?*const llama.api.types.llama_vocab,
     mctx: ?*mtmd.mtmd.Context,
-    seq_id: llama.impl.llama_c.llama_seq_id,
+    seq_id: llama.api.types.llama_seq_id,
     n_ctx: i32,
     sampling: tools_common.params.Sampling, // `sampling_arena`'s
     sampling_arena: std.heap.ArenaAllocator,
@@ -1524,18 +1525,18 @@ pub const RealtimeSlot = struct {
     index: usize,
 
     ops: std.ArrayList(Op) = .empty,
-    n_past: llama.impl.llama_c.llama_pos = 0, // positions of the conversation in the sequence
+    n_past: llama.api.types.llama_pos = 0, // positions of the conversation in the sequence
     responding: bool = false,
     cancelled: bool = false,
     n_predict: i32 = 0,
     n_decoded: i32 = 0,
-    sampled: llama.impl.llama_c.llama_token = mod.common.token_null, // next text token of the response, sampled right after the slot's own decode
+    sampled: llama.api.types.llama_token = mod.common.token_null, // next text token of the response, sampled right after the slot's own decode
 
     stream: ?*mtmd.mtmd.AudioStream = null, // the audio of the open turn, or of the whole response of a full duplex model
     gen: ?*mtmd.helper_gen.GenAudio = null, // set if the model generates audio
     h_state: std.ArrayList(f32) = .empty, // hidden state that the gen-audio pipeline steps from
     smpl: ?*tools_common.sampling.Sampler = null,
-    preserved: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // special tokens of the response that go out as text (tool calls)
+    preserved: std.ArrayList(llama.api.types.llama_token) = .empty, // special tokens of the response that go out as text (tool calls)
 
     // full duplex: one frame per update(), h_state holds the embedding of the generated audio for the next row
     duplex: bool = false,
@@ -1545,7 +1546,7 @@ pub const RealtimeSlot = struct {
     const duplex_discard_div: i32 = 6;
 
     /// Ports the constructor of `server_realtime_slot` (server-realtime.cpp:1062 @1579b0254).
-    pub fn create(ctx: ?*llama.impl.llama_c.llama_context, mctx: ?*mtmd.mtmd.Context, seq_id: llama.impl.llama_c.llama_seq_id, n_ctx: i32, params: *const tools_common.params.Sampling, queue_results: *mod.context.ResultQueue, id_task: c_int, index: usize) !*RealtimeSlot {
+    pub fn create(ctx: ?*llama.api.types.llama_context, mctx: ?*mtmd.mtmd.Context, seq_id: llama.api.types.llama_seq_id, n_ctx: i32, params: *const tools_common.params.Sampling, queue_results: *mod.context.ResultQueue, id_task: c_int, index: usize) !*RealtimeSlot {
         const self = try std.heap.c_allocator.create(RealtimeSlot);
         const model = llama.api.context.llama_get_model(ctx);
         self.* = .{
@@ -1647,7 +1648,7 @@ pub const RealtimeSlot = struct {
 
     /// Ports `decode` (server-realtime.cpp:1112 @1579b0254): appends tokens or
     /// embedding rows to the conversation, logits of the last one if asked.
-    fn decode(self: *RealtimeSlot, tokens: ?[*]const llama.impl.llama_c.llama_token, rows: ?[*]const f32, n: i32, logits_last: bool) !bool {
+    fn decode(self: *RealtimeSlot, tokens: ?[*]const llama.api.types.llama_token, rows: ?[*]const f32, n: i32, logits_last: bool) !bool {
         const n_embd: usize = @intCast(llama.api.model.llama_model_n_embd_inp(self.model));
         const n_batch: i32 = @intCast(llama.api.context.llama_n_batch(self.ctx));
         // a full duplex model attends to a sliding window, its stream has no end
@@ -1658,10 +1659,10 @@ pub const RealtimeSlot = struct {
         defer batch.deinit();
         var i: i32 = 0;
         while (i < n) : (i += 1) {
-            const pos: llama.impl.llama_c.llama_pos = self.n_past + i;
+            const pos: llama.api.types.llama_pos = self.n_past + i;
             const output = logits_last and i == n - 1;
             if (rows) |r| {
-                const e: llama.impl.llama_c.llama_embd = .{ .data = r + @as(usize, @intCast(i)) * n_embd, .n_rows = 1, .n_embd = n_embd };
+                const e: llama.api.types.llama_embd = .{ .data = r + @as(usize, @intCast(i)) * n_embd, .n_rows = 1, .n_embd = n_embd };
                 _ = batch.addEmbd(e, @ptrCast(&pos), self.seq_id, output);
             } else {
                 _ = batch.add(tokens.?[@intCast(i)], pos, self.seq_id, output);
@@ -1670,7 +1671,7 @@ pub const RealtimeSlot = struct {
         i = 0;
         while (i < n) : (i += n_batch) {
             const n_cur = @min(n_batch, n - i);
-            if (llama.api.context.llama_process(self.ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.getSubBatch(i, n_cur)) != 0) {
+            if (llama.api.context.llama_process(self.ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.getSubBatch(i, n_cur)) != 0) {
                 return self.fail("failed to decode the conversation", .server);
             }
         }
@@ -1782,8 +1783,8 @@ pub const RealtimeSlot = struct {
     /// (tool calls).
     ///
     /// Return: owned by `a`.
-    fn piece(self: *const RealtimeSlot, a: std.mem.Allocator, tok: llama.impl.llama_c.llama_token) ![]const u8 {
-        const p = std.mem.indexOfScalar(llama.impl.llama_c.llama_token, self.preserved.items, tok) != null;
+    fn piece(self: *const RealtimeSlot, a: std.mem.Allocator, tok: llama.api.types.llama_token) ![]const u8 {
+        const p = std.mem.indexOfScalar(llama.api.types.llama_token, self.preserved.items, tok) != null;
         if (p or !llama.api.vocab.llama_vocab_is_control(self.vocab, tok)) {
             return tools_common.common.tokenToPiece(a, self.vocab, tok, p);
         }
@@ -1926,7 +1927,7 @@ pub const RealtimeSlot = struct {
             return true;
         }
         if (n != 1) {
-            _ = llama.impl.llama_c.ggml_abort("server-realtime.cpp", 1340, "GGML_ASSERT(%s) failed", "n == 1");
+            _ = ggml.runtime.ggml_abort("server-realtime.cpp", 1340, "GGML_ASSERT(%s) failed", "n == 1");
         }
 
         // the model was trained on streams no longer than its window, so it always saw their start (it acts as an attention sink)

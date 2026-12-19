@@ -165,31 +165,37 @@ fn dlClose(handle: *anyopaque) void {
 /// library. So the handle is recorded and never closed, which is what this
 /// plain pointer does without pretending otherwise.
 /// `ggml_backend_metal_reg`: the port's Metal host layer, which every Metal
-/// build compiles. `ggml_backend_cpu_reg` comes through the `@cImport`.
+/// build compiles. `ggml_backend_cpu_reg` is the CPU backend's.
 /// `ggml_backend_cuda_reg`, from `ggml-cuda.h`: the port's or, with
 /// `-Dcuda-port=false`, upstream's, whichever the build links.
-extern fn ggml_backend_cuda_reg() mod.impl.ggml_c.ggml_backend_reg_t;
+const ggml_backend_cuda_reg: *const fn () callconv(.c) mod.backend.ggml_backend_reg_t = if (config.cuda_port)
+    &mod.cuda.backend.reg
+else
+    @extern(*const fn () callconv(.c) mod.backend.ggml_backend_reg_t, .{ .name = "ggml_backend_cuda_reg" });
 
 /// `ggml_backend_vk_reg`, from `ggml-vulkan.h`: the port's or, with
 /// `-Dvulkan-port=false`, upstream's, whichever the build links.
-extern fn ggml_backend_vk_reg() mod.impl.ggml_c.ggml_backend_reg_t;
+const ggml_backend_vk_reg: *const fn () callconv(.c) mod.backend.ggml_backend_reg_t = if (config.vulkan_port)
+    &mod.vulkan.backend.reg
+else
+    @extern(*const fn () callconv(.c) mod.backend.ggml_backend_reg_t, .{ .name = "ggml_backend_vk_reg" });
 
 /// `ggml_backend_blas_reg`: the port's (`blas.zig`), or with
 /// `-Dblas-port=false` upstream's `ggml-blas.cpp`, found by name.
-const ggml_backend_blas_reg: *const fn () callconv(.c) mod.impl.ggml_c.ggml_backend_reg_t = if (config.blas_port)
+const ggml_backend_blas_reg: *const fn () callconv(.c) mod.backend.ggml_backend_reg_t = if (config.blas_port)
     &mod.blas.ggml_backend_blas_reg
 else
-    @extern(*const fn () callconv(.c) mod.impl.ggml_c.ggml_backend_reg_t, .{ .name = "ggml_backend_blas_reg" });
+    @extern(*const fn () callconv(.c) mod.backend.ggml_backend_reg_t, .{ .name = "ggml_backend_blas_reg" });
 
 const Entry = struct {
-    reg: mod.impl.ggml_c.ggml_backend_reg_t,
+    reg: mod.backend.ggml_backend_reg_t,
     handle: ?*anyopaque,
 };
 
 /// Mirrors `struct ggml_backend_registry` (src/ggml-backend-reg.cpp:119 @1579b0254).
 const Registry = struct {
     backends: std.ArrayList(Entry) = .empty,
-    devices: std.ArrayList(mod.impl.ggml_c.ggml_backend_dev_t) = .empty,
+    devices: std.ArrayList(mod.backend.ggml_backend_dev_t) = .empty,
 
     /// Ports `ggml_backend_registry`'s constructor
     /// (src/ggml-backend-reg.cpp:123 @1579b0254).
@@ -225,7 +231,7 @@ const Registry = struct {
     /// - `handle`: the shared library it came from, or null for a built-in.
     ///
     /// Return: nothing.
-    fn registerBackend(self: *Registry, reg: mod.impl.ggml_c.ggml_backend_reg_t, handle: ?*anyopaque) void {
+    fn registerBackend(self: *Registry, reg: mod.backend.ggml_backend_reg_t, handle: ?*anyopaque) void {
         if (reg == null) return;
 
         for (self.backends.items) |entry| {
@@ -257,7 +263,7 @@ const Registry = struct {
     /// - `device`: the device to add; ignored if already present.
     ///
     /// Return: nothing.
-    fn registerDevice(self: *Registry, device: mod.impl.ggml_c.ggml_backend_dev_t) void {
+    fn registerDevice(self: *Registry, device: mod.backend.ggml_backend_dev_t) void {
         for (self.devices.items) |dev| {
             if (dev == device) return;
         }
@@ -284,7 +290,7 @@ const Registry = struct {
     /// Return: the registered backend, or null if the library would not load,
     /// scored zero, exposed no `ggml_backend_init`, or reported an
     /// incompatible API version.
-    fn loadBackend(self: *Registry, path: [*:0]const u8, silent: bool) mod.impl.ggml_c.ggml_backend_reg_t {
+    fn loadBackend(self: *Registry, path: [*:0]const u8, silent: bool) mod.backend.ggml_backend_reg_t {
         const handle = dlLoadLibrary(path) orelse {
             if (!silent) {
                 mod.impl.logError("%s: failed to load %s: %s\n", .{ "load_backend", path, dlError() });
@@ -300,7 +306,7 @@ const Registry = struct {
         };
 
         if (dlGetSym(handle, "ggml_backend_score")) |sym| {
-            const score_fn: mod.impl.ggml_c.ggml_backend_score_t = @ptrCast(@alignCast(sym));
+            const score_fn: mod.backend.ggml_backend_score_t = @ptrCast(@alignCast(sym));
             if (score_fn.?() == 0) {
                 if (!silent) {
                     mod.impl.logInfo("%s: backend %s is not supported on this system\n", .{ "load_backend", path });
@@ -315,10 +321,10 @@ const Registry = struct {
             }
             return null;
         };
-        const backend_init_fn: mod.impl.ggml_c.ggml_backend_init_t = @ptrCast(@alignCast(init_sym));
+        const backend_init_fn: mod.backend.ggml_backend_init_t = @ptrCast(@alignCast(init_sym));
 
         const reg = backend_init_fn.?();
-        if (reg == null or reg.*.api_version != mod.impl.ggml_c.GGML_BACKEND_API_VERSION) {
+        if (reg == null or reg.*.api_version != mod.backend.GGML_BACKEND_API_VERSION) {
             if (!silent) {
                 if (reg == null) {
                     mod.impl.logError(
@@ -328,7 +334,7 @@ const Registry = struct {
                 } else {
                     mod.impl.logError(
                         "%s: failed to initialize backend from %s: incompatible API version (backend: %d, current: %d)\n",
-                        .{ "load_backend", path, reg.*.api_version, @as(c_int, mod.impl.ggml_c.GGML_BACKEND_API_VERSION) },
+                        .{ "load_backend", path, reg.*.api_version, @as(c_int, mod.backend.GGML_BACKEND_API_VERSION) },
                     );
                 }
             }
@@ -354,7 +360,7 @@ const Registry = struct {
     /// - `silent`: suppress the "not found" message.
     ///
     /// Return: nothing. As in the C++, the library itself is never `dlclose`d.
-    fn unloadBackend(self: *Registry, reg: mod.impl.ggml_c.ggml_backend_reg_t, silent: bool) void {
+    fn unloadBackend(self: *Registry, reg: mod.backend.ggml_backend_reg_t, silent: bool) void {
         const found = for (self.backends.items, 0..) |entry, i| {
             if (entry.reg == reg) break i;
         } else {
@@ -414,12 +420,12 @@ fn getReg() *Registry {
 // Internal API
 
 /// Ports `ggml_backend_register` (src/ggml-backend-reg.cpp:305 @1579b0254).
-pub fn ggml_backend_register(reg: mod.impl.ggml_c.ggml_backend_reg_t) callconv(.c) void {
+pub fn ggml_backend_register(reg: mod.backend.ggml_backend_reg_t) callconv(.c) void {
     getReg().registerBackend(reg, null);
 }
 
 /// Ports `ggml_backend_device_register` (src/ggml-backend-reg.cpp:309 @1579b0254).
-pub fn ggml_backend_device_register(device: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) void {
+pub fn ggml_backend_device_register(device: mod.backend.ggml_backend_dev_t) callconv(.c) void {
     getReg().registerDevice(device);
 }
 
@@ -451,7 +457,7 @@ pub fn ggml_backend_reg_count() callconv(.c) usize {
 /// - `index`: position in registration order; must be in range.
 ///
 /// Return: the backend at `index`. Borrowed; owned by the registry.
-pub fn ggml_backend_reg_get(index: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_reg_t {
+pub fn ggml_backend_reg_get(index: usize) callconv(.c) mod.backend.ggml_backend_reg_t {
     mod.impl.assert(index < ggml_backend_reg_count(), "index < ggml_backend_reg_count()");
     return getReg().backends.items[index].reg;
 }
@@ -462,7 +468,7 @@ pub fn ggml_backend_reg_get(index: usize) callconv(.c) mod.impl.ggml_c.ggml_back
 /// - `name`: backend name, matched case-insensitively.
 ///
 /// Return: the backend, or null if no name matches.
-pub fn ggml_backend_reg_by_name(name: [*:0]const u8) callconv(.c) mod.impl.ggml_c.ggml_backend_reg_t {
+pub fn ggml_backend_reg_by_name(name: [*:0]const u8) callconv(.c) mod.backend.ggml_backend_reg_t {
     var i: usize = 0;
     while (i < ggml_backend_reg_count()) : (i += 1) {
         const reg = ggml_backend_reg_get(i);
@@ -487,7 +493,7 @@ pub fn ggml_backend_dev_count() callconv(.c) usize {
 /// - `index`: position in registration order; must be in range.
 ///
 /// Return: the device at `index`. Borrowed; owned by its backend.
-pub fn ggml_backend_dev_get(index: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_dev_t {
+pub fn ggml_backend_dev_get(index: usize) callconv(.c) mod.backend.ggml_backend_dev_t {
     mod.impl.assert(index < ggml_backend_dev_count(), "index < ggml_backend_dev_count()");
     return getReg().devices.items[index];
 }
@@ -498,7 +504,7 @@ pub fn ggml_backend_dev_get(index: usize) callconv(.c) mod.impl.ggml_c.ggml_back
 /// - `name`: device name, matched case-insensitively.
 ///
 /// Return: the device, or null if no name matches.
-pub fn ggml_backend_dev_by_name(name: [*:0]const u8) callconv(.c) mod.impl.ggml_c.ggml_backend_dev_t {
+pub fn ggml_backend_dev_by_name(name: [*:0]const u8) callconv(.c) mod.backend.ggml_backend_dev_t {
     var i: usize = 0;
     while (i < ggml_backend_dev_count()) : (i += 1) {
         const dev = ggml_backend_dev_get(i);
@@ -513,7 +519,7 @@ pub fn ggml_backend_dev_by_name(name: [*:0]const u8) callconv(.c) mod.impl.ggml_
 /// - `dev_type`: the class of device wanted.
 ///
 /// Return: the first device of that type in registration order, or null.
-pub fn ggml_backend_dev_by_type(dev_type: mod.impl.ggml_c.enum_ggml_backend_dev_type) callconv(.c) mod.impl.ggml_c.ggml_backend_dev_t {
+pub fn ggml_backend_dev_by_type(dev_type: mod.backend.enum_ggml_backend_dev_type) callconv(.c) mod.backend.ggml_backend_dev_t {
     var i: usize = 0;
     while (i < ggml_backend_dev_count()) : (i += 1) {
         const dev = ggml_backend_dev_get(i);
@@ -533,7 +539,7 @@ pub fn ggml_backend_dev_by_type(dev_type: mod.impl.ggml_c.enum_ggml_backend_dev_
 ///
 /// Return: a new backend instance, or null if no such device. Owned by the
 /// caller, released with `ggml_backend_free`.
-pub fn ggml_backend_init_by_name(name: [*:0]const u8, params: ?[*:0]const u8) callconv(.c) mod.impl.ggml_c.ggml_backend_t {
+pub fn ggml_backend_init_by_name(name: [*:0]const u8, params: ?[*:0]const u8) callconv(.c) mod.backend.ggml_backend_t {
     const dev = ggml_backend_dev_by_name(name) orelse return null;
     return mod.backend.ggml_backend_dev_init(dev, params);
 }
@@ -546,9 +552,9 @@ pub fn ggml_backend_init_by_name(name: [*:0]const u8, params: ?[*:0]const u8) ca
 ///
 /// Return: a new backend instance, or null. Owned by the caller.
 pub fn ggml_backend_init_by_type(
-    dev_type: mod.impl.ggml_c.enum_ggml_backend_dev_type,
+    dev_type: mod.backend.enum_ggml_backend_dev_type,
     params: ?[*:0]const u8,
-) callconv(.c) mod.impl.ggml_c.ggml_backend_t {
+) callconv(.c) mod.backend.ggml_backend_t {
     const dev = ggml_backend_dev_by_type(dev_type) orelse return null;
     return mod.backend.ggml_backend_dev_init(dev, params);
 }
@@ -558,10 +564,10 @@ pub fn ggml_backend_init_by_type(
 /// Return: a backend on the best available device — discrete GPU, then
 /// integrated GPU, then CPU — or null if nothing is registered. Owned by the
 /// caller.
-pub fn ggml_backend_init_best() callconv(.c) mod.impl.ggml_c.ggml_backend_t {
-    var dev = ggml_backend_dev_by_type(mod.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_GPU);
-    if (dev == null) dev = ggml_backend_dev_by_type(mod.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_IGPU);
-    if (dev == null) dev = ggml_backend_dev_by_type(mod.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_CPU);
+pub fn ggml_backend_init_best() callconv(.c) mod.backend.ggml_backend_t {
+    var dev = ggml_backend_dev_by_type(mod.backend.GGML_BACKEND_DEVICE_TYPE_GPU);
+    if (dev == null) dev = ggml_backend_dev_by_type(mod.backend.GGML_BACKEND_DEVICE_TYPE_IGPU);
+    if (dev == null) dev = ggml_backend_dev_by_type(mod.backend.GGML_BACKEND_DEVICE_TYPE_CPU);
     if (dev == null) return null;
     return mod.backend.ggml_backend_dev_init(dev, null);
 }
@@ -581,7 +587,7 @@ pub fn ggml_backend_init_best() callconv(.c) mod.impl.ggml_c.ggml_backend_t {
 ///
 /// Return: the registered backend, or null on any failure. Borrowed; owned by
 /// the registry.
-pub fn ggml_backend_load(path: [*:0]const u8) callconv(.c) mod.impl.ggml_c.ggml_backend_reg_t {
+pub fn ggml_backend_load(path: [*:0]const u8) callconv(.c) mod.backend.ggml_backend_reg_t {
     return getReg().loadBackend(path, false);
 }
 
@@ -591,7 +597,7 @@ pub fn ggml_backend_load(path: [*:0]const u8) callconv(.c) mod.impl.ggml_c.ggml_
 /// - `reg`: the backend to drop from the registry.
 ///
 /// Return: nothing. The library stays mapped, as it does in the C++.
-pub fn ggml_backend_unload(reg: mod.impl.ggml_c.ggml_backend_reg_t) callconv(.c) void {
+pub fn ggml_backend_unload(reg: mod.backend.ggml_backend_reg_t) callconv(.c) void {
     getReg().unloadBackend(reg, true);
 }
 
@@ -821,7 +827,7 @@ const backend_filename_extension = if (is_windows) ".dll" else ".so";
 ///
 /// Return: the loaded backend, or null if none was found. Borrowed; owned by
 /// the registry.
-fn loadBest(name: [*:0]const u8, silent: bool, user_search_path: ?[*:0]const u8) mod.impl.ggml_c.ggml_backend_reg_t {
+fn loadBest(name: [*:0]const u8, silent: bool, user_search_path: ?[*:0]const u8) mod.backend.ggml_backend_reg_t {
     var prefix_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const file_prefix = std.mem.print(
         &prefix_buf,
@@ -892,7 +898,7 @@ fn loadBest(name: [*:0]const u8, silent: bool, user_search_path: ?[*:0]const u8)
                 }
                 continue;
             };
-            const score_fn: mod.impl.ggml_c.ggml_backend_score_t = @ptrCast(@alignCast(sym));
+            const score_fn: mod.backend.ggml_backend_score_t = @ptrCast(@alignCast(sym));
             const s = score_fn.?();
             mod.impl.printDebug("%s: %s score: %d\n", .{ "load_best", cand.ptr, s });
             if (s > best_score) {
@@ -1016,7 +1022,7 @@ test "every registered device is reachable by name and by type" {
     }
 
     // This build always has a CPU device; `init_best` falls back to it.
-    try std.testing.expect(ggml_backend_dev_by_type(mod.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_CPU) != null);
+    try std.testing.expect(ggml_backend_dev_by_type(mod.backend.GGML_BACKEND_DEVICE_TYPE_CPU) != null);
 }
 
 test "loading a library that does not exist fails rather than registering" {

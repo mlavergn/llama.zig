@@ -57,9 +57,9 @@ const Src = enum { f32, bf16 };
 /// Ports `quantize_launch_typed` (quantize.cu:642 @1579b0254): which
 /// instantiation takes `x`. The C's lambda is the caller's
 /// `inline else` over the result.
-fn srcOf(type_src1: ggml.impl.ggml_c.enum_ggml_type) Src {
-    if (type_src1 == ggml.impl.ggml_c.GGML_TYPE_BF16) return .bf16;
-    ggml.impl.assert(type_src1 == ggml.impl.ggml_c.GGML_TYPE_F32, "type_src1 == GGML_TYPE_F32");
+fn srcOf(type_src1: ggml.types.ggml_type) Src {
+    if (type_src1 == ggml.types.GGML_TYPE_BF16) return .bf16;
+    ggml.impl.assert(type_src1 == ggml.types.GGML_TYPE_F32, "type_src1 == GGML_TYPE_F32");
     return .f32;
 }
 
@@ -77,10 +77,10 @@ fn layoutArg(comptime layout: ggml.cuda.mmq.Q8_1DsLayout) []const u8 {
 
 /// Ports `quantize_row_q8_1_cuda`, inlining its template `quantize_row_q8_1_cuda` (quantize.cu:667, 652 @1579b0254).
 /// `x` holds `src1`'s values, of `type_src1` (F32 or BF16).
-pub fn quantizeRowQ8_1(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggml_type, vy: ?*anyopaque, ne00: i64, s01: i64, s02: i64, s03: i64, ne0: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+pub fn quantizeRowQ8_1(x: ?*const anyopaque, type_src1: ggml.types.ggml_type, vy: ?*anyopaque, ne00: i64, s01: i64, s02: i64, s03: i64, ne0: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (srcOf(type_src1)) {
         inline else => |s| {
-            ggml.impl.assert(@rem(ne0, ggml.impl.ggml_c.QK8_1) == 0, "ne0 % QK8_1 == 0");
+            ggml.impl.assert(@rem(ne0, ggml.quants.blocks.QK8_1) == 0, "ne0 % QK8_1 == 0");
 
             const ne2_fastdiv = ggml.cuda.common.initFastdivValues(@bitCast(ne2));
 
@@ -99,7 +99,7 @@ fn q8_1MmqKernel(comptime s: Src, comptime layout: ggml.cuda.mmq.Q8_1DsLayout, c
 }
 
 /// Ports `quantize_mmq_q8_1_cuda`, inlining its template `quantize_mmq_q8_1_cuda` (quantize.cu:706, 677 @1579b0254).
-pub fn quantizeMmqQ8_1(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggml_type, ids: ?*const i32, vy: ?*anyopaque, type_src0: ggml.impl.ggml_c.enum_ggml_type, ne00: i64, s01: i64, s02: i64, s03: i64, ne0: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+pub fn quantizeMmqQ8_1(x: ?*const anyopaque, type_src1: ggml.types.ggml_type, ids: ?*const i32, vy: ?*anyopaque, type_src0: ggml.types.ggml_type, ne00: i64, s01: i64, s02: i64, s03: i64, ne0: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (srcOf(type_src1)) {
         inline else => |s| {
             ggml.impl.assert(@rem(ne00, 4) == 0, "ne00 % 4 == 0");
@@ -130,10 +130,10 @@ fn mmqFewQ8_1Kernel(comptime s: Src, comptime layout: ggml.cuda.mmq.Q8_1DsLayout
 /// fragments, one thread per 4 values of a column, the columns padded to
 /// whole groups. `nvfp4_order` takes the 4 values of a thread in
 /// `block_nvfp4`'s order (2m, 2m + 8, 2m + 1, 2m + 9 of 16 values).
-pub fn quantizeMmqFewQ8_1(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggml_type, vy: ?*anyopaque, ds_layout: ggml.cuda.mmq.Q8_1DsLayout, nvfp4_order: bool, ne00: i64, s01: i64, s02: i64, s03: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+pub fn quantizeMmqFewQ8_1(x: ?*const anyopaque, type_src1: ggml.types.ggml_type, vy: ?*anyopaque, ds_layout: ggml.cuda.mmq.Q8_1DsLayout, nvfp4_order: bool, ne00: i64, s01: i64, s02: i64, s03: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (srcOf(type_src1)) {
         inline else => |s| {
-            ggml.impl.assert(@rem(ne00, ggml.impl.ggml_c.QK_K) == 0, "ne00 % QK_K == 0");
+            ggml.impl.assert(@rem(ne00, ggml.quants.blocks.QK_K) == 0, "ne00 % QK_K == 0");
             ggml.impl.assert(!nvfp4_order or ds_layout == .d4, "!nvfp4_order || (ds_layout == MMQ_Q8_1_DS_LAYOUT_D4 && !wmma)");
 
             const block_num_y = @divTrunc(ne00 + 4 * block_size_mmq - 1, 4 * block_size_mmq);
@@ -161,10 +161,10 @@ pub fn quantizeMmqFewQ8_1(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum
 /// like `quantize_mmq_nvfp4` -- a float scale per column into `y_scale`,
 /// E2M1 values with a UE4M3 scale per 16 values -- in the
 /// `MMQ_FEW_FP4_INT4` layout. One thread per sub-block of 16 values.
-pub fn quantizeMmqFewNvfp4(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggml_type, vy: ?*anyopaque, y_scale: ?*f32, ne00: i64, s01: i64, s02: i64, s03: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
-    ggml.impl.assert(@rem(ne00, ggml.impl.ggml_c.QK_K) == 0, "ne00 % QK_K == 0");
+pub fn quantizeMmqFewNvfp4(x: ?*const anyopaque, type_src1: ggml.types.ggml_type, vy: ?*anyopaque, y_scale: ?*f32, ne00: i64, s01: i64, s02: i64, s03: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+    ggml.impl.assert(@rem(ne00, ggml.quants.blocks.QK_K) == 0, "ne00 % QK_K == 0");
 
-    const nsub = @divTrunc(ne00, ggml.impl.ggml_c.QK_NVFP4_SUB);
+    const nsub = @divTrunc(ne00, ggml.quants.blocks.QK_NVFP4_SUB);
     const p: ggml.cuda.kernels.LaunchParams = .{
         .grid = .{ .x = u32Of(@as(i64, @intCast(stdlib.num.pad(usize, @intCast(ne1), mmq_few_ncols)))), .y = u32Of(@divTrunc(nsub + block_size_mmq - 1, block_size_mmq)), .z = u32Of(ne2 * ne3) },
         .block = .{ .x = block_size_mmq },
@@ -190,10 +190,10 @@ fn mmqFewIdQ8_1Kernel(comptime s: Src, comptime layout: ggml.cuda.mmq.Q8_1DsLayo
 ///   vy, pairs: device buffers the kernel writes, `npairs_max` pairs each.
 ///
 /// Return: nothing; the kernel is queued on `stream`.
-pub fn quantizeMmqFewIdQ8_1(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggml_type, ids: ?*const i32, vy: ?*anyopaque, pairs: ?*c_int, ds_layout: ggml.cuda.mmq.Q8_1DsLayout, ne00: i64, s11: i64, s12: i64, ne11: i64, n_experts: i64, n_expert_used: i64, n_tokens: i64, si1: i64, npairs_max: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+pub fn quantizeMmqFewIdQ8_1(x: ?*const anyopaque, type_src1: ggml.types.ggml_type, ids: ?*const i32, vy: ?*anyopaque, pairs: ?*c_int, ds_layout: ggml.cuda.mmq.Q8_1DsLayout, ne00: i64, s11: i64, s12: i64, ne11: i64, n_experts: i64, n_expert_used: i64, n_tokens: i64, si1: i64, npairs_max: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (srcOf(type_src1)) {
         inline else => |s| {
-            ggml.impl.assert(@rem(ne00, ggml.impl.ggml_c.QK_K) == 0, "ne00 % QK_K == 0");
+            ggml.impl.assert(@rem(ne00, ggml.quants.blocks.QK_K) == 0, "ne00 % QK_K == 0");
             ggml.impl.assert(n_tokens <= 32, "n_tokens <= 32"); // one bit per token
 
             const block_num_y = @divTrunc(ne00 + 4 * block_size_mmq - 1, 4 * block_size_mmq);
@@ -216,7 +216,7 @@ pub fn quantizeMmqFewIdQ8_1(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.en
 }
 
 /// Ports `quantize_scatter_mmq_q8_1_cuda`, inlining its template `quantize_scatter_mmq_q8_1_cuda` (quantize.cu:1096, 1068 @1579b0254).
-pub fn quantizeScatterMmqQ8_1(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggml_type, ids_src1_inv: ?*const i32, vy: ?*anyopaque, type_src0: ggml.impl.ggml_c.enum_ggml_type, ne00: i64, stride_token: i64, ne0: i64, n_tokens: i64, nrows_dst: i64, n_expert_used: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+pub fn quantizeScatterMmqQ8_1(x: ?*const anyopaque, type_src1: ggml.types.ggml_type, ids_src1_inv: ?*const i32, vy: ?*anyopaque, type_src0: ggml.types.ggml_type, ne00: i64, stride_token: i64, ne0: i64, n_tokens: i64, nrows_dst: i64, n_expert_used: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (srcOf(type_src1)) {
         inline else => |s| {
             ggml.impl.assert(@rem(ne00, 4) == 0, "ne00 % 4 == 0");
@@ -245,13 +245,13 @@ fn mxfp4Kernel(comptime s: Src, comptime scatter: bool) ggml.cuda.kernels.Kernel
 }
 
 /// Ports `quantize_scatter_mmq_fp4_cuda`, inlining its template `quantize_scatter_mmq_fp4_cuda` (quantize.cu:1136, 1107 @1579b0254).
-pub fn quantizeScatterMmqFp4(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggml_type, ids_src1_inv: ?*const i32, vy: ?*anyopaque, scale: ?*f32, type_src0: ggml.impl.ggml_c.enum_ggml_type, use_aligned_float8: bool, ne00: i64, stride_token: i64, ne0: i64, n_tokens: i64, nrows_dst: i64, n_expert_used: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+pub fn quantizeScatterMmqFp4(x: ?*const anyopaque, type_src1: ggml.types.ggml_type, ids_src1_inv: ?*const i32, vy: ?*anyopaque, scale: ?*f32, type_src0: ggml.types.ggml_type, use_aligned_float8: bool, ne00: i64, stride_token: i64, ne0: i64, n_tokens: i64, nrows_dst: i64, n_expert_used: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (srcOf(type_src1)) {
         inline else => |s| {
             ggml.impl.assert(ne0 > 0, "ne0 > 0");
-            if (type_src0 == ggml.impl.ggml_c.GGML_TYPE_NVFP4) {
+            if (type_src0 == ggml.types.GGML_TYPE_NVFP4) {
                 ggml.impl.assert(scale != null, "scale");
-                ggml.impl.assert(@rem(ne00, ggml.impl.ggml_c.QK_NVFP4) == 0, "ne00 % QK_NVFP4 == 0");
+                ggml.impl.assert(@rem(ne00, ggml.quants.blocks.QK_NVFP4) == 0, "ne00 % QK_NVFP4 == 0");
                 const p: ggml.cuda.kernels.LaunchParams = .{ .grid = .{ .x = u32Of(n_tokens) }, .block = .{ .x = block_size_mmq }, .stream = stream };
                 const args = .{ x, ids_src1_inv, vy, scale, ne00, @as(i64, 0), stride_token, @as(i64, 0), ne0, nrows_dst, @as(i64, 1), n_expert_used };
                 if (use_aligned_float8) {
@@ -260,9 +260,9 @@ pub fn quantizeScatterMmqFp4(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.e
                     ggml.cuda.kernels.launch(comptime nvfp4Kernel(s, true, false), p, args);
                 }
             } else {
-                ggml.impl.assert(type_src0 == ggml.impl.ggml_c.GGML_TYPE_MXFP4, "type_src0 == GGML_TYPE_MXFP4");
+                ggml.impl.assert(type_src0 == ggml.types.GGML_TYPE_MXFP4, "type_src0 == GGML_TYPE_MXFP4");
                 const nwarps = 8;
-                const vals_per_block = nwarps * 2 * ggml.impl.ggml_c.QK_MXFP4;
+                const vals_per_block = nwarps * 2 * ggml.quants.blocks.QK_MXFP4;
                 const block_num_y = @divTrunc(ne0 + vals_per_block - 1, vals_per_block);
                 ggml.cuda.kernels.launch(comptime mxfp4Kernel(s, true), .{
                     .grid = .{ .x = u32Of(n_tokens), .y = u32Of(block_num_y), .z = 1 },
@@ -275,15 +275,15 @@ pub fn quantizeScatterMmqFp4(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.e
 }
 
 /// Ports `quantize_mmq_fp4_cuda`, inlining its template `quantize_mmq_fp4_cuda` (quantize.cu:1181, 1147 @1579b0254).
-pub fn quantizeMmqFp4(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggml_type, ids: ?*const i32, vy: ?*anyopaque, scale: ?*f32, type_src0: ggml.impl.ggml_c.enum_ggml_type, use_aligned_float8: bool, ne00: i64, s01: i64, s02: i64, s03: i64, ne0: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+pub fn quantizeMmqFp4(x: ?*const anyopaque, type_src1: ggml.types.ggml_type, ids: ?*const i32, vy: ?*anyopaque, scale: ?*f32, type_src0: ggml.types.ggml_type, use_aligned_float8: bool, ne00: i64, s01: i64, s02: i64, s03: i64, ne0: i64, ne1: i64, ne2: i64, ne3: i64, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (srcOf(type_src1)) {
         inline else => |s| {
-            ggml.impl.assert(type_src0 == ggml.impl.ggml_c.GGML_TYPE_MXFP4 or type_src0 == ggml.impl.ggml_c.GGML_TYPE_NVFP4, "type_src0 == GGML_TYPE_MXFP4 || type_src0 == GGML_TYPE_NVFP4");
+            ggml.impl.assert(type_src0 == ggml.types.GGML_TYPE_MXFP4 or type_src0 == ggml.types.GGML_TYPE_NVFP4, "type_src0 == GGML_TYPE_MXFP4 || type_src0 == GGML_TYPE_NVFP4");
             ggml.impl.assert(ne0 > 0, "ne0 > 0");
 
-            if (type_src0 == ggml.impl.ggml_c.GGML_TYPE_NVFP4) {
+            if (type_src0 == ggml.types.GGML_TYPE_NVFP4) {
                 ggml.impl.assert(scale != null, "scale");
-                ggml.impl.assert(@rem(ne00, ggml.impl.ggml_c.QK_NVFP4) == 0, "ne00 % QK_NVFP4 == 0");
+                ggml.impl.assert(@rem(ne00, ggml.quants.blocks.QK_NVFP4) == 0, "ne00 % QK_NVFP4 == 0");
                 const p: ggml.cuda.kernels.LaunchParams = .{ .grid = .{ .x = u32Of(ne1), .y = u32Of(ne2 * ne3) }, .block = .{ .x = block_size_mmq }, .stream = stream };
                 const args = .{ x, ids, vy, scale, ne00, s01, s02, s03, ne0, ne1, ne2, @as(c_int, 0) };
                 if (use_aligned_float8) {
@@ -292,10 +292,10 @@ pub fn quantizeMmqFp4(x: ?*const anyopaque, type_src1: ggml.impl.ggml_c.enum_ggm
                     ggml.cuda.kernels.launch(comptime nvfp4Kernel(s, false, false), p, args);
                 }
             } else {
-                ggml.impl.assert(@rem(ne0, 2 * ggml.impl.ggml_c.QK_MXFP4) == 0, "ne0 % (2 * QK_MXFP4) == 0");
+                ggml.impl.assert(@rem(ne0, 2 * ggml.quants.blocks.QK_MXFP4) == 0, "ne0 % (2 * QK_MXFP4) == 0");
 
                 const nwarps = 8;
-                const vals_per_warp = 2 * ggml.impl.ggml_c.QK_MXFP4;
+                const vals_per_warp = 2 * ggml.quants.blocks.QK_MXFP4;
                 const vals_per_block = nwarps * vals_per_warp;
 
                 const block_num_y = @divTrunc(ne0 + vals_per_block - 1, vals_per_block);

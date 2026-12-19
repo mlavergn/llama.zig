@@ -104,7 +104,7 @@ pub fn ggml_vec_dot_tq1_0_q8_K(
     const x = as(ggml.quants.blocks.TQ1_0, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
 
     var sumf: f32 = 0.0;
 
@@ -188,7 +188,7 @@ pub fn ggml_vec_dot_tq2_0_q8_K(
     const x = as(ggml.quants.blocks.TQ2_0, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
     const qs_len = @typeInfo(@FieldType(ggml.quants.blocks.TQ2_0, "qs")).array.len;
 
     const m3: ggml.cpu.quants.arch.neon.u8x16 = @splat(3);

@@ -12,6 +12,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_talkie`'s `load_arch_hparams` (models/talkie.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -109,12 +110,12 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
-            inp_skip = llama.impl.llama_c.ggml_get_rows(ctx, inp_skip, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            inp_skip = ggml.ops.ggml_get_rows(ctx, inp_skip, inp_out_ids);
         }
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(ffn_inp, "ffn_inp", il);
 
         cur = b.buildNorm(ffn_inp, null, null, .rms, il);
@@ -123,12 +124,12 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
 
-        const skip: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, inp_skip, layer.out_scale);
+        const skip: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, inp_skip, layer.out_scale.?);
         b.cb(skip, "embd_skip", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, skip);
+        cur = ggml.ops.ggml_add(ctx, cur, skip);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
@@ -145,7 +146,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     b.res.t_embd = cur;
 
     cur = b.buildLoraMm(model.output.?, cur);
-    cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
+    cur = ggml.ops.ggml_scale(ctx, cur, hp.f_logit_scale);
     b.cb(cur, "result_output", -1);
 
     b.res.t_logits = cur;

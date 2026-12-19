@@ -11,7 +11,7 @@ const block_size = 256;
 
 /// Ports `ggml_cuda_op_fill` (fill.cu:15 @1579b0254), which launches with
 /// `<<<>>>`.
-pub fn opFill(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opFill(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const dst_d: ?*anyopaque = dst.data;
     const stream = ctx.stream();
 
@@ -28,8 +28,8 @@ pub fn opFill(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor
     };
 
     switch (dst.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("fill", "fill_kernel<float>"), p, .{ dst_d, k, value }),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("fill", "fill_kernel<__half>"), p, .{ dst_d, k, ggml.cuda.kernels.toHalf(value) }),
+        ggml.types.GGML_TYPE_F32 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("fill", "fill_kernel<float>"), p, .{ dst_d, k, value }),
+        ggml.types.GGML_TYPE_F16 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("fill", "fill_kernel<__half>"), p, .{ dst_d, k, ggml.cuda.kernels.toHalf(value) }),
         else => ggml.impl.abort("unsupported type"),
     }
 }

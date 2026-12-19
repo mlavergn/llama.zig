@@ -83,7 +83,7 @@ pub const Id = enum(c_uint) {
 /// non-empty node; `node_idxs[idx + j]` is its raw graph index.
 pub const CheckFn = *const fn (
     fusion: *const Fusion,
-    nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor,
+    nodes: [*]const *const ggml.types.ggml_tensor,
     gf: *const ggml.impl.CGraph,
     node_idxs: [*]const c_int,
     idx: c_int,
@@ -99,9 +99,9 @@ pub const Fusion = struct {
     id: Id,
 
     /// non-empty op sequence, derived from `ops_all`
-    ops: []const ggml.impl.ggml_c.enum_ggml_op,
+    ops: []const ggml.types.ggml_op,
     /// full raw op sequence (may include empty RESHAPE/VIEW nodes)
-    ops_all: []const ggml.impl.ggml_c.enum_ggml_op,
+    ops_all: []const ggml.types.ggml_op,
     /// additional fused output nodes, relative to `ops`
     outs: []const c_int,
 
@@ -118,9 +118,9 @@ pub const Fusion = struct {
 /// Ports `ggml_metal_fusion_filter_ops` (ggml-metal-fusion.cpp:17
 /// @1579b0254): the non-empty op sequence of a raw one. The table is a
 /// constant, so this runs at compile time.
-fn filterOps(comptime ops_all: []const ggml.impl.ggml_c.enum_ggml_op) []const ggml.impl.ggml_c.enum_ggml_op {
+fn filterOps(comptime ops_all: []const ggml.types.ggml_op) []const ggml.types.ggml_op {
     comptime {
-        var ops: [ops_all.len]ggml.impl.ggml_c.enum_ggml_op = undefined;
+        var ops: [ops_all.len]ggml.types.ggml_op = undefined;
         var n: usize = 0;
         for (ops_all) |op| {
             if (!ggml.impl.opIsEmpty(op)) {
@@ -144,27 +144,27 @@ pub fn ggml_metal_fusion_get_id(fusion: *const Fusion) callconv(.c) Id {
 
 /// `src[i]`, narrowed: a `[*c]` must go through `impl.one` before an array
 /// field is indexed through it (Zig miscompiles `p.*.arr[i]`).
-inline fn src(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *const ggml.impl.ggml_c.ggml_tensor {
-    return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, t.src[i]);
+inline fn src(t: *const ggml.types.ggml_tensor, i: usize) *const ggml.types.ggml_tensor {
+    return ggml.impl.one(ggml.types.ggml_tensor, t.src[i]);
 }
 
 /// `gf->nodes[i]`.
-inline fn gnode(gf: *const ggml.impl.CGraph, i: c_int) *const ggml.impl.ggml_c.ggml_tensor {
+inline fn gnode(gf: *const ggml.impl.CGraph, i: c_int) *const ggml.types.ggml_tensor {
     return gf.nodes[@intCast(i)].?;
 }
 
 /// Ports `ggml_metal_fusion_same_buffer` (ggml-metal-fusion.cpp:77
 /// @1579b0254): true if two tensors live in the same Metal buffer (in
 /// `STRUCTURAL` mode, only checks the backend buffer).
-fn sameBuffer(a_opt: ?*const ggml.impl.ggml_c.ggml_tensor, b_opt: ?*const ggml.impl.ggml_c.ggml_tensor, mode: Mode) bool {
+fn sameBuffer(a_opt: ?*const ggml.types.ggml_tensor, b_opt: ?*const ggml.types.ggml_tensor, mode: Mode) bool {
     const a = a_opt orelse return false;
     const b = b_opt orelse return false;
 
     // Compared before narrowing: in `STRUCTURAL` mode an intermediate is
     // not allocated yet and both buffers may be null, which the C counts
     // as the same buffer.
-    const ba_c = if (a.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, a.view_src).buffer else a.buffer;
-    const bb_c = if (b.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, b.view_src).buffer else b.buffer;
+    const ba_c = if (a.view_src != null) ggml.impl.one(ggml.types.ggml_tensor, a.view_src).buffer else a.buffer;
+    const bb_c = if (b.view_src != null) ggml.impl.one(ggml.types.ggml_tensor, b.view_src).buffer else b.buffer;
 
     if (ba_c != bb_c) {
         return false;
@@ -174,8 +174,8 @@ fn sameBuffer(a_opt: ?*const ggml.impl.ggml_c.ggml_tensor, b_opt: ?*const ggml.i
         return true;
     }
 
-    const ba = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, ba_c);
-    const bb = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, bb_c);
+    const ba = ggml.impl.one(ggml.backend.ggml_backend_buffer, ba_c);
+    const bb = ggml.impl.one(ggml.backend.ggml_backend_buffer, bb_c);
 
     const ca: *ggml.metal.device_c.Buffer = @ptrCast(@alignCast(ba.context.?));
     const cb: *ggml.metal.device_c.Buffer = @ptrCast(@alignCast(bb.context.?));
@@ -186,9 +186,9 @@ fn sameBuffer(a_opt: ?*const ggml.impl.ggml_c.ggml_tensor, b_opt: ?*const ggml.i
 /// Ports `ggml_metal_fusion_overlap` (ggml-metal-fusion.cpp:100
 /// @1579b0254): true if the memory of two tensors overlaps in the same
 /// Metal buffer.
-fn overlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    const ba = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, if (a.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, a.view_src).buffer else a.buffer);
-    const bb = ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, if (b.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, b.view_src).buffer else b.buffer);
+fn overlap(a: *const ggml.types.ggml_tensor, b: *const ggml.types.ggml_tensor) bool {
+    const ba = ggml.impl.one(ggml.backend.ggml_backend_buffer, if (a.view_src != null) ggml.impl.one(ggml.types.ggml_tensor, a.view_src).buffer else a.buffer);
+    const bb = ggml.impl.one(ggml.backend.ggml_backend_buffer, if (b.view_src != null) ggml.impl.one(ggml.types.ggml_tensor, b.view_src).buffer else b.buffer);
 
     const bid_a = ggml.metal.device_c.ggml_metal_buffer_get_id(@ptrCast(@alignCast(ba.context.?)), a);
     const bid_b = ggml.metal.device_c.ggml_metal_buffer_get_id(@ptrCast(@alignCast(bb.context.?)), b);
@@ -212,7 +212,7 @@ fn overlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.gg
 /// NORM/RMS_NORM + MUL + ADD: the weight/bias of each fused step must match
 /// the norm input width, be contiguous rows, and the fused outputs must
 /// stay F32. NORM/RMS_NORM + SCALE: a plain F32 scale of the norm.
-fn checkNorm(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
+fn checkNorm(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = mode;
     _ = gf;
     _ = node_idxs;
@@ -224,8 +224,8 @@ fn checkNorm(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml
         ggml.impl.assert(fusion.ops.len == 2, "fusion->ops.size() == 2");
 
         const scale = nodes[1];
-        if (scale.op != ggml.impl.ggml_c.GGML_OP_SCALE or scale.src[0] != nodes[0] or scale.src[1] != null or
-            scale.type != ggml.impl.ggml_c.GGML_TYPE_F32)
+        if (scale.op != ggml.types.GGML_OP_SCALE or scale.src[0] != nodes[0] or scale.src[1] != null or
+            scale.type != ggml.types.GGML_TYPE_F32)
         {
             return false;
         }
@@ -247,7 +247,7 @@ fn checkNorm(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml
             return false;
         }
 
-        if (nodes[j].type != ggml.impl.ggml_c.GGML_TYPE_F32) {
+        if (nodes[j].type != ggml.types.GGML_TYPE_F32) {
             return false;
         }
     }
@@ -257,7 +257,7 @@ fn checkNorm(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml
 
 /// Ports `ggml_metal_fusion_check_ssm_conv_silu` (ggml-metal-fusion.cpp:168
 /// @1579b0254): SSM_CONV + UNARY (silu).
-fn checkSsmConvSilu(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
+fn checkSsmConvSilu(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = fusion;
     _ = gf;
     _ = node_idxs;
@@ -267,15 +267,15 @@ fn checkSsmConvSilu(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml
     const conv = nodes[0];
     const un = nodes[1];
 
-    if (conv.op != ggml.impl.ggml_c.GGML_OP_SSM_CONV or un.op != ggml.impl.ggml_c.GGML_OP_UNARY or un.src[0] != conv or un.src[1] != null) {
+    if (conv.op != ggml.types.GGML_OP_SSM_CONV or un.op != ggml.types.GGML_OP_UNARY or un.src[0] != conv or un.src[1] != null) {
         return false;
     }
 
-    if (ggml.types.ggml_get_unary_op(un) != ggml.impl.ggml_c.GGML_UNARY_OP_SILU) {
+    if (ggml.types.ggml_get_unary_op(un) != ggml.types.GGML_UNARY_OP_SILU) {
         return false;
     }
 
-    if (conv.type != ggml.impl.ggml_c.GGML_TYPE_F32 or un.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous_rows(un)) {
+    if (conv.type != ggml.types.GGML_TYPE_F32 or un.type != ggml.types.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous_rows(un)) {
         return false;
     }
 
@@ -287,7 +287,7 @@ fn checkSsmConvSilu(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml
 ///
 /// ADD x N: each ADD reads the previous ADD as src0, and all addends must
 /// share layout and buffer.
-fn checkAddChain(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
+fn checkAddChain(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = gf;
     _ = node_idxs;
     _ = idx;
@@ -320,7 +320,7 @@ fn checkAddChain(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.
 /// consumers (the attn scores view), so unlike the other patterns this is
 /// not an elision chain: the structural checks live entirely here
 /// (`unsafe = true`).
-fn checkGdnCache(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
+fn checkGdnCache(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = fusion;
     _ = gf;
     _ = node_idxs;
@@ -330,11 +330,11 @@ fn checkGdnCache(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.
     const cpy = nodes[1];
 
     // the kernel skips the snapshot tail, so the gdn output must not be a graph output
-    if (gdn.type != ggml.impl.ggml_c.GGML_TYPE_F32 or (gdn.flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_OUTPUT) != 0) {
+    if (gdn.type != ggml.types.GGML_TYPE_F32 or (gdn.flags & ggml.types.GGML_TENSOR_FLAG_OUTPUT) != 0) {
         return false;
     }
 
-    if (cpy.op != ggml.impl.ggml_c.GGML_OP_CPY or (cpy.flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_OUTPUT) != 0) {
+    if (cpy.op != ggml.types.GGML_OP_CPY or (cpy.flags & ggml.types.GGML_TENSOR_FLAG_OUTPUT) != 0) {
         return false;
     }
 
@@ -344,7 +344,7 @@ fn checkGdnCache(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.
     const n_tokens: i64 = g2.ne[2];
     const n_seqs: i64 = g2.ne[3];
     const K: i64 = ggml.impl.getOpParamsI32(gdn, 0);
-    const tail_off: usize = ggml.types.ggml_row_size(ggml.impl.ggml_c.GGML_TYPE_F32, S_v * H * n_tokens * n_seqs);
+    const tail_off: usize = ggml.types.ggml_row_size(ggml.types.GGML_TYPE_F32, S_v * H * n_tokens * n_seqs);
 
     const D: i64 = S_v * S_v * H;
     const n_written: i64 = @min(n_tokens, K);
@@ -353,17 +353,17 @@ fn checkGdnCache(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.
     const dst = src(cpy, 1); // cache view
 
     // src must be this gdn's snapshot tail (contiguous, at the tail offset)
-    if (s.op != ggml.impl.ggml_c.GGML_OP_VIEW or s.view_src != gdn or
+    if (s.op != ggml.types.GGML_OP_VIEW or s.view_src != gdn or
         s.view_offs != tail_off or !ggml.types.ggml_is_contiguous(s))
     {
         return false;
     }
 
-    const expected_ne = [ggml.impl.ggml_c.GGML_MAX_DIMS]i64{ D, n_seqs, n_written, 1 };
-    if (dst.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
+    const expected_ne = [ggml.types.GGML_MAX_DIMS]i64{ D, n_seqs, n_written, 1 };
+    if (dst.type != ggml.types.GGML_TYPE_F32 or
         !std.mem.eql(i64, &expected_ne, &dst.ne) or
-        dst.nb[0] != ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_F32) or
-        dst.nb[1] != ggml.types.ggml_row_size(ggml.impl.ggml_c.GGML_TYPE_F32, D))
+        dst.nb[0] != ggml.types.ggml_type_size(ggml.types.GGML_TYPE_F32) or
+        dst.nb[1] != ggml.types.ggml_row_size(ggml.types.GGML_TYPE_F32, D))
     {
         return false;
     }
@@ -380,7 +380,7 @@ fn checkGdnCache(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.
 
 /// Ports `ggml_metal_fusion_check_snake` (ggml-metal-fusion.cpp:296
 /// @1579b0254): MUL + SIN + SQR + MUL + ADD (snake activation).
-fn checkSnake(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
+fn checkSnake(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = fusion;
     _ = mode;
     _ = gf;
@@ -406,8 +406,8 @@ fn checkSnake(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggm
     // x is in the supported whitelist and every chain intermediate shares x's type.
     // a and inv_b bind as device const float * in the kernel, so they stay F32.
     const types_ok =
-        (x.type == ggml.impl.ggml_c.GGML_TYPE_F32 or x.type == ggml.impl.ggml_c.GGML_TYPE_F16 or x.type == ggml.impl.ggml_c.GGML_TYPE_BF16) and
-        (a.type == ggml.impl.ggml_c.GGML_TYPE_F32) and (inv_b.type == ggml.impl.ggml_c.GGML_TYPE_F32) and
+        (x.type == ggml.types.GGML_TYPE_F32 or x.type == ggml.types.GGML_TYPE_F16 or x.type == ggml.types.GGML_TYPE_BF16) and
+        (a.type == ggml.types.GGML_TYPE_F32) and (inv_b.type == ggml.types.GGML_TYPE_F32) and
         (mul0.type == x.type) and (sin_node.type == x.type) and
         (sqr.type == x.type) and (mul1.type == x.type) and
         (add.type == x.type);
@@ -440,48 +440,48 @@ const topk_moe_max_experts = 1024;
 // kernel writes both the selected expert ids and the gathered/normalized
 // routing weights. The `_bias` norms adjust the sum with a
 // `SCALE`'s bias where the others clamp it.
-const ops_topk_moe = [_]ggml.impl.ggml_c.enum_ggml_op{
-    ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS,
+const ops_topk_moe = [_]ggml.types.ggml_op{
+    ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS,
 };
-const ops_topk_moe_scale = [_]ggml.impl.ggml_c.enum_ggml_op{
-    ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE,
+const ops_topk_moe_scale = [_]ggml.types.ggml_op{
+    ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_SCALE,
 };
-const ops_topk_moe_norm = [_]ggml.impl.ggml_c.enum_ggml_op{
-    ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE,  ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS,
-    ggml.impl.ggml_c.GGML_OP_RESHAPE,  ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP,   ggml.impl.ggml_c.GGML_OP_DIV,  ggml.impl.ggml_c.GGML_OP_RESHAPE,
+const ops_topk_moe_norm = [_]ggml.types.ggml_op{
+    ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE,  ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS,
+    ggml.types.GGML_OP_RESHAPE,  ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_CLAMP,   ggml.types.GGML_OP_DIV,  ggml.types.GGML_OP_RESHAPE,
 };
-const ops_topk_moe_norm_scale = [_]ggml.impl.ggml_c.enum_ggml_op{
-    ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE,  ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS,
-    ggml.impl.ggml_c.GGML_OP_RESHAPE,  ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP,   ggml.impl.ggml_c.GGML_OP_DIV,  ggml.impl.ggml_c.GGML_OP_RESHAPE,
-    ggml.impl.ggml_c.GGML_OP_SCALE,
+const ops_topk_moe_norm_scale = [_]ggml.types.ggml_op{
+    ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE,  ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS,
+    ggml.types.GGML_OP_RESHAPE,  ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_CLAMP,   ggml.types.GGML_OP_DIV,  ggml.types.GGML_OP_RESHAPE,
+    ggml.types.GGML_OP_SCALE,
 };
 
-const ops_topk_moe_norm_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-const ops_topk_moe_norm_scale_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SCALE };
+const ops_topk_moe_norm_bias = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE };
+const ops_topk_moe_norm_scale_bias = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SCALE };
 
 // Ports `ops_topk_moe_sp`, `ops_topk_moe_sp_scale`, `ops_topk_moe_sp_norm`,
 // `ops_topk_moe_sp_norm_scale`, `ops_topk_moe_sp_norm_bias` and
 // `ops_topk_moe_sp_norm_scale_bias` (ggml-metal-fusion.cpp:375, 378, 381,
 // 385, 389, 393 @1579b0254) (#31615): DeepSeek-V4's
 // `sqrt(softplus)` gating, ranked with an added selection bias.
-const ops_topk_moe_sp = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS };
-const ops_topk_moe_sp_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE };
-const ops_topk_moe_sp_norm = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-const ops_topk_moe_sp_norm_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SCALE };
-const ops_topk_moe_sp_norm_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-const ops_topk_moe_sp_norm_scale_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SCALE };
+const ops_topk_moe_sp = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS };
+const ops_topk_moe_sp_scale = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_SCALE };
+const ops_topk_moe_sp_norm = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_CLAMP, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE };
+const ops_topk_moe_sp_norm_scale = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_CLAMP, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SCALE };
+const ops_topk_moe_sp_norm_bias = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE };
+const ops_topk_moe_sp_norm_scale_bias = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SCALE };
 
 // Ports `ops_topk_moe_sig`, `ops_topk_moe_sig_scale`, `ops_topk_moe_sig_norm`,
 // `ops_topk_moe_sig_norm_scale`, `ops_topk_moe_sig_norm_bias` and
 // `ops_topk_moe_sig_norm_scale_bias` (ggml-metal-fusion.cpp:398, 401, 404,
 // 408, 412, 416 @1579b0254): GLM's sigmoid gating, ranked
 // with an added selection bias.
-const ops_topk_moe_sig = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS };
-const ops_topk_moe_sig_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE };
-const ops_topk_moe_sig_norm = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-const ops_topk_moe_sig_norm_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SCALE };
-const ops_topk_moe_sig_norm_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
-const ops_topk_moe_sig_norm_scale_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SCALE };
+const ops_topk_moe_sig = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS };
+const ops_topk_moe_sig_scale = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_SCALE };
+const ops_topk_moe_sig_norm = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_CLAMP, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE };
+const ops_topk_moe_sig_norm_scale = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_CLAMP, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SCALE };
+const ops_topk_moe_sig_norm_bias = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE };
+const ops_topk_moe_sig_norm_scale_bias = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SCALE };
 
 /// Ports `ggml_metal_fusion_check_topk_moe` (ggml-metal-fusion.cpp:421
 /// @1579b0254).
@@ -493,7 +493,7 @@ const ops_topk_moe_sig_norm_scale_bias = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.
 /// while gathering the unbiased ones, and adjust the norm's sum with a
 /// `SCALE` of factor 1 (an additive bias) instead of a clamp. The variant is
 /// read off the ops, not the chain's length.
-fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
+fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     ggml.impl.assert(fusion.ops.len >= 3, "fusion->ops.size() >= 3");
     _ = nodes;
 
@@ -501,9 +501,9 @@ fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.g
 
     var with_norm = false;
     for (fusion.ops) |op| {
-        with_norm = with_norm or op == ggml.impl.ggml_c.GGML_OP_SUM_ROWS;
+        with_norm = with_norm or op == ggml.types.GGML_OP_SUM_ROWS;
     }
-    const with_scale = fusion.ops[@intCast(n_ops - 1)] == ggml.impl.ggml_c.GGML_OP_SCALE;
+    const with_scale = fusion.ops[@intCast(n_ops - 1)] == ggml.types.GGML_OP_SCALE;
 
     // the fusion table operates on the non-empty node sequence; the raw graph also
     // contains the RESHAPE/VIEW nodes that the fused kernel elides.
@@ -519,7 +519,7 @@ fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.g
             return false;
         }
         const trailing_reshape = gnode(gf, raw_end + 1);
-        if (trailing_reshape.op != ggml.impl.ggml_c.GGML_OP_RESHAPE or trailing_reshape.src[0] != gnode(gf, raw_end)) {
+        if (trailing_reshape.op != ggml.types.GGML_OP_RESHAPE or trailing_reshape.src[0] != gnode(gf, raw_end)) {
             return false;
         }
         raw_end += 1;
@@ -543,20 +543,20 @@ fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.g
     const out = gnode(gf, raw_end);
 
     // the unary chains start at the sigmoid or the softplus node and rank biased scores
-    const with_unary = first.op == ggml.impl.ggml_c.GGML_OP_UNARY;
-    const with_sp = with_unary and ggml.types.ggml_get_unary_op(first) == ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS;
-    const with_sig = with_unary and ggml.types.ggml_get_unary_op(first) == ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID;
+    const with_unary = first.op == ggml.types.GGML_OP_UNARY;
+    const with_sp = with_unary and ggml.types.ggml_get_unary_op(first) == ggml.types.GGML_UNARY_OP_SOFTPLUS;
+    const with_sig = with_unary and ggml.types.ggml_get_unary_op(first) == ggml.types.GGML_UNARY_OP_SIGMOID;
 
     if (with_unary and !with_sp and !with_sig) {
         return false;
     }
 
-    var probs: *const ggml.impl.ggml_c.ggml_tensor = undefined; // the scoring output
-    var scores: *const ggml.impl.ggml_c.ggml_tensor = undefined; // the node the argsort ranks (adds the bias for the unary chains)
-    var probs_reshaped: *const ggml.impl.ggml_c.ggml_tensor = undefined;
-    var argsort: *const ggml.impl.ggml_c.ggml_tensor = undefined;
-    var ids: *const ggml.impl.ggml_c.ggml_tensor = undefined;
-    var get_rows: *const ggml.impl.ggml_c.ggml_tensor = undefined;
+    var probs: *const ggml.types.ggml_tensor = undefined; // the scoring output
+    var scores: *const ggml.types.ggml_tensor = undefined; // the node the argsort ranks (adds the bias for the unary chains)
+    var probs_reshaped: *const ggml.types.ggml_tensor = undefined;
+    var argsort: *const ggml.types.ggml_tensor = undefined;
+    var ids: *const ggml.types.ggml_tensor = undefined;
+    var get_rows: *const ggml.types.ggml_tensor = undefined;
     const logits = src(first, 0);
     var ids_off: c_int = undefined;
 
@@ -572,15 +572,15 @@ fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.g
         get_rows = gnode(gf, raw_start + base + 5);
         ids_off = base + 4;
 
-        if (scores.op != ggml.impl.ggml_c.GGML_OP_ADD or scores.src[0] != probs or
-            (with_sp and (probs.op != ggml.impl.ggml_c.GGML_OP_SQRT or probs.src[0] != first)))
+        if (scores.op != ggml.types.GGML_OP_ADD or scores.src[0] != probs or
+            (with_sp and (probs.op != ggml.types.GGML_OP_SQRT or probs.src[0] != first)))
         {
             return false;
         }
 
         // the selection bias is a per-expert vector shared by all rows
         const bias = src(scores, 1);
-        if (bias.type != ggml.impl.ggml_c.GGML_TYPE_F32 or scores.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(bias) or
+        if (bias.type != ggml.types.GGML_TYPE_F32 or scores.type != ggml.types.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(bias) or
             bias.ne[0] != probs.ne[0] or bias.ne[1] != 1 or bias.ne[2] != 1 or bias.ne[3] != 1)
         {
             return false;
@@ -602,8 +602,8 @@ fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.g
         }
     }
 
-    if (logits.type != ggml.impl.ggml_c.GGML_TYPE_F32 or probs.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
-        out.type != ggml.impl.ggml_c.GGML_TYPE_F32 or ids.type != ggml.impl.ggml_c.GGML_TYPE_I32)
+    if (logits.type != ggml.types.GGML_TYPE_F32 or probs.type != ggml.types.GGML_TYPE_F32 or
+        out.type != ggml.types.GGML_TYPE_F32 or ids.type != ggml.types.GGML_TYPE_I32)
     {
         return false;
     }
@@ -627,8 +627,8 @@ fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.g
     }
 
     if (!ggml.types.ggml_is_contiguous(logits) or !ggml.types.ggml_is_contiguous(out) or
-        ids.nb[0] != ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_I32) or
-        ids.nb[1] != ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_I32) *% @as(usize, @bitCast(n_expert)))
+        ids.nb[0] != ggml.types.ggml_type_size(ggml.types.GGML_TYPE_I32) or
+        ids.nb[1] != ggml.types.ggml_type_size(ggml.types.GGML_TYPE_I32) *% @as(usize, @bitCast(n_expert)))
     {
         return false;
     }
@@ -657,7 +657,7 @@ fn checkTopkMoe(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.g
         }
 
         // the kernel applies the sum adjustment as a lower clamp or an additive bias, never a scale
-        if (denom.op == ggml.impl.ggml_c.GGML_OP_SCALE and ggml.impl.getOpParamsF32(denom, 0) != 1.0) {
+        if (denom.op == ggml.types.GGML_OP_SCALE and ggml.impl.getOpParamsF32(denom, 0) != 1.0) {
             return false;
         }
 
@@ -689,9 +689,9 @@ const moe_reduce_max_experts = 8;
 /// Ports `struct ggml_metal_moe_reduce_match` (ggml-metal-fusion.cpp:611
 /// @1579b0254).
 const MoeReduceMatch = struct {
-    experts: *const ggml.impl.ggml_c.ggml_tensor,
-    weights: *const ggml.impl.ggml_c.ggml_tensor,
-    dst: *const ggml.impl.ggml_c.ggml_tensor,
+    experts: *const ggml.types.ggml_tensor,
+    weights: *const ggml.types.ggml_tensor,
+    dst: *const ggml.types.ggml_tensor,
     node_count: c_int,
 };
 
@@ -700,13 +700,13 @@ const MoeReduceMatch = struct {
 /// one ADD per additional expert summing the views in order.
 ///
 /// Return: the match, or null.
-fn matchMoeReduce(gf: *const ggml.impl.CGraph, node_idx: c_int, ops_all: []const ggml.impl.ggml_c.enum_ggml_op) ?MoeReduceMatch {
+fn matchMoeReduce(gf: *const ggml.impl.CGraph, node_idx: c_int, ops_all: []const ggml.types.ggml_op) ?MoeReduceMatch {
     if (node_idx < 0 or node_idx + @as(c_int, @intCast(ops_all.len)) > gf.n_nodes) {
         return null;
     }
 
     const mul = gnode(gf, node_idx);
-    if (mul.op != ggml.impl.ggml_c.GGML_OP_MUL or mul.type != ggml.impl.ggml_c.GGML_TYPE_F32) {
+    if (mul.op != ggml.types.GGML_OP_MUL or mul.type != ggml.types.GGML_TYPE_F32) {
         return null;
     }
 
@@ -722,7 +722,7 @@ fn matchMoeReduce(gf: *const ggml.impl.CGraph, node_idx: c_int, ops_all: []const
 
     var n_views: c_int = 0;
     while (node_idx + 1 + n_views < gf.n_nodes and
-        gnode(gf, node_idx + 1 + n_views).op == ggml.impl.ggml_c.GGML_OP_VIEW)
+        gnode(gf, node_idx + 1 + n_views).op == ggml.types.GGML_OP_VIEW)
     {
         n_views += 1;
     }
@@ -733,7 +733,7 @@ fn matchMoeReduce(gf: *const ggml.impl.CGraph, node_idx: c_int, ops_all: []const
 
     var i: c_int = n_expert_used + 1;
     while (i < raw_count) : (i += 1) {
-        if (gnode(gf, node_idx + i).op != ggml.impl.ggml_c.GGML_OP_ADD) {
+        if (gnode(gf, node_idx + i).op != ggml.types.GGML_OP_ADD) {
             return null;
         }
     }
@@ -751,7 +751,7 @@ fn matchMoeReduce(gf: *const ggml.impl.CGraph, node_idx: c_int, ops_all: []const
     const weights = src(mul, 1);
     const dst = gnode(gf, node_idx + raw_count - 1);
 
-    if (experts.type != ggml.impl.ggml_c.GGML_TYPE_F32 or weights.type != ggml.impl.ggml_c.GGML_TYPE_F32 or dst.type != ggml.impl.ggml_c.GGML_TYPE_F32) {
+    if (experts.type != ggml.types.GGML_TYPE_F32 or weights.type != ggml.types.GGML_TYPE_F32 or dst.type != ggml.types.GGML_TYPE_F32) {
         return null;
     }
 
@@ -782,12 +782,12 @@ fn matchMoeReduce(gf: *const ggml.impl.CGraph, node_idx: c_int, ops_all: []const
         }
     }
 
-    var prev_add: ?*const ggml.impl.ggml_c.ggml_tensor = null;
+    var prev_add: ?*const ggml.types.ggml_tensor = null;
     var j: c_int = 1;
     while (j < n_expert_used) : (j += 1) {
         const add = gnode(gf, node_idx + n_expert_used + j);
         const rhs = gnode(gf, node_idx + j + 1);
-        const lhs: ?*const ggml.impl.ggml_c.ggml_tensor = if (j == 1) gnode(gf, node_idx + 1) else prev_add;
+        const lhs: ?*const ggml.types.ggml_tensor = if (j == 1) gnode(gf, node_idx + 1) else prev_add;
         if (add.src[0] != lhs or add.src[1] != rhs) {
             return null;
         }
@@ -809,7 +809,7 @@ fn matchMoeReduce(gf: *const ggml.impl.CGraph, node_idx: c_int, ops_all: []const
 
 /// Ports `ggml_metal_fusion_check_moe_reduce` (ggml-metal-fusion.cpp:718
 /// @1579b0254).
-fn checkMoeReduce(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
+fn checkMoeReduce(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = nodes;
 
     const match = matchMoeReduce(gf, node_idxs[@intCast(idx)], fusion.ops_all) orelse return false;
@@ -845,23 +845,23 @@ fn checkMoeReduce(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c
 /// weights, such as a bias. The model loader marks its buffers before any
 /// graph is optimized, and tensors in unmarked or not yet allocated
 /// buffers count as non-weights in both phases.
-fn tensorIsWeight(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    const base: *const ggml.impl.ggml_c.ggml_tensor = if (t.view_src != null) ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, t.view_src) else t;
+fn tensorIsWeight(t: *const ggml.types.ggml_tensor) bool {
+    const base: *const ggml.types.ggml_tensor = if (t.view_src != null) ggml.impl.one(ggml.types.ggml_tensor, t.view_src) else t;
 
-    return base.buffer != null and ggml.backend.ggml_backend_buffer_get_usage(base.buffer) == ggml.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS;
+    return base.buffer != null and ggml.backend.ggml_backend_buffer_get_usage(base.buffer) == ggml.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS;
 }
 
 /// Ports `ggml_metal_mul_mat_add_operand` (ggml-metal-fusion.cpp:763
 /// @1579b0254): the `ADD`'s other operand when exactly one of its sources
 /// is `mm`, and that operand is an F32 non-weight into an F32 sum.
-fn mulMatAddOperand(mm: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.impl.ggml_c.ggml_tensor) ?*const ggml.impl.ggml_c.ggml_tensor {
-    if (add.op != ggml.impl.ggml_c.GGML_OP_ADD or ((add.src[0] == mm) == (add.src[1] == mm))) {
+fn mulMatAddOperand(mm: *const ggml.types.ggml_tensor, add: *const ggml.types.ggml_tensor) ?*const ggml.types.ggml_tensor {
+    if (add.op != ggml.types.GGML_OP_ADD or ((add.src[0] == mm) == (add.src[1] == mm))) {
         return null;
     }
 
     const other = if (add.src[0] == mm) src(add, 1) else src(add, 0);
 
-    const ok = other.type == ggml.impl.ggml_c.GGML_TYPE_F32 and add.type == ggml.impl.ggml_c.GGML_TYPE_F32 and !tensorIsWeight(other);
+    const ok = other.type == ggml.types.GGML_TYPE_F32 and add.type == ggml.types.GGML_TYPE_F32 and !tensorIsWeight(other);
 
     return if (ok) other else null;
 }
@@ -869,7 +869,7 @@ fn mulMatAddOperand(mm: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.im
 /// Ports `ggml_metal_mul_mat_add_residual` (ggml-metal-fusion.cpp:775
 /// @1579b0254): the operand, when it is a same-shape contiguous residual
 /// the MMA store can add.
-fn mulMatAddResidual(mm: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.impl.ggml_c.ggml_tensor) ?*const ggml.impl.ggml_c.ggml_tensor {
+fn mulMatAddResidual(mm: *const ggml.types.ggml_tensor, add: *const ggml.types.ggml_tensor) ?*const ggml.types.ggml_tensor {
     const res = mulMatAddOperand(mm, add);
 
     const ok = res != null and ggml.types.ggml_are_same_shape(res.?, mm) and
@@ -886,7 +886,7 @@ fn mulMatAddResidual(mm: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.i
 /// checks), so ubatch sizes share one node order; the encoder fuses only
 /// a same-shape residual on the few-row MMA path, which the sum may
 /// overlap only in place.
-fn checkMulMatAdd(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
+fn checkMulMatAdd(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, gf: *const ggml.impl.CGraph, node_idxs: [*]const c_int, idx: c_int, mode: Mode) bool {
     _ = gf;
     _ = node_idxs;
     _ = idx;
@@ -927,35 +927,35 @@ fn checkMulMatAdd(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c
 // @1579b0254), `ops_snake` (ggml-metal-fusion.cpp:839 @1579b0254),
 // `ops_gdn_cache` (ggml-metal-fusion.cpp:841 @1579b0254) and
 // `ops_ssm_conv_silu` (ggml-metal-fusion.cpp:843 @1579b0254).
-const ops_norm_mul = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_MUL };
-const ops_norm_mul_add = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
-const ops_norm_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_SCALE };
-const ops_rms_norm_mul = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL };
-const ops_rms_norm_mul_add = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
-const ops_rms_norm_scale = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_SCALE };
+const ops_norm_mul = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_NORM, ggml.types.GGML_OP_MUL };
+const ops_norm_mul_add = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_NORM, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_ADD };
+const ops_norm_scale = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_NORM, ggml.types.GGML_OP_SCALE };
+const ops_rms_norm_mul = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_MUL };
+const ops_rms_norm_mul_add = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_ADD };
+const ops_rms_norm_scale = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_SCALE };
 
-const ops_add_2: [2]ggml.impl.ggml_c.enum_ggml_op = @splat(ggml.impl.ggml_c.GGML_OP_ADD);
-const ops_add_3: [3]ggml.impl.ggml_c.enum_ggml_op = @splat(ggml.impl.ggml_c.GGML_OP_ADD);
-const ops_add_4: [4]ggml.impl.ggml_c.enum_ggml_op = @splat(ggml.impl.ggml_c.GGML_OP_ADD);
-const ops_add_5: [5]ggml.impl.ggml_c.enum_ggml_op = @splat(ggml.impl.ggml_c.GGML_OP_ADD);
-const ops_add_6: [6]ggml.impl.ggml_c.enum_ggml_op = @splat(ggml.impl.ggml_c.GGML_OP_ADD);
-const ops_add_7: [7]ggml.impl.ggml_c.enum_ggml_op = @splat(ggml.impl.ggml_c.GGML_OP_ADD);
-const ops_snake = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
+const ops_add_2: [2]ggml.types.ggml_op = @splat(ggml.types.GGML_OP_ADD);
+const ops_add_3: [3]ggml.types.ggml_op = @splat(ggml.types.GGML_OP_ADD);
+const ops_add_4: [4]ggml.types.ggml_op = @splat(ggml.types.GGML_OP_ADD);
+const ops_add_5: [5]ggml.types.ggml_op = @splat(ggml.types.GGML_OP_ADD);
+const ops_add_6: [6]ggml.types.ggml_op = @splat(ggml.types.GGML_OP_ADD);
+const ops_add_7: [7]ggml.types.ggml_op = @splat(ggml.types.GGML_OP_ADD);
+const ops_snake = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_SIN, ggml.types.GGML_OP_SQR, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_ADD };
 
-const ops_gdn_cache = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET, ggml.impl.ggml_c.GGML_OP_CPY };
+const ops_gdn_cache = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_GATED_DELTA_NET, ggml.types.GGML_OP_CPY };
 
-const ops_ssm_conv_silu = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SSM_CONV, ggml.impl.ggml_c.GGML_OP_UNARY };
+const ops_ssm_conv_silu = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_SSM_CONV, ggml.types.GGML_OP_UNARY };
 
 /// Ports `ops_moe_reduce_2`, `ops_moe_reduce_3`, `ops_moe_reduce_4`,
 /// `ops_moe_reduce_5`, `ops_moe_reduce_6`, `ops_moe_reduce_7` and
 /// `ops_moe_reduce_8` (ggml-metal-fusion.cpp:845, 848, 851, 855, 859, 863,
 /// 867 @1579b0254): MUL, `n` VIEWs, `n - 1` ADDs. The C spells each out; they are one
 /// shape, so one comptime function writes them.
-fn opsMoeReduce(comptime n: usize) [2 * n]ggml.impl.ggml_c.enum_ggml_op {
-    var ops: [2 * n]ggml.impl.ggml_c.enum_ggml_op = undefined;
-    ops[0] = ggml.impl.ggml_c.GGML_OP_MUL;
-    for (1..n + 1) |i| ops[i] = ggml.impl.ggml_c.GGML_OP_VIEW;
-    for (n + 1..2 * n) |i| ops[i] = ggml.impl.ggml_c.GGML_OP_ADD;
+fn opsMoeReduce(comptime n: usize) [2 * n]ggml.types.ggml_op {
+    var ops: [2 * n]ggml.types.ggml_op = undefined;
+    ops[0] = ggml.types.GGML_OP_MUL;
+    for (1..n + 1) |i| ops[i] = ggml.types.GGML_OP_VIEW;
+    for (n + 1..2 * n) |i| ops[i] = ggml.types.GGML_OP_ADD;
     return ops;
 }
 const ops_moe_reduce_2 = opsMoeReduce(2);
@@ -967,13 +967,13 @@ const ops_moe_reduce_7 = opsMoeReduce(7);
 const ops_moe_reduce_8 = opsMoeReduce(8);
 
 /// Ports `ops_mul_mat_add` (ggml-metal-fusion.cpp:873 @1579b0254).
-const ops_mul_mat_add = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_ADD };
+const ops_mul_mat_add = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_MUL_MAT, ggml.types.GGML_OP_ADD };
 
 const out_1 = [_]c_int{1};
 const out_2 = [_]c_int{2};
 const out_3 = [_]c_int{3};
 
-fn entry(id: Id, comptime ops_all: []const ggml.impl.ggml_c.enum_ggml_op, outs: []const c_int, unsafe: bool, check: CheckFn) Fusion {
+fn entry(id: Id, comptime ops_all: []const ggml.types.ggml_op, outs: []const c_int, unsafe: bool, check: CheckFn) Fusion {
     return .{
         .id = id,
         .ops = filterOps(ops_all),
@@ -1044,7 +1044,7 @@ comptime {
 
 /// Ports `ggml_metal_fusion_match_raw_pattern` (ggml-metal-fusion.cpp:928
 /// @1579b0254): whether the raw nodes from `node_idx` have exactly `ops`.
-fn matchRawPattern(gf: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op) bool {
+fn matchRawPattern(gf: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.types.ggml_op) bool {
     if (node_idx < 0 or node_idx + @as(c_int, @intCast(ops.len)) > gf.n_nodes) {
         return false;
     }
@@ -1059,7 +1059,7 @@ fn matchRawPattern(gf: *const ggml.impl.CGraph, node_idx: c_int, ops: []const gg
 }
 
 /// The C's `void (*add_alloc_dep)(void *, ggml_tensor *, ggml_tensor *)`.
-pub const AddAllocDepFn = *const fn (?*anyopaque, ?*ggml.impl.ggml_c.ggml_tensor, ?*ggml.impl.ggml_c.ggml_tensor) callconv(.c) void;
+pub const AddAllocDepFn = *const fn (?*anyopaque, ?*ggml.types.ggml_tensor, ?*ggml.types.ggml_tensor) callconv(.c) void;
 
 /// Ports `ggml_metal_fusion_add_pattern_alloc_deps`
 /// (ggml-metal-fusion.cpp:943 @1579b0254): keep every external input of
@@ -1074,21 +1074,21 @@ fn addPatternAllocDeps(user_data: ?*anyopaque, add_alloc_dep: AddAllocDepFn, gf:
     const last_node = node_idx + @as(c_int, @intCast(fusion.ops_all.len)) - 1;
 
     // keep all external inputs alive until the fused output
-    var seen: [max * (ggml.impl.ggml_c.GGML_MAX_SRC + 1)]*const ggml.impl.ggml_c.ggml_tensor = undefined;
+    var seen: [max * (ggml.types.GGML_MAX_SRC + 1)]*const ggml.types.ggml_tensor = undefined;
     var n_seen: usize = 0;
     for (0..fusion.ops_all.len) |j| {
         const node = gf.nodes[@intCast(node_idx + @as(c_int, @intCast(j)))].?;
-        for (0..ggml.impl.ggml_c.GGML_MAX_SRC) |s| {
+        for (0..ggml.types.GGML_MAX_SRC) |s| {
             const sp = node.src[s];
             if (sp == null) continue;
-            const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, sp);
-            if (std.mem.indexOfScalar(*const ggml.impl.ggml_c.ggml_tensor, seen[0..n_seen], t) == null) {
+            const t = ggml.impl.one(ggml.types.ggml_tensor, sp);
+            if (std.mem.indexOfScalar(*const ggml.types.ggml_tensor, seen[0..n_seen], t) == null) {
                 seen[n_seen] = t;
                 n_seen += 1;
                 add_alloc_dep(user_data, t, gf.nodes[@intCast(last_node)]);
             }
         }
-        if (std.mem.indexOfScalar(*const ggml.impl.ggml_c.ggml_tensor, seen[0..n_seen], node) == null) {
+        if (std.mem.indexOfScalar(*const ggml.types.ggml_tensor, seen[0..n_seen], node) == null) {
             seen[n_seen] = node;
             n_seen += 1;
         }
@@ -1346,16 +1346,16 @@ pub fn ggml_metal_fusion_info_stats_get(finfo: *const Info, labels: ?[*][*:0]con
 /// The `same_memory` lambda of `ggml_metal_fusion_check_memory_ranges`
 /// (ggml-metal-fusion.cpp:1121 @1579b0254): one tensor's data is the
 /// other's, or either is a view (at any depth) of the other.
-fn sameMemory(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.ggml_tensor) bool {
+fn sameMemory(a: *const ggml.types.ggml_tensor, b: *const ggml.types.ggml_tensor) bool {
     if (a.data != null and b.data != null and a.data == b.data) {
         return true;
     }
-    var v: ?*const ggml.impl.ggml_c.ggml_tensor = a;
-    while (v) |t| : (v = if (t.view_src == null) null else ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, t.view_src)) {
+    var v: ?*const ggml.types.ggml_tensor = a;
+    while (v) |t| : (v = if (t.view_src == null) null else ggml.impl.one(ggml.types.ggml_tensor, t.view_src)) {
         if (t == b) return true;
     }
     v = b;
-    while (v) |t| : (v = if (t.view_src == null) null else ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, t.view_src)) {
+    while (v) |t| : (v = if (t.view_src == null) null else ggml.impl.one(ggml.types.ggml_tensor, t.view_src)) {
         if (t == a) return true;
     }
     return false;
@@ -1363,7 +1363,7 @@ fn sameMemory(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c
 
 /// The `nodes_overlap` lambda of the same function: both allocated, in the
 /// same buffer, with intersecting `[data, data + alloc_size)` intervals.
-fn nodesOverlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.ggml_tensor) bool {
+fn nodesOverlap(a: *const ggml.types.ggml_tensor, b: *const ggml.types.ggml_tensor) bool {
     if (a.data == null or b.data == null or a.buffer == null or b.buffer == null) {
         return false;
     }
@@ -1373,9 +1373,9 @@ fn nodesOverlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml
     }
 
     const a_start: i64 = @bitCast(@as(u64, @intFromPtr(a.data)));
-    const a_end: i64 = a_start +% @as(i64, @bitCast(@as(u64, ggml.backend.ggml_backend_buft_get_alloc_size(ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, a.buffer).buft, a))));
+    const a_end: i64 = a_start +% @as(i64, @bitCast(@as(u64, ggml.backend.ggml_backend_buft_get_alloc_size(ggml.impl.one(ggml.backend.ggml_backend_buffer, a.buffer).buft, a))));
     const b_start: i64 = @bitCast(@as(u64, @intFromPtr(b.data)));
-    const b_end: i64 = b_start +% @as(i64, @bitCast(@as(u64, ggml.backend.ggml_backend_buft_get_alloc_size(ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, b.buffer).buft, b))));
+    const b_end: i64 = b_start +% @as(i64, @bitCast(@as(u64, ggml.backend.ggml_backend_buft_get_alloc_size(ggml.impl.one(ggml.backend.ggml_backend_buffer, b.buffer).buft, b))));
 
     return (b_start <= a_start and a_start < b_end) or
         (a_start <= b_start and b_start < a_end);
@@ -1383,13 +1383,13 @@ fn nodesOverlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml
 
 /// The `is_intermediate` lambda: `s` is, or is a view of, one of the
 /// pattern's nodes before `j`.
-fn isIntermediate(s: *const ggml.impl.ggml_c.ggml_tensor, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, j: usize) bool {
+fn isIntermediate(s: *const ggml.types.ggml_tensor, nodes: [*]const *const ggml.types.ggml_tensor, j: usize) bool {
     for (0..j) |k| {
         if (s == nodes[k]) {
             return true;
         }
-        var view_src: ?*const ggml.impl.ggml_c.ggml_tensor = if (s.view_src == null) null else ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, s.view_src);
-        while (view_src) |v| : (view_src = if (v.view_src == null) null else ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, v.view_src)) {
+        var view_src: ?*const ggml.types.ggml_tensor = if (s.view_src == null) null else ggml.impl.one(ggml.types.ggml_tensor, s.view_src);
+        while (view_src) |v| : (view_src = if (v.view_src == null) null else ggml.impl.one(ggml.types.ggml_tensor, v.view_src)) {
             if (v == nodes[k]) {
                 return true;
             }
@@ -1399,13 +1399,13 @@ fn isIntermediate(s: *const ggml.impl.ggml_c.ggml_tensor, nodes: [*]const *const
 }
 
 /// The `check_dst` lambda: no external source of any node overlaps `dst`.
-fn checkDst(nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, node_count: usize, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
+fn checkDst(nodes: [*]const *const ggml.types.ggml_tensor, node_count: usize, dst: *const ggml.types.ggml_tensor) bool {
     for (0..node_count) |j| {
-        for (0..ggml.impl.ggml_c.GGML_MAX_SRC) |s| {
+        for (0..ggml.types.GGML_MAX_SRC) |s| {
             const sp = nodes[j].src[s];
             if (sp == null) continue;
-            const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, sp);
-            if (t.op == ggml.impl.ggml_c.GGML_OP_NONE or sameMemory(t, dst)) {
+            const t = ggml.impl.one(ggml.types.ggml_tensor, sp);
+            if (t.op == ggml.types.GGML_OP_NONE or sameMemory(t, dst)) {
                 continue;
             }
 
@@ -1427,7 +1427,7 @@ fn checkDst(nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, node_count: usi
 /// cpy), so a source that *is* the output's memory is not an external
 /// read. Only the compute phase has allocated tensors, so only FULL mode
 /// asks.
-fn checkMemoryRanges(fusion: *const Fusion, nodes: [*]const *const ggml.impl.ggml_c.ggml_tensor, node_count: usize) bool {
+fn checkMemoryRanges(fusion: *const Fusion, nodes: [*]const *const ggml.types.ggml_tensor, node_count: usize) bool {
     if (!checkDst(nodes, node_count, nodes[node_count - 1])) {
         return false;
     }
@@ -1478,7 +1478,7 @@ pub fn ggml_metal_fusion_next(
             continue;
         }
 
-        var nodes: [max]*const ggml.impl.ggml_c.ggml_tensor = undefined;
+        var nodes: [max]*const ggml.types.ggml_tensor = undefined;
         const nu: usize = fusion.ops.len;
         const base: usize = @intCast(idx);
 

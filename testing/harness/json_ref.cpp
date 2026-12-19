@@ -30,8 +30,10 @@
 #include <utility>
 #include <vector>
 
-// `json.cpp` defines JSON_ASSERT as GGML_ASSERT; nothing else of ggml is linked.
-extern "C" void ggml_abort(const char * file, int line, const char * fmt, ...) {
+// `json.cpp` defines JSON_ASSERT as GGML_ASSERT. The port's ggml compiles into
+// the harness for `cli/json`'s; weak, so `varargs.c`'s definition wins where
+// that shim defines `ggml_abort` (build/llamacpp.zig, `needsVarargsShim`).
+extern "C" __attribute__((weak)) void ggml_abort(const char * file, int line, const char * fmt, ...) {
     fprintf(stderr, "%s:%d: ", file, line);
     va_list ap;
     va_start(ap, fmt);

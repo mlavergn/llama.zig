@@ -14,6 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_beam`'s `load_arch_hparams` (models/beam.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -129,11 +130,11 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
 /// Ports `beam_residual_add` (models/beam.cpp:109 @1579b0254): the running
 /// average of the sublayers' outputs, `i` the sublayer's ordinal.
-fn beamResidualAdd(ctx: *llama.impl.llama_c.ggml_context, h: *llama.impl.llama_c.ggml_tensor, r: *llama.impl.llama_c.ggml_tensor, i: c_int) *llama.impl.llama_c.ggml_tensor {
+fn beamResidualAdd(ctx: *ggml.types.ggml_context, h: *ggml.types.ggml_tensor, r: *ggml.types.ggml_tensor, i: c_int) *ggml.types.ggml_tensor {
     const di: f64 = @floatFromInt(i);
     const h_scale: f32 = @floatCast(1.0 / @sqrt(di));
     const r_scale: f32 = @floatCast(@sqrt((di - 1.0) / di));
-    return llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_scale(ctx, h, h_scale), llama.impl.llama_c.ggml_scale(ctx, r, r_scale));
+    return ggml.ops.ggml_add(ctx, ggml.ops.ggml_scale(ctx, h, h_scale), ggml.ops.ggml_scale(ctx, r, r_scale));
 }
 
 /// Ports the constructor of `llama_model_beam`'s `graph`
@@ -144,7 +145,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
     llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/beam.cpp", 117, "n_embd_head == hparams.n_embd_head_k()");
 
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
     const inp_pos = b.buildInpPos();
 
@@ -155,7 +156,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             has_nope = has_nope or !hp.isSwa(@intCast(il));
         }
     }
-    const inp_attn_scale: ?*llama.impl.llama_c.ggml_tensor = if (has_nope) b.buildInpAttnScale() else null;
+    const inp_attn_scale: ?*ggml.types.ggml_tensor = if (has_nope) b.buildInpAttnScale() else null;
 
     const inp_attn = b.buildAttnInpKvIswa();
 
@@ -193,7 +194,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 b.cb(Qcur, "Qcur_rope", il);
                 b.cb(Kcur, "Kcur_rope", il);
             } else {
-                Qcur = llama.impl.llama_c.ggml_mul(ctx, Qcur, inp_attn_scale);
+                Qcur = ggml.ops.ggml_mul(ctx, Qcur, inp_attn_scale.?);
                 b.cb(Qcur, "Qcur_scaled", il);
             }
 
@@ -203,13 +204,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
             var gate = b.buildLoraMm(layer.wqkv_gate.?, attn_inp);
             b.cb(gate, "attn_gate_proj", il);
-            gate = llama.impl.llama_c.ggml_reshape_3d(ctx, gate, n_embd_head, b.n_head, b.n_tokens);
-            gate = llama.impl.llama_c.ggml_add(ctx, gate, llama.impl.llama_c.ggml_reshape_3d(ctx, layer.wqkv_gate_b, 1, b.n_head, 1));
-            gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
-            gate = llama.impl.llama_c.ggml_reshape_2d(ctx, gate, n_embd_head * b.n_head, b.n_tokens);
+            gate = ggml.ops.ggml_reshape_3d(ctx, gate, n_embd_head, b.n_head, b.n_tokens);
+            gate = ggml.ops.ggml_add(ctx, gate, ggml.ops.ggml_reshape_3d(ctx, layer.wqkv_gate_b.?, 1, b.n_head, 1));
+            gate = ggml.ops.ggml_sigmoid(ctx, gate);
+            gate = ggml.ops.ggml_reshape_2d(ctx, gate, n_embd_head * b.n_head, b.n_tokens);
             b.cb(gate, "attn_gate_sig", il);
 
-            cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
+            cur = ggml.ops.ggml_mul(ctx, cur, gate);
             b.cb(cur, "attn_gated", il);
 
             cur = b.buildLoraMm(layer.wo.?, cur);
@@ -220,8 +221,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "attn_post_norm", il);
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
 
         const i_attn: c_int = 2 * (il + 1);
@@ -271,9 +272,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     cur = b.buildLoraMm(model.output.?, cur);
 
     if (hp.f_final_logit_softcapping != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
-        cur = llama.impl.llama_c.ggml_tanh(ctx, cur);
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
+        cur = ggml.ops.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
+        cur = ggml.ops.ggml_tanh(ctx, cur);
+        cur = ggml.ops.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
     }
 
     b.cb(cur, "result_output", -1);

@@ -5,7 +5,7 @@ The gate for `common_chat_templates_apply` and
 `common_chat_parse`, with everything under them -- the template
 capabilities, the differential analysis, the auto-parser and the per-model
 parsers. `testing/harness/chat_parse_ref.cpp` links upstream's `llama-common`
-(`zig build tools-ref`), `testing/harness/chat_parse_diff.zig` the port; each
+(`testing/scripts/sync-build tools-ref`), `testing/harness/chat_parse_diff.zig` the port; each
 replays the same records in its own process and writes a transcript, and
 the two must agree line for line: for a template, its capabilities, source,
 explicit flag, ASR prompt, `support_enable_thinking`, the formatted example,
@@ -56,7 +56,7 @@ Usage: testing/scripts/chat-parse-diff
   CHAT_PARSE_OUT=<dir>    keep the records and both transcripts there
   CHAT_PARSE_O=<mode>     the port's optimization (default ReleaseSafe)
   CHAT_PARSE_NO_TOOLS_REF=1  do not rebuild libllama-common-ref first
-Requires: zig build reference --release=fast (libllama-ref.a, libggml.a)
+Requires: testing/scripts/sync-build reference --release=fast (llama-ref.o, ggml's module graph)
 """
 
 import json
@@ -74,13 +74,32 @@ os.chdir(ROOT)
 
 
 def platform_libs(mode):
-    """The system libraries a link beside zig-out/lib/libggml.a needs on this
+    """The system libraries a reference executable needs on this
     OS, from testing/scripts/platform-libs -- the SDK's frameworks on macOS; on Linux
     the CUDA libraries when the toolkit is there, libgcc and libm. `mode` is
     "cc" for a `zig c++` link and "exe" for `zig build-exe`, which spell an
     rpath differently."""
-    r = subprocess.run(["bash", "-c", 'source testing/scripts/platform-libs && platform_libs "$1" zig-out/lib/libggml.a'
+    r = subprocess.run(["bash", "-c", 'source testing/scripts/platform-libs && platform_libs "$1"'
                         ' && printf "%s\\0" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"}', "_", mode],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"FAIL: testing/scripts/platform-libs\n{r.stderr}", file=sys.stderr)
+        sys.exit(2)
+    return [x for x in r.stdout.split("\0") if x]
+
+def port_exe(out, what, args):
+    """The command building `args` (a driver's sources, objects and
+    libraries) with the port compiled in from source, one link, as
+    testing/scripts/platform-libs' `port_exe` does: `what` is "ggml" or
+    "all". The port has no archive and no object of its own."""
+    return ["bash", "-c", 'source testing/scripts/platform-libs && port_exe "$@"', "_", out, what] + list(args)
+
+def ggml_module(tmp):
+    """The `zig build-exe` arguments declaring the port's `ggml` module, which
+    libllama imports, from testing/scripts/platform-libs' `ggml_module`;
+    `tmp` receives its config."""
+    r = subprocess.run(["bash", "-c", 'source testing/scripts/platform-libs && ggml_module "$1"'
+                        ' && printf "%s\\0" "${GGML_MODULE[@]}"', "_", tmp],
                        capture_output=True, text=True)
     if r.returncode != 0:
         print(f"FAIL: testing/scripts/platform-libs\n{r.stderr}", file=sys.stderr)
@@ -153,48 +172,34 @@ def run(cmd, what, cwd=None, env=None):
 
 def build(out):
     if not os.environ.get("CHAT_PARSE_NO_TOOLS_REF"):
-        run(["zig", "build", "reference", "tools-ref", "mtmd-ref", "--release=fast"],
-            "could not build the reference libraries (zig build reference tools-ref mtmd-ref)")
-    for lib in ["libllama-common-ref.a", "libmtmd-ref.a", "libllama-ref.a", "libggml.a"]:
+        run(["testing/scripts/sync-build", "reference", "tools-ref", "mtmd-ref", "--release=fast"],
+            "could not build the reference libraries (testing/scripts/sync-build reference tools-ref mtmd-ref)")
+    for lib in ["llama-common-ref.o", "mtmd-ref.o", "llama-ref.o"]:
         if not os.path.exists(os.path.join(LIB, lib)):
-            fail(f"missing zig-out/lib/{lib} -- run 'zig build reference tools-ref mtmd-ref --release=fast'")
+            fail(f"missing zig-out/lib/{lib} -- run 'testing/scripts/sync-build reference tools-ref mtmd-ref --release=fast'")
 
     frameworks = platform_libs("cc")
     cxx = ["zig", "c++", "-mcpu=baseline", "-std=c++17", "-O2", "-DNDEBUG", "-w",
            "-I", "llama.cpp", "-I", "llama.cpp/include", "-I", "llama.cpp/common", "-I", "llama.cpp/ggml/include",
            "-I", "llama.cpp/ggml/src", "-I", "llama.cpp/vendor", "-I", "llama.cpp/tools/server",
            "-I", "llama.cpp/tools/mtmd", "-I", "llama.cpp/vendor/cpp-httplib", "-I", "llama.cpp/tests"]
-    libs = [os.path.join(LIB, x) for x in ["libmtmd-ref.a", "libllama-common-ref.a", "libllama-ref.a", "libggml.a"]]
+    # The reference executables, upstream's C++ over the port's ggml compiled
+    # into each from source (`port_exe`), as the port's harness compiles its
+    # own (testing/harness/ggml_api.zig).
+    libs = [os.path.join(LIB, x) for x in ["mtmd-ref.o", "llama-common-ref.o", "llama-ref.o"]]
 
-    # The port's harness builds beside the C++. llama.h's translation is
-    # kept between runs, and written straight to a file: on a cache hit
-    # `zig translate-c` copies its cached output to stdout with macOS's
-    # `fcopyfile`, which spins at full CPU forever when stdout is a pipe
-    # (sampled; a file is fine, as peg-diff's and schema-diff's are).
-    cache = os.path.join(ROOT, "zig-out", "chat-parse-diff", "llama_c.zig")
-    sources = ["src/llama/c_import.h", "llama.cpp/include/llama.h", "llama.cpp/ggml/include/ggml.h"]
-    if not os.path.exists(cache) or any(os.path.getmtime(x) > os.path.getmtime(cache) for x in sources):
-        os.makedirs(os.path.dirname(cache), exist_ok=True)
-        try:
-            with open(cache + ".tmp", "w") as f:
-                tc = subprocess.run(["zig", "translate-c", "-lc", "-I", "llama.cpp/include", "-I", "llama.cpp/ggml/include",
-                                     "src/llama/c_import.h"], stdout=f, stderr=subprocess.PIPE, text=True, timeout=900)
-        except subprocess.TimeoutExpired:
-            fail("zig translate-c of llama.h did not finish in 15 minutes")
-        if tc.returncode != 0:
-            fail("cannot translate llama.h", tc.stderr)
-        os.replace(cache + ".tmp", cache)
+    # The port's harness builds beside the C++.
     port = os.path.join(out, "chat_parse_diff")
     port_cmd = ["zig", "build-exe", "-mcpu", "baseline", f"-O{OPT}", f"-femit-bin={port}", "-lc",
-                "--dep", "json", "--dep", "peg", "--dep", "zigjinja", "--dep", "common_chat", "--dep", "llama", "--dep", "stdlib", "-Mroot=testing/harness/chat_parse_diff.zig",
+                "--dep", "json", "--dep", "peg", "--dep", "zigjinja", "--dep", "common_chat", "--dep", "llama", "--dep", "stdlib", "--dep", "ggml", "-Mroot=testing/harness/chat_parse_diff.zig",
                 "--dep", "json", "--dep", "peg", "--dep", "llama", "--dep", "zigjinja", "--dep", "stdlib", "-Mcommon_chat=cli/common_chat/module.zig",
                 "--dep", "json", "--dep", "llama", "--dep", "stdlib", "-Mpeg=cli/peg/module.zig",
-                "--dep", "llama", "--dep", "stdlib", "-Mjson=cli/json/module.zig",
+                "--dep", "llama", "--dep", "ggml", "--dep", "stdlib", "-Mjson=cli/json/module.zig",
                 "-Mzigjinja=../zigjinja/src/root.zig",
-                "--dep", "llama_c", "--dep", "stdlib", "-Mllama=src/llama/module.zig", "-Mstdlib=stdlib/module.zig", f"-Mllama_c={cache}",
-                # libllama-ref.a for the two C helpers the port's model loader
+                "--dep", "ggml", "--dep", "stdlib", "-Mllama=src/llama/module.zig", "-Mstdlib=stdlib/module.zig"] + ggml_module(out) + [
+                # llama-ref.o for the two C helpers the port's model loader
                 # calls by name (`llama_split_path`, `llama_split_prefix`)
-                os.path.join(LIB, "libllama-ref.a"), os.path.join(LIB, "libggml.a"), "-lc++"] + platform_libs("exe")
+                os.path.join(LIB, "llama-ref.o"), "-lc++"] + platform_libs("exe")
     jobs = {"port": subprocess.Popen(port_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)}
 
     def obj(name, src, extra=()):
@@ -219,7 +224,7 @@ def build(out):
     for name in [f"{k}-{t}" for k in ("u", "r") for t in TESTS] + ["ref"]:
         extra = [objs["server-chat"], objs["server-common"]] if name.endswith("test-chat") else []
         exe = os.path.join(out, name)
-        run(cxx + ["-o", exe, objs[name]] + extra + libs + frameworks, f"could not link {name}")
+        run(port_exe(exe, "ggml", ["-OReleaseFast", objs[name]] + extra + libs + platform_libs("exe")), f"could not link {name}")
         exes[name] = exe
     exes["port"] = port
     return exes

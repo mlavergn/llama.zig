@@ -17,9 +17,9 @@
 # Usage: testing/scripts/schema-diff [case label substring]
 #   SCHEMA_DIFF_SEED=n, SCHEMA_DIFF_SCALE=n, SCHEMA_DIFF_STATS=1 as the
 #   harness takes them
-#   Requires: zig build reference --release=fast (libllama-ref.a, which
-#   common.cpp reaches, and libggml.a); off macOS also common-ref
-#   (libllama-common-ref.a)
+#   Requires: testing/scripts/sync-build reference --release=fast (llama-ref.o, which
+#   common.cpp reaches, and ggml's module graph for upstream's own test); off macOS also common-ref
+#   (llama-common-ref.o)
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -33,20 +33,21 @@ PLATFORM_LIBS_EXE=(${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"})
 PLATFORM_LIBS_CC=()
 if [ -z "${WIN_X86:-}" ]; then
     platform_libs cc
+gate_ggml_module "$tmp"
     PLATFORM_LIBS_CC=(${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"})
     PLATFORM_LIBS=(${PLATFORM_LIBS_EXE[@]+"${PLATFORM_LIBS_EXE[@]}"})
 fi
 
-for lib in "$GATE_LLAMA_REF" "$GATE_GGML"; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
+for lib in "$GATE_LLAMA_REF"; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 done
 # Off Darwin the linker resolves every reference in every object it is
 # given -- common.cpp's unused functions reach log.cpp, fit.cpp, sampling.cpp
 # and build-info -- so the rest of common/ comes from upstream's own
-# libllama-common (zig build common-ref, for the target).
+# libllama-common (testing/scripts/sync-build common-ref, for the target).
 COMMON_REST=()
 if [ -n "${WIN_X86:-}" ] || [ "$(uname -s)" != Darwin ]; then
-    [ -f "$GATE_COMMON_REF" ] || { echo "missing $GATE_COMMON_REF -- run 'zig build common-ref --release=fast ${GATE_BUILD[*]}'" >&2; exit 2; }
+    [ -f "$GATE_COMMON_REF" ] || { echo "missing $GATE_COMMON_REF -- run 'testing/scripts/sync-build common-ref --release=fast ${GATE_BUILD[*]}'" >&2; exit 2; }
     COMMON_REST=("$GATE_COMMON_REF")
 fi
 
@@ -66,11 +67,22 @@ wait
 for o in "${OBJS[@]}"; do
     [ -f "$o" ] || { echo "FAIL: cannot compile the reference ($o)" >&2; head -10 "$o.err" >&2; exit 1; }
 done
+# The six common/ objects, unless upstream's libllama-common is linked: it is
+# one object (`llama-common-ref.o`), not an archive, so it brings every one of
+# them and a second copy would define each symbol twice.
+COMMON_OBJS=("${OBJS[@]:0:6}")
+[ ${#COMMON_REST[@]} -gt 0 ] && COMMON_OBJS=()
+REF_OBJ="${OBJS[6]}"
 
 # Upstream's own test, as upstream builds it, must pass on the reference
 # before the reference is used to judge anything.
-"${CXX[@]}" -o "$tmp/test-json-schema-to-grammar$GATE_SUFFIX" llama.cpp/tests/test-json-schema-to-grammar.cpp \
-    "${OBJS[@]:0:6}" ${COMMON_REST[@]+"${COMMON_REST[@]}"} "$GATE_LLAMA_REF" "$GATE_GGML" ${PLATFORM_LIBS_CC[@]+"${PLATFORM_LIBS_CC[@]}"} 2>"$tmp/uerr" \
+# It is linked with the port's ggml compiled from source
+# (testing/scripts/platform-libs, `port_exe`).
+"${CXX[@]}" -c llama.cpp/tests/test-json-schema-to-grammar.cpp \
+    -o "$tmp/test-json-schema-to-grammar.o" 2>"$tmp/uerr" \
+    || { echo "FAIL: cannot compile upstream's test-json-schema-to-grammar" >&2; head -10 "$tmp/uerr" >&2; exit 1; }
+port_exe "$tmp/test-json-schema-to-grammar$GATE_SUFFIX" ggml "${GATE_EXE[@]}" -OReleaseFast "$tmp/test-json-schema-to-grammar.o" \
+    ${COMMON_OBJS[@]+"${COMMON_OBJS[@]}"} ${COMMON_REST[@]+"${COMMON_REST[@]}"} "$GATE_LLAMA_REF" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/uerr" \
     || { echo "FAIL: cannot build upstream's test-json-schema-to-grammar" >&2; head -10 "$tmp/uerr" >&2; exit 1; }
 if [ -z "${WIN_X86:-}" ]; then
     "$tmp/test-json-schema-to-grammar" >"$tmp/ulog" 2>&1 \
@@ -80,17 +92,14 @@ fi
 
 # regex.zig, which the port's converter runs its std::regexes through, is
 # reached through libllama's harness root.
-zig translate-c "${GATE_TC[@]}" -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 # --gc-sections: common.cpp is linked for its string helpers, and the rest of
 # it reaches common/log.cpp, sampling.cpp and others nothing here calls.
 zig build-exe "${GATE_EXE[@]}" --gc-sections -femit-bin="$tmp/schema_diff$GATE_SUFFIX" -O"${SCHEMA_DIFF_O:-ReleaseSafe}" -lc \
-    --dep json --dep stdlib -Mroot=testing/harness/schema_diff.zig \
-    --dep llama --dep stdlib -Mjson=cli/json/module.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
-    "${OBJS[@]}" ${COMMON_REST[@]+"${COMMON_REST[@]}"} "$GATE_LLAMA_REF" "$GATE_GGML" -lc++ \
+    --dep json --dep stdlib --dep ggml -Mroot=testing/harness/schema_diff.zig \
+    --dep llama --dep ggml --dep stdlib -Mjson=cli/json/module.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
+    ${COMMON_OBJS[@]+"${COMMON_OBJS[@]}"} "$REF_OBJ" ${COMMON_REST[@]+"${COMMON_REST[@]}"} "$GATE_LLAMA_REF" -lc++ \
     ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 

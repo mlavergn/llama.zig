@@ -56,6 +56,16 @@ pub const win32 = @import("win32.zig");
 /// compilation root or under test; see `lib.zig`.
 pub const lib = @import("lib.zig");
 
+// The CPU kernels call LLVM's intrinsics by name (`sdot`, `smmla`,
+// `vcvtps2ph`, `pdep`, ...), which only the LLVM backend resolves; Zig's own
+// x86_64 backend, its Debug default there, leaves them undefined at link.
+// Say so here rather than at the link: a compile step that includes ggml
+// takes `.use_llvm = true` (this package's build sets it on its own).
+comptime {
+    if (@import("builtin").zig_backend != .stage2_llvm)
+        @compileError("ggml needs the LLVM backend: set `.use_llvm = true` on the compile step that includes it");
+}
+
 comptime {
     if (@import("root") == @This() or @import("builtin").is_test) _ = lib;
 }

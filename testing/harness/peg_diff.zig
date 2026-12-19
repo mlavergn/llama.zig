@@ -50,6 +50,11 @@ const peg = @import("peg");
 const common_chat = @import("common_chat");
 const peg_serialize = @import("peg_serialize.zig");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 extern fn ref_peg_run(prog: [*]const u8, len: usize, out_len: *usize) [*]u8;
 extern fn ref_peg_upstream(out_len: *usize) [*]u8;
 

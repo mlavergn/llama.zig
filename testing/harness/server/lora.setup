@@ -5,10 +5,11 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 bin="$DATA/make_lora"
-# The system libraries beside libggml.a: Metal on macOS, CUDA on Linux.
+# The helper is built with the port's ggml compiled in from source
+# (testing/scripts/platform-libs, `port_exe`).
 . "$ROOT/testing/scripts/platform-libs"
-platform_libs cc "$ROOT/zig-out/lib/libggml.a"
-zig cc -O2 -w -I "$ROOT/llama.cpp/ggml/include" "$ROOT/testing/harness/tools/make_lora.c" \
-    "$ROOT/zig-out/lib/libggml.a" -lc++ "${PLATFORM_LIBS[@]}" -o "$bin"
+platform_libs exe
+port_exe "$bin" ggml -OReleaseFast -I "$ROOT/llama.cpp/ggml/include" -cflags -O2 -w -- "$ROOT/testing/harness/tools/make_lora.c" \
+    ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"}
 mkdir -p "$DATA/q3"
 "$bin" "$ROOT/Qwen3-0.6B-Q8_0.gguf" "$DATA/q3" >/dev/null

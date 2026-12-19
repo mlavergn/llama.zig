@@ -412,12 +412,12 @@ pub fn ggml_gemv_q4_0_8x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopa
 
 /// Ports `ggml_gemv_iq4_nl_8x8_q8_0` (arch/x86/repack.cpp:1687 @1579b0254).
 pub fn ggml_gemv_iq4_nl_8x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
-    gemvLut(ggml.cpu.repack.blocks.block_iq4_nlx8, n, s, bs, vx, vy, nr, nc, tableLut(&ggml.impl.ggml_c.kvalues_iq4nl));
+    gemvLut(ggml.cpu.repack.blocks.block_iq4_nlx8, n, s, bs, vx, vy, nr, nc, tableLut(&ggml.quants.tables.kvalues_iq4nl));
 }
 
 /// Ports `ggml_gemv_mxfp4_8x8_q8_0` (arch/x86/repack.cpp:1700 @1579b0254).
 pub fn ggml_gemv_mxfp4_8x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
-    gemvLut(ggml.cpu.repack.blocks.block_mxfp4x8, n, s, bs, vx, vy, nr, nc, tableLut(&ggml.impl.ggml_c.kvalues_mxfp4));
+    gemvLut(ggml.cpu.repack.blocks.block_mxfp4x8, n, s, bs, vx, vy, nr, nc, tableLut(&ggml.quants.tables.kvalues_mxfp4));
 }
 
 /// Ports `ggml_gemm_q4_0_8x8_q8_0` (arch/x86/repack.cpp:2026 @1579b0254).
@@ -427,12 +427,12 @@ pub fn ggml_gemm_q4_0_8x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopa
 
 /// Ports `ggml_gemm_iq4_nl_8x8_q8_0` (arch/x86/repack.cpp:3496 @1579b0254).
 pub fn ggml_gemm_iq4_nl_8x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
-    gemmLut(ggml.cpu.repack.blocks.block_iq4_nlx8, n, s, bs, vx, vy, nr, nc, tableLut(&ggml.impl.ggml_c.kvalues_iq4nl));
+    gemmLut(ggml.cpu.repack.blocks.block_iq4_nlx8, n, s, bs, vx, vy, nr, nc, tableLut(&ggml.quants.tables.kvalues_iq4nl));
 }
 
 /// Ports `ggml_gemm_mxfp4_8x8_q8_0` (arch/x86/repack.cpp:3511 @1579b0254).
 pub fn ggml_gemm_mxfp4_8x8_q8_0(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) callconv(.c) void {
-    gemmLut(ggml.cpu.repack.blocks.block_mxfp4x8, n, s, bs, vx, vy, nr, nc, tableLut(&ggml.impl.ggml_c.kvalues_mxfp4));
+    gemmLut(ggml.cpu.repack.blocks.block_mxfp4x8, n, s, bs, vx, vy, nr, nc, tableLut(&ggml.quants.tables.kvalues_mxfp4));
 }
 
 // -----------------------------------------------------------------------------

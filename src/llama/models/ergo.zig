@@ -13,6 +13,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_ergo`'s `load_arch_hparams` (models/ergo.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -108,7 +109,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
     llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/ergo.cpp", 83, "n_embd_head == hparams.n_embd_head_k()");
 
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
     const inp_pos = b.buildInpPos();
 
@@ -147,15 +148,15 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
 
         // The branch gate is merged into the post norm weight.
         cur = b.buildNorm(cur, layer.attn_post_norm, null, .rms, il);
         b.cb(cur, "attn_post_norm", il);
 
-        const ffn_inp = llama.impl.llama_c.ggml_add(ctx, cur, llama.impl.llama_c.ggml_mul(ctx, inpSA, layer.attn_resid_scale));
+        const ffn_inp = ggml.ops.ggml_add(ctx, cur, ggml.ops.ggml_mul(ctx, inpSA, layer.attn_resid_scale.?));
         b.cb(ffn_inp, "ffn_inp", il);
 
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
@@ -186,14 +187,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             shexp_out = b.buildNorm(shexp_out, layer.ffn_post_shexp_norm, null, .rms, il);
             b.cb(shexp_out, "ffn_shexp_out", il);
 
-            cur = llama.impl.llama_c.ggml_add(ctx, moe_out, shexp_out);
+            cur = ggml.ops.ggml_add(ctx, moe_out, shexp_out);
             b.cb(cur, "ffn_out", il);
         }
 
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, il);
         b.cb(cur, "ffn_post_norm", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, llama.impl.llama_c.ggml_mul(ctx, ffn_inp, layer.ffn_resid_scale));
+        cur = ggml.ops.ggml_add(ctx, cur, ggml.ops.ggml_mul(ctx, ffn_inp, layer.ffn_resid_scale.?));
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);

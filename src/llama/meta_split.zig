@@ -21,6 +21,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_meta_device_get_split_state_userdata` (llama-model.h:700
 /// @1579b0254).
@@ -29,11 +30,11 @@ pub const Userdata = extern struct {
     model: ?*const mod.model.Model = null,
 };
 
-const axis_0: c_uint = mod.impl.llama_c.GGML_BACKEND_SPLIT_AXIS_0;
-const axis_1: c_uint = mod.impl.llama_c.GGML_BACKEND_SPLIT_AXIS_1;
-const axis_2: c_uint = mod.impl.llama_c.GGML_BACKEND_SPLIT_AXIS_2;
-const axis_mirrored: c_uint = mod.impl.llama_c.GGML_BACKEND_SPLIT_AXIS_MIRRORED;
-const axis_partial: c_uint = mod.impl.llama_c.GGML_BACKEND_SPLIT_AXIS_PARTIAL;
+const axis_0: c_uint = ggml.backend.GGML_BACKEND_SPLIT_AXIS_0;
+const axis_1: c_uint = ggml.backend.GGML_BACKEND_SPLIT_AXIS_1;
+const axis_2: c_uint = ggml.backend.GGML_BACKEND_SPLIT_AXIS_2;
+const axis_mirrored: c_uint = ggml.backend.GGML_BACKEND_SPLIT_AXIS_MIRRORED;
+const axis_partial: c_uint = ggml.backend.GGML_BACKEND_SPLIT_AXIS_PARTIAL;
 
 /// The function-local `static const std::regex`es, in declaration order.
 const pattern_sources = [_][]const u8{
@@ -165,7 +166,7 @@ fn getPatterns() *const [pattern_sources.len]mod.regex.Regex {
 }
 
 const Ctx = struct {
-    tensor: *const mod.impl.llama_c.ggml_tensor,
+    tensor: *const ggml.types.ggml_tensor,
     name: []const u8,
     ud: *const Userdata,
     model: *const mod.model.Model,
@@ -182,7 +183,7 @@ const Ctx = struct {
 /// `tensor_config` (llama-model.cpp:518 @1579b0254).
 const TensorConfig = struct {
     axis: c_uint,
-    tensor_axis_0: *const mod.impl.llama_c.ggml_tensor,
+    tensor_axis_0: *const ggml.types.ggml_tensor,
     il: u32,
     rotation: usize,
 };
@@ -251,7 +252,7 @@ fn configImpl(cx: *const Ctx, axis: c_uint, suffix: []const u8, suffix_fallback:
         rotation = hparams.nLayer() % n_devices;
     }
 
-    var tensor_axis_0: ?*const mod.impl.llama_c.ggml_tensor = null;
+    var tensor_axis_0: ?*const ggml.types.ggml_tensor = null;
     var nb: [160]u8 = undefined;
     if (suffix.len == 0) {
         tensor_axis_0 = cx.tensor;
@@ -687,7 +688,7 @@ fn splitGranularity(cx: *const Ctx, blck_size: i64, il: u32, n_segments: usize, 
 /// - `userdata`: a `*Userdata`.
 ///
 /// Return: the split state, by value as the C callback returns it.
-pub fn getSplitState(tensor: ?*const mod.impl.llama_c.ggml_tensor, userdata: ?*anyopaque) callconv(.c) mod.impl.llama_c.struct_ggml_backend_meta_split_state {
+pub fn getSplitState(tensor: ?*const ggml.types.ggml_tensor, userdata: ?*anyopaque) callconv(.c) ggml.backend.ggml_backend_meta_split_state {
     const ud: *const Userdata = @ptrCast(@alignCast(userdata.?));
     const model = ud.model.?;
     const hparams = &model.hparams;
@@ -703,7 +704,7 @@ pub fn getSplitState(tensor: ?*const mod.impl.llama_c.ggml_tensor, userdata: ?*a
     // a per-output-channel scale indexes the weight's ne[1], so it splits
     // on ne[0] to match
     if (std.mem.endsWith(u8, cx.name, ".scale")) {
-        var buf: [mod.impl.llama_c.GGML_MAX_NAME + 8]u8 = undefined;
+        var buf: [ggml.types.GGML_MAX_NAME + 8]u8 = undefined;
         const weight_name = std.fmt.bufPrint(&buf, "{s}.weight", .{cx.name[0 .. cx.name.len - 6]}) catch unreachable;
         if (model.getTensor(weight_name)) |w| {
             var ws = getSplitState(w, userdata);
@@ -712,7 +713,7 @@ pub fn getSplitState(tensor: ?*const mod.impl.llama_c.ggml_tensor, userdata: ?*a
                 return ws;
             }
         }
-        var mirrored = std.mem.zeroes(mod.impl.llama_c.struct_ggml_backend_meta_split_state);
+        var mirrored = std.mem.zeroes(ggml.backend.ggml_backend_meta_split_state);
         mirrored.axis = axis_mirrored;
         mirrored.nr[0] = 1;
         mirrored.n_segments = 1;
@@ -721,13 +722,13 @@ pub fn getSplitState(tensor: ?*const mod.impl.llama_c.ggml_tensor, userdata: ?*a
 
     const n_devices = ud.n_devices;
 
-    var split_state = std.mem.zeroes(mod.impl.llama_c.struct_ggml_backend_meta_split_state);
+    var split_state = std.mem.zeroes(ggml.backend.ggml_backend_meta_split_state);
     const tc = tensorConfig(&cx);
     split_state.axis = tc.axis;
-    if (split_state.axis < mod.impl.llama_c.GGML_MAX_DIMS) {
-        const blck_size: i64 = mod.impl.llama_c.ggml_blck_size(tc.tensor_axis_0.type);
+    if (split_state.axis < ggml.types.GGML_MAX_DIMS) {
+        const blck_size: i64 = ggml.types.ggml_blck_size(tc.tensor_axis_0.type);
         const tensor_split = model.params.tensor_split;
-        var tensor_split_scan: [mod.impl.llama_c.GGML_BACKEND_META_MAX_DEVICES]f32 = undefined;
+        var tensor_split_scan: [ggml.backend.GGML_BACKEND_META_MAX_DEVICES]f32 = undefined;
         for (0..n_devices) |j| {
             tensor_split_scan[j] = if (tensor_split == null) 0.0 else tensor_split[(j + tc.rotation) % n_devices];
             if (j > 0) tensor_split_scan[j] += tensor_split_scan[j - 1];
@@ -765,7 +766,7 @@ pub fn getSplitState(tensor: ?*const mod.impl.llama_c.ggml_tensor, userdata: ?*a
         if (split_state.axis == axis_partial) {
             mod.impl.assert(tc.tensor_axis_0 != t, "llama-model.cpp", 1096, "tc.tensor_axis_0 != tensor");
             const source = getSplitState(tc.tensor_axis_0, userdata);
-            mod.impl.assert(source.axis < mod.impl.llama_c.GGML_MAX_DIMS, "llama-model.cpp", 1098, "source_split_state.axis >= 0 && source_split_state.axis < GGML_MAX_DIMS");
+            mod.impl.assert(source.axis < ggml.types.GGML_MAX_DIMS, "llama-model.cpp", 1098, "source_split_state.axis >= 0 && source_split_state.axis < GGML_MAX_DIMS");
             for (0..n_devices) |j| {
                 for (0..source.n_segments) |is| {
                     split_state.ne[j] += source.ne[is * n_devices + j] * source.nr[is];

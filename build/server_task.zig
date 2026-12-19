@@ -1,26 +1,17 @@
-//! The server's data layer --
-//! `tools/server/`'s ports of `server-common`, `server-task` and
-//! `server-schema` -- its unit tests (`zig build test-server-data`) and the
-//! port's half of the `server-task-diff` gate (`zig build
-//! server-task-diff-bins`, into `zig-out/server-task-diff/`). Also the
-//! module tree `build/tools.zig` builds `llama-server`, `llama-server-core`
-//! and the tools over (`modules`, `serverModule`).
+//! The server's data layer -- `tools/server/`'s ports of `server-common`,
+//! `server-task` and `server-schema` -- and its unit tests (`zig build
+//! test-server-data`). Also the module tree `build/tools.zig` builds
+//! `llama-server`, `llama-server-core` and the tools over (`modules`,
+//! `serverModule`). The `server-task-diff` gate's harnesses are the sync's
+//! (`testing/build/gates.zig`).
 //!
 //! **Not a port.** This is build description.
-//!
-//! The reference half, `testing/harness/server_task_ref.cpp` over upstream's
-//! `server-common.cpp`, `server-task.cpp`, `server-schema.cpp` and
-//! `server-chat.cpp` compiled unmodified, is linked by
-//! `testing/scripts/server-task-diff` against the libraries `zig build tools-ref`
-//! installs, as `testing/scripts/chat-msg-diff` links its own.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const llamacpp = @import("llamacpp.zig");
 const upstream = @import("upstream.zig");
 const mtmd_build = @import("mtmd.zig");
-
-const root = "llama.cpp";
 
 pub const Options = struct {
     target: std.Build.ResolvedTarget,
@@ -41,7 +32,6 @@ fn buildTarget(b: *std.Build, target: std.Build.ResolvedTarget) []const u8 {
 /// The modules the data layer, `llama-server`, `llama-server-core` and the
 /// tools are compiled against.
 pub const Modules = struct {
-    tools_h: *std.Build.Module,
     tools_common: *std.Build.Module,
     cli_fit: *std.Build.Module,
     json: *std.Build.Module,
@@ -61,16 +51,6 @@ pub const Modules = struct {
 ///
 /// Return: the modules, owned by `b`.
 pub fn modules(b: *std.Build, opts: Options, optimize: std.builtin.OptimizeMode) Modules {
-    const tools_h = b.addTranslateC(.{
-        .root_source_file = b.path("tools/common/c_import.h"),
-        .target = opts.target,
-        .optimize = opts.optimize,
-    });
-    tools_h.addIncludePath(b.path(root ++ "/include"));
-    tools_h.addIncludePath(b.path(root ++ "/ggml/include"));
-    tools_h.addIncludePath(b.path(root ++ "/tools/mtmd"));
-    const tools_h_module = tools_h.createModule();
-
     const build_info = b.addOptions();
     build_info.addOption(u32, "build_number", upstream.build_number);
     build_info.addOption([]const u8, "commit", upstream.commit);
@@ -79,40 +59,42 @@ pub fn modules(b: *std.Build, opts: Options, optimize: std.builtin.OptimizeMode)
 
     // `cli/fit.zig`, the port of `common/fit.cpp`, shared with the CLI.
     const fit_module = b.createModule(.{ .root_source_file = b.path("cli/fit.zig"), .target = opts.target, .optimize = optimize, .link_libc = true });
-    fit_module.addImport("llama", opts.reference.llama.root_module);
-    fit_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    fit_module.addImport("llama", opts.reference.llama);
+    fit_module.addImport("ggml", opts.reference.ggml);
+    fit_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama));
 
     const common_module = b.createModule(.{ .root_source_file = b.path("tools/common/module.zig"), .target = opts.target, .optimize = optimize, .link_libc = true });
-    common_module.addImport("tools_h", tools_h_module);
     common_module.addOptions("build_info", build_info);
     common_module.addImport("cli_fit", fit_module);
-    // libllama's module, for what `common/speculative.cpp` reaches through
-    // `llama-ext.h` (C++ linkage, so not in `tools_h`) and for `libcxx`.
-    common_module.addImport("llama", opts.reference.llama.root_module);
+    // libllama's module: `llama.h` as Zig (`llama.api`), what
+    // `common/speculative.cpp` reaches through `llama-ext.h`, and `libcxx`.
+    common_module.addImport("llama", opts.reference.llama);
+    common_module.addImport("ggml", opts.reference.ggml);
     // `io.zig` writes through `stdlib.stdio`, the one instance libggml flushes.
-    common_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    common_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama));
 
     // `json` is `cli_fit`'s `cli/json/` under the name `cli/common_chat/`
     // imports (`tools/server/json_module.zig` says why).
     const json_module = b.createModule(.{ .root_source_file = b.path("tools/server/json_module.zig"), .target = opts.target, .optimize = optimize, .link_libc = true });
     json_module.addImport("cli_fit", fit_module);
-    json_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    json_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama));
 
     // The PEG engine, which `cli/common_chat/chat_peg.zig` imports.
     const peg_module = b.createModule(.{ .root_source_file = b.path("cli/peg/module.zig"), .target = opts.target, .optimize = optimize, .link_libc = true });
     peg_module.addImport("json", json_module);
-    peg_module.addImport("llama", opts.reference.llama.root_module);
-    peg_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    peg_module.addImport("llama", opts.reference.llama);
+    peg_module.addImport("ggml", opts.reference.ggml);
+    peg_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama));
 
     const chat_module = b.createModule(.{ .root_source_file = b.path("cli/common_chat/module.zig"), .target = opts.target, .optimize = optimize, .link_libc = true });
     chat_module.addImport("json", json_module);
     chat_module.addImport("peg", peg_module);
-    chat_module.addImport("llama", opts.reference.llama.root_module);
-    chat_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    chat_module.addImport("llama", opts.reference.llama);
+    chat_module.addImport("ggml", opts.reference.ggml);
+    chat_module.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama));
     if (opts.jinja) |j| chat_module.addImport("zigjinja", j);
 
-    // libmtmd's port: its `exports.zig` gives the mtmd tools and the server
-    // the `mtmd.h` and `mtmd-helper.h` symbols they call through `tools_h`.
+    // libmtmd's port, which the mtmd tools and the server call as Zig.
     const mtmd_module = mtmd_build.module(b, .{
         .target = opts.target,
         .optimize = opts.optimize,
@@ -121,7 +103,6 @@ pub fn modules(b: *std.Build, opts: Options, optimize: std.builtin.OptimizeMode)
     });
 
     return .{
-        .tools_h = tools_h_module,
         .tools_common = common_module,
         .cli_fit = fit_module,
         .json = json_module,
@@ -152,10 +133,10 @@ pub fn serverModule(b: *std.Build, opts: Options, m: Modules, root_source_file: 
         .link_libc = true,
     });
     mod.addImport("tools_common", m.tools_common);
-    mod.addImport("tools_h", m.tools_h);
     mod.addImport("cli_fit", m.cli_fit);
-    mod.addImport("llama", opts.reference.llama.root_module);
-    mod.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    mod.addImport("llama", opts.reference.llama);
+    mod.addImport("ggml", opts.reference.ggml);
+    mod.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama));
     mod.addImport("mtmd", m.mtmd);
     mod.addImport("ui_assets", ui_assets);
     mod.addImport("json", m.json);
@@ -166,43 +147,38 @@ pub fn serverModule(b: *std.Build, opts: Options, m: Modules, root_source_file: 
     return mod;
 }
 
-/// Adds `test-server-data` and `server-task-diff-bins`.
-pub fn add(b: *std.Build, opts: Options) void {
-    // The data layer's own code is built ReleaseSafe whatever the
-    // libraries under it are, as the HTTP layer's harness is.
-    const safe: std.builtin.OptimizeMode = if (opts.optimize == .debug) .debug else .safe;
-    const m = modules(b, opts, safe);
-
-    // The data layer itself, rooted at `tools/server/module.zig`.
-    const data = b.createModule(.{ .root_source_file = b.path("tools/server/module.zig"), .target = opts.target, .optimize = safe, .link_libc = true });
+/// The data layer, rooted at `tools/server/module.zig`, over the module tree
+/// `modules` builds.
+///
+/// Parameters:
+/// - `b`: the build graph.
+/// - `opts`: target, SDK and libllama's module.
+/// - `m`: the module tree.
+/// - `optimize`: the data layer's own mode.
+///
+/// Return: the module, owned by `b`.
+pub fn dataModule(b: *std.Build, opts: Options, m: Modules, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const data = b.createModule(.{ .root_source_file = b.path("tools/server/module.zig"), .target = opts.target, .optimize = optimize, .link_libc = true });
     data.addImport("tools_common", m.tools_common);
-    data.addImport("tools_h", m.tools_h);
     data.addImport("cli_fit", m.cli_fit);
-    data.addImport("llama", opts.reference.llama.root_module);
-    data.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    data.addImport("llama", opts.reference.llama);
+    data.addImport("ggml", opts.reference.ggml);
+    data.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama));
     data.addImport("json", m.json);
     data.addImport("common_chat", m.common_chat);
     data.addImport("peg", m.peg);
     data.addImport("mtmd", m.mtmd);
-
-    const tests = b.addTest(.{ .root_module = data });
     llamacpp.addSdkPaths(b, data, opts.sdk);
+    return data;
+}
+
+/// Adds `test-server-data`, the data layer's unit tests.
+pub fn add(b: *std.Build, opts: Options) void {
+    // The data layer's own code is built ReleaseSafe whatever the
+    // libraries under it are, as the HTTP layer's harness is.
+    const safe: std.builtin.OptimizeMode = if (opts.optimize == .debug) .debug else .safe;
+    const data = dataModule(b, opts, modules(b, opts, safe), safe);
+    const tests = b.addTest(.{ .root_module = data });
     const test_step = b.step("test-server-data", "Run the server data layer's unit tests (tools/server/common, tokens, oaicompat, task, result, schema)");
     test_step.dependOn(&b.addRunArtifact(tests).step);
-
-    const step = b.step("server-task-diff-bins", "Build the port's server-task-diff harness into zig-out/server-task-diff");
-    const port_mod = b.createModule(.{ .root_source_file = b.path("testing/harness/server_task_diff.zig"), .target = opts.target, .optimize = safe, .link_libc = true, .link_libcpp = true });
-    port_mod.addImport("server_data", data);
-    port_mod.addImport("tools_common", m.tools_common);
-    port_mod.addImport("tools_h", m.tools_h);
-    port_mod.addImport("llama", opts.reference.llama.root_module);
-    port_mod.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
-    port_mod.addImport("json", m.json);
-    port_mod.addImport("common_chat", m.common_chat);
-    port_mod.addImport("mtmd", m.mtmd);
-    llamacpp.addSdkPaths(b, port_mod, opts.sdk);
-    llamacpp.addLibgcc(b, port_mod);
-    llamacpp.addCudaRuntime(b, port_mod, opts.cuda);
-    const port_exe = b.addExecutable(.{ .name = "server_task_port", .root_module = port_mod });
-    step.dependOn(&b.addInstallArtifact(port_exe, .{ .dest_dir = .{ .override = .{ .custom = "server-task-diff" } } }).step);
 }

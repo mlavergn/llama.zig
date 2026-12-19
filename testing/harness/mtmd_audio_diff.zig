@@ -22,6 +22,13 @@ const std = @import("std");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
 const mtmd_audio = @import("mtmd_audio");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 extern fn ref_audio_hparams_new() ?*anyopaque;
 extern fn ref_audio_hparams_free(hp: ?*anyopaque) void;
@@ -53,7 +60,7 @@ fn logRef(level: c_int, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     log_ref.print(std.heap.c_allocator, "[{d}] {s}", .{ level, std.mem.span(text) }) catch {};
 }
 
-fn logPort(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logPort(level: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     log_port.print(std.heap.c_allocator, "[{d}] {s}", .{ @as(c_int, @intCast(level)), std.mem.span(text) }) catch {};
 }
 
@@ -160,13 +167,13 @@ fn putOut(blob: *std.ArrayList(u8), o: *const mtmd_audio.PreprocOut) !void {
 }
 
 // The port's CPU scheduler, built as the shim builds its own.
-var port_sched: llama.impl.llama_c.ggml_backend_sched_t = null;
+var port_sched: ggml.backend.ggml_backend_sched_t = null;
 
-fn portSched() llama.impl.llama_c.ggml_backend_sched_t {
+fn portSched() ggml.backend.ggml_backend_sched_t {
     if (port_sched == null) {
-        var cpu = llama.impl.llama_c.ggml_backend_init_by_type(llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_CPU, null);
-        var buft = llama.impl.llama_c.ggml_backend_get_default_buffer_type(cpu);
-        port_sched = llama.impl.llama_c.ggml_backend_sched_new(&cpu, &buft, 1, 8192, false, true);
+        var cpu = reference.c("ggml_backend_init_by_type")(ggml.backend.GGML_BACKEND_DEVICE_TYPE_CPU, null);
+        var buft = reference.c("ggml_backend_get_default_buffer_type")(cpu);
+        port_sched = reference.c("ggml_backend_sched_new")(&cpu, &buft, 1, 8192, false, true);
     }
     return port_sched;
 }

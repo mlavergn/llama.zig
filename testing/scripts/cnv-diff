@@ -11,7 +11,7 @@
 # positions, which reads as a template bug in the reply and is not one.
 #
 # The reference is testing/harness/conversation_ref.cpp: the same loop written from
-# that file's "Behaviour" over upstream's `llama-common` (`libllama-common-ref.a`, `zig build
+# that file's "Behaviour" over upstream's `llama-common` (`llama-common-ref.o`, `testing/scripts/sync-build
 # tools-ref`) -- `common_chat_templates_apply` renders, `common_sampler`
 # samples with the reasoning budget, `common_chat_parse` and `compute_diffs`
 # read each reply back, and upstream's own `ui::assistant_turn` shows it --
@@ -48,26 +48,26 @@ FILTER="${1:-}"
 CLI=zig-out/bin/llama-cli
 HYBRID="${CNV_HYBRID_MODEL:-Qwen3.5-2B-Q4_K_M.gguf}"
 PLAIN="${CNV_PLAIN_MODEL:-Qwen3-0.6B-Q8_0.gguf}"
-REF_LIBS=(zig-out/lib/libllama-common-ref.a llama.cpp.zmake/zig-out/lib/libllama.a llama.cpp.zmake/zig-out/lib/libggml.a)
+REF_LIBS=(zig-out/lib/llama-common-ref.o llama.cpp.zmake/zig-out/lib/libllama.a llama.cpp.zmake/zig-out/lib/libggml.a)
 REF_HINT="make -C llama.cpp.zmake lib"
 # Off macOS llama.cpp.zmake's libggml is CPU-only, and our CLI decodes on
 # whatever GPU it was built for (CUDA on the GB10): the two sides would part
 # on the last bits of a long reply -- measured, 25 of 36 scenarios -- for
 # want of the same device, not of the same code. There the reference is
-# upstream's libllama and common over the port's libggml, as parity-cli's
-# Linux arm links it: what is compared is the CLI and libllama, over one
+# upstream's libllama and common over the port's ggml (compiled into the
+# reference from source, `port_exe`), as parity-cli's Linux arm links it: what is compared is the CLI and libllama, over one
 # ggml (the CUDA host layer has cuda-parity-cli).
 if [ "$(uname -s)" != Darwin ]; then
-    REF_LIBS=(zig-out/lib/libllama-common-ref.a zig-out/lib/libllama-ref.a zig-out/lib/libggml.a)
-    REF_HINT="zig build reference tools-ref --release=fast"
+    REF_LIBS=(zig-out/lib/llama-common-ref.o zig-out/lib/llama-ref.o)
+    REF_HINT="testing/scripts/sync-build reference tools-ref --release=fast"
 fi
 
 # Built here, not trusted from disk: the CPU path's bits move with the
 # optimization level, and a Debug or ReleaseSafe llama-cli left behind by
 # another run fails the --fit scenarios (gpu layers 0) for no porting reason.
-zig build cli --release=fast || { echo "FAIL: zig build cli --release=fast" >&2; exit 2; }
+testing/scripts/sync-build cli --release=fast || { echo "FAIL: testing/scripts/sync-build cli --release=fast" >&2; exit 2; }
 if [ -z "${CNV_DIFF_NO_TOOLS_REF:-}" ]; then
-    zig build reference tools-ref --release=fast || { echo "FAIL: zig build reference tools-ref --release=fast" >&2; exit 2; }
+    testing/scripts/sync-build reference tools-ref --release=fast || { echo "FAIL: testing/scripts/sync-build reference tools-ref --release=fast" >&2; exit 2; }
 fi
 [ -x "$CLI" ] || { echo "missing $CLI" >&2; exit 2; }
 for f in "${REF_LIBS[@]}"; do
@@ -99,9 +99,13 @@ for o in "${OBJS[@]}"; do
     [ -f "$o" ] || { echo "FAIL: cannot compile the reference ($o)" >&2; head -10 "$o.err" >&2; exit 1; }
 done
 . testing/scripts/platform-libs
-platform_libs cc "${REF_LIBS[@]}"
-zig c++ "${OBJS[@]}" -o "$tmp/ref" "${REF_LIBS[@]}" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/ld.log" \
-    || { echo "FAIL: could not link the reference" >&2; grep -m5 -i error "$tmp/ld.log" >&2; exit 1; }
+if [ "$(uname -s)" = Darwin ]; then
+    platform_libs cc "${REF_LIBS[@]}"
+    zig c++ "${OBJS[@]}" -o "$tmp/ref" "${REF_LIBS[@]}" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/ld.log"
+else
+    platform_libs exe
+    port_exe "$tmp/ref" ggml -OReleaseFast "${OBJS[@]}" "${REF_LIBS[@]}" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/ld.log"
+fi || { echo "FAIL: could not link the reference" >&2; grep -m5 -i error "$tmp/ld.log" >&2; exit 1; }
 
 pass=0
 fail=0

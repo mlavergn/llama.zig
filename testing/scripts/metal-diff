@@ -17,17 +17,17 @@
 # reference.
 #
 # Usage: testing/scripts/metal-diff
-#   METAL_DIFF_LIB names another port library, for a private build.
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast (ggml's module graph)
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-LIB="${METAL_DIFF_LIB:-zig-out/lib/libggml.a}"
-[ -f "$LIB" ] || { echo "missing $LIB -- run 'zig build reference --release=fast'" >&2; exit 2; }
-
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+
+# The port is compiled into each driver from source (testing/scripts/platform-libs,
+# `port_exe`).
+. testing/scripts/platform-libs
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 CXX=(zig c++ -mcpu=baseline -std=c++17 -w -O2
@@ -122,10 +122,10 @@ echo "reference: $n ops exports renamed to ref_*"
 [ "$n" -eq ${#ORENAME[@]} ] && [ "$n" -gt 60 ] && [ "$nplain" -eq 0 ] || { echo "FAIL: ops renames: $n of ${#ORENAME[@]}, $nplain left" >&2; exit 1; }
 
 # No "${RENAME[@]}" here: see the note above.
-zig cc -mcpu=baseline testing/harness/metal_diff.c -o "$tmp/metal_diff" -std=c11 -O2 \
+port_exe "$tmp/metal_diff" ggml -mcpu baseline -OReleaseFast \
     -I llama.cpp/ggml/include -I llama.cpp/ggml/src -I llama.cpp/ggml/src/ggml-metal \
-    "$tmp/ref_metal.o" "$tmp/ref_fusion.o" "$tmp/ref_common.o" "$tmp/ref_ops.o" "$LIB" \
-    -lc++ \
+    -cflags -std=c11 -O2 -- testing/harness/metal_diff.c \
+    "$tmp/ref_metal.o" "$tmp/ref_fusion.o" "$tmp/ref_common.o" "$tmp/ref_ops.o" \
     -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
     -F "$SDK/System/Library/Frameworks" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -30 "$tmp/berr" >&2; exit 1; }

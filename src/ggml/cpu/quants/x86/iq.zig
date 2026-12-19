@@ -54,11 +54,11 @@ const keven_signs: [128]u64 = blk: {
 };
 
 inline fn grid64(comptime name: []const u8) [*]const u64 {
-    return @ptrCast(&@field(ggml.impl.ggml_c, name));
+    return @ptrCast(&@field(ggml.quants.tables, name));
 }
 
 inline fn grid32(comptime name: []const u8) [*]const u32 {
-    return @ptrCast(&@field(ggml.impl.ggml_c, name));
+    return @ptrCast(&@field(ggml.quants.tables, name));
 }
 
 /// Four 64-bit grid entries into one register, `e3` highest.
@@ -88,14 +88,14 @@ pub fn ggml_vec_dot_iq2_xxs_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ2_XXS, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     const grid = grid64("iq2xxs_grid");
     const signs64 = &keven_signs;
@@ -111,7 +111,7 @@ pub fn ggml_vec_dot_iq2_xxs_q8_K(
         var sumi1 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var sumi2 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 2) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 2) {
             const q8_1 = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q8);
             q8 += 32;
             const q8_2 = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q8);
@@ -157,14 +157,14 @@ pub fn ggml_vec_dot_iq2_xs_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ2_XS, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     const grid = grid64("iq2xs_grid");
 
@@ -209,7 +209,7 @@ pub fn ggml_vec_dot_iq2_xs_q8_K(
         var sumi1 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var sumi2 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 4) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 4) {
             const q2_data = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q2);
             q2 += 16;
             // The C reads these sixteen indices back through a `uint16_t *`
@@ -314,14 +314,14 @@ pub fn ggml_vec_dot_iq2_s_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ2_S, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     const grid = grid64("iq2s_grid");
 
@@ -336,7 +336,7 @@ pub fn ggml_vec_dot_iq2_s_q8_K(
         const d = ggml.cpu.quants.arch.common.f(x[i].d) * y[i].d;
         var qs: [*]const u8 = &x[i].qs;
         const qh: [*]const u8 = &x[i].qh;
-        var signs: [*]const u8 = x[i].qs[ggml.impl.ggml_c.QK_K / 8 ..].ptr;
+        var signs: [*]const u8 = x[i].qs[ggml.quants.blocks.QK_K / 8 ..].ptr;
         var q8: [*]const i8 = &y[i].qs;
 
         const aux64 = std.mem.readInt(u64, &x[i].scales, .little);
@@ -346,7 +346,7 @@ pub fn ggml_vec_dot_iq2_s_q8_K(
         var sumi1 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var sumi2 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 2) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 2) {
             const q8_1 = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q8);
             q8 += 32;
             const q8_2 = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q8);
@@ -399,14 +399,14 @@ pub fn ggml_vec_dot_iq3_xxs_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ3_XXS, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     const grid = grid32("iq3xxs_grid");
     const signs64 = &keven_signs;
@@ -417,12 +417,12 @@ pub fn ggml_vec_dot_iq3_xxs_q8_K(
     for (0..nb) |i| {
         const d = ggml.cpu.quants.arch.common.f(x[i].d) * y[i].d;
         var q3: [*]const u8 = &x[i].qs;
-        var gas: [*]const u8 = x[i].qs[ggml.impl.ggml_c.QK_K / 4 ..].ptr;
+        var gas: [*]const u8 = x[i].qs[ggml.quants.blocks.QK_K / 4 ..].ptr;
         var q8: [*]const i8 = &y[i].qs;
         var sumi1 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var sumi2 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 2) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 2) {
             const q8_1 = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q8);
             q8 += 32;
             const q8_2 = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q8);
@@ -469,14 +469,14 @@ pub fn ggml_vec_dot_iq3_s_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ3_S, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     const grid = grid32("iq3s_grid");
 
@@ -496,7 +496,7 @@ pub fn ggml_vec_dot_iq3_s_q8_K(
         var sumi1 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var sumi2 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 2) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 2) {
             const q8_1 = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q8);
             q8 += 32;
             const q8_2 = ggml.cpu.quants.arch.avx2.mm256_loadu_si256(q8);
@@ -552,14 +552,14 @@ pub fn ggml_vec_dot_iq1_s_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ1_S, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     const grid = grid64("iq1s_grid");
 
@@ -573,7 +573,7 @@ pub fn ggml_vec_dot_iq1_s_q8_K(
         var sumi = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var sumi1: i32 = 0;
         var ib: usize = 0;
-        while (ib < ggml.impl.ggml_c.QK_K / 32) : (ib += 2) {
+        while (ib < ggml.quants.blocks.QK_K / 32) : (ib += 2) {
             const packed_idx1 = ggml.cpu.quants.arch.avx2.pdep_u64(std.mem.readInt(u32, qs[0..4], .little), 0x00ff00ff00ff00ff) | ggml.cpu.quants.arch.avx2.pdep_u64(qh[ib], 0x700070007000700);
             const packed_idx2 = ggml.cpu.quants.arch.avx2.pdep_u64(std.mem.readInt(u32, qs[4..8], .little), 0x00ff00ff00ff00ff) | ggml.cpu.quants.arch.avx2.pdep_u64(qh[ib + 1], 0x700070007000700);
             const idx1: [4]u16 = @bitCast(packed_idx1);
@@ -605,7 +605,7 @@ pub fn ggml_vec_dot_iq1_s_q8_K(
         accum1 = @mulAdd(f32, d, @floatFromInt(sumi1), accum1);
     }
 
-    s[0] = @mulAdd(f32, ggml.impl.ggml_c.IQ1S_DELTA, accum1, ggml.cpu.quants.arch.common.hsum_float_8(accum));
+    s[0] = @mulAdd(f32, ggml.quants.tables.IQ1S_DELTA, accum1, ggml.cpu.quants.arch.common.hsum_float_8(accum));
 }
 
 /// Ports `ggml_vec_dot_iq1_m_q8_K` (arch/x86/quants.c:3795 @1579b0254), the
@@ -625,14 +625,14 @@ pub fn ggml_vec_dot_iq1_m_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ1_M, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     const grid = grid64("iq1s_grid");
 
@@ -664,7 +664,7 @@ pub fn ggml_vec_dot_iq1_m_q8_K(
         var sumi1 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var sumi2 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var ib: usize = 0;
-        while (ib < ggml.impl.ggml_c.QK_K / 32) : (ib += 2) {
+        while (ib < ggml.quants.blocks.QK_K / 32) : (ib += 2) {
             const packed_idx1 = ggml.cpu.quants.arch.avx2.pdep_u64(std.mem.readInt(u32, qs[0..4], .little), 0x00ff00ff00ff00ff) |
                 ggml.cpu.quants.arch.avx2.pdep_u64(std.mem.readInt(u16, qh[0..2], .little) & 0x7777, 0xf000f000f000f00);
             const packed_idx2 = ggml.cpu.quants.arch.avx2.pdep_u64(std.mem.readInt(u32, qs[4..8], .little), 0x00ff00ff00ff00ff) |
@@ -713,7 +713,7 @@ pub fn ggml_vec_dot_iq1_m_q8_K(
         accum2 = ggml.cpu.quants.arch.avx2.mm256_fmadd_ps(d, ggml.cpu.quants.arch.avx2.mm256_cvtepi32_ps(sumi2), accum2);
     }
 
-    s[0] = @mulAdd(f32, ggml.impl.ggml_c.IQ1M_DELTA, ggml.cpu.quants.arch.common.hsum_float_8(accum2), ggml.cpu.quants.arch.common.hsum_float_8(accum1));
+    s[0] = @mulAdd(f32, ggml.quants.tables.IQ1M_DELTA, ggml.cpu.quants.arch.common.hsum_float_8(accum2), ggml.cpu.quants.arch.common.hsum_float_8(accum1));
 }
 
 /// Ports `ggml_vec_dot_iq4_xs_q8_K` (arch/x86/quants.c:4086 @1579b0254), the
@@ -733,14 +733,14 @@ pub fn ggml_vec_dot_iq4_xs_q8_K(
 ) callconv(.c) void {
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ4_XS, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
-    const values128 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(&ggml.impl.ggml_c.kvalues_iq4nl);
+    const values128 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(&ggml.quants.tables.kvalues_iq4nl);
     const m4b = ggml.cpu.quants.arch.avx2.mm_set1_epi8(0x0f);
 
     var accum = ggml.cpu.quants.arch.avx2.mm256_setzero_ps();
@@ -751,7 +751,7 @@ pub fn ggml_vec_dot_iq4_xs_q8_K(
         var sumi1 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var sumi2 = ggml.cpu.quants.arch.avx2.mm256_setzero_si256();
         var ib: usize = 0;
-        while (ib < ggml.impl.ggml_c.QK_K / 32) : (ib += 2) {
+        while (ib < ggml.quants.blocks.QK_K / 32) : (ib += 2) {
             const q4bits_1 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(qs);
             qs += 16;
             const q4bits_2 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(qs);

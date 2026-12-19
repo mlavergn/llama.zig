@@ -23,6 +23,7 @@ const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
 const cli_fit = @import("cli_fit");
+const ggml = @import("ggml");
 
 fn fput(f: *stdlib.stdio.Stream, comptime fmt: [*:0]const u8, args: anytype) void {
     tools_common.io.fprintf(f, fmt, args);
@@ -39,7 +40,7 @@ fn getTimeNs() u64 {
 }
 
 /// Ports `tensor_buft_override_equal` (llama-bench.cpp:45 @1579b0254).
-fn overrideEqual(a: llama.impl.llama_c.llama_model_tensor_buft_override, b: llama.impl.llama_c.llama_model_tensor_buft_override) bool {
+fn overrideEqual(a: llama.api.types.llama_model_tensor_buft_override, b: llama.api.types.llama_model_tensor_buft_override) bool {
     if (a.pattern != b.pattern) {
         // cString comparison that may be null
         if (a.pattern == null or b.pattern == null) return false;
@@ -49,7 +50,7 @@ fn overrideEqual(a: llama.impl.llama_c.llama_model_tensor_buft_override, b: llam
 }
 
 /// Ports `vec_tensor_buft_override_equal` (llama-bench.cpp:61 @1579b0254).
-fn overridesEqual(a: []const llama.impl.llama_c.llama_model_tensor_buft_override, b: []const llama.impl.llama_c.llama_model_tensor_buft_override) bool {
+fn overridesEqual(a: []const llama.api.types.llama_model_tensor_buft_override, b: []const llama.api.types.llama_model_tensor_buft_override) bool {
     if (a.len != b.len) return false;
     for (a, b) |x, y| {
         if (!overrideEqual(x, y)) return false;
@@ -58,7 +59,7 @@ fn overridesEqual(a: []const llama.impl.llama_c.llama_model_tensor_buft_override
 }
 
 /// Ports `vec_vec_tensor_buft_override_equal` (llama-bench.cpp:73 @1579b0254).
-fn overrideListsEqual(a: []const []const llama.impl.llama_c.llama_model_tensor_buft_override, b: []const []const llama.impl.llama_c.llama_model_tensor_buft_override) bool {
+fn overrideListsEqual(a: []const []const llama.api.types.llama_model_tensor_buft_override, b: []const []const llama.api.types.llama_model_tensor_buft_override) bool {
     if (a.len != b.len) return false;
     for (a, b) |x, y| {
         if (!overridesEqual(x, y)) return false;
@@ -127,14 +128,14 @@ fn stdevF64(v: []const f64) f64 {
 fn devInfo(a: std.mem.Allocator, gpu: bool) ![:0]u8 {
     var list: std.ArrayList([*:0]const u8) = .empty;
     var i: usize = 0;
-    while (i < llama.impl.llama_c.ggml_backend_dev_count()) : (i += 1) {
-        const dev = llama.impl.llama_c.ggml_backend_dev_get(i);
-        const t = llama.impl.llama_c.ggml_backend_dev_type(dev);
+    while (i < ggml.backend_reg.ggml_backend_dev_count()) : (i += 1) {
+        const dev = ggml.backend_reg.ggml_backend_dev_get(i);
+        const t = ggml.backend.ggml_backend_dev_type(dev);
         const want = if (gpu)
-            t == llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_GPU or t == llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_IGPU
+            t == ggml.backend.GGML_BACKEND_DEVICE_TYPE_GPU or t == ggml.backend.GGML_BACKEND_DEVICE_TYPE_IGPU
         else
-            t == llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_CPU or t == llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_ACCEL;
-        if (want) try list.append(a, llama.impl.llama_c.ggml_backend_dev_description(dev));
+            t == ggml.backend.GGML_BACKEND_DEVICE_TYPE_CPU or t == ggml.backend.GGML_BACKEND_DEVICE_TYPE_ACCEL;
+        if (want) try list.append(a, ggml.backend.ggml_backend_dev_description(dev));
     }
     return join(a, [*:0]const u8, list.items, ", ");
 }
@@ -143,8 +144,8 @@ fn devInfo(a: std.mem.Allocator, gpu: bool) ![:0]u8 {
 const Thrown = error{Throw};
 
 /// Ports `parse_devices_arg` (llama-bench.cpp:144 @1579b0254).
-fn parseDevicesArg(a: std.mem.Allocator, value: []const u8) !std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) {
-    var devices: std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) = .empty;
+fn parseDevicesArg(a: std.mem.Allocator, value: []const u8) !std.ArrayList(ggml.backend.ggml_backend_dev_t) {
+    var devices: std.ArrayList(ggml.backend.ggml_backend_dev_t) = .empty;
     const trimmed = stdlib.strings.strip(value);
     if (trimmed.len == 0) return tools_common.arg.throwStr("no devices specified");
     if (std.mem.eql(u8, trimmed, "auto")) return devices;
@@ -159,8 +160,8 @@ fn parseDevicesArg(a: std.mem.Allocator, value: []const u8) !std.ArrayList(llama
         const dev_name = stdlib.strings.strip(name);
         if (dev_name.len == 0) return tools_common.arg.throwStr("invalid device specification");
         const z = try a.dupeSentinel(u8, dev_name, 0);
-        const dev = llama.impl.llama_c.ggml_backend_dev_by_name(z.ptr);
-        if (dev == null or llama.impl.llama_c.ggml_backend_dev_type(dev) == llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_CPU) {
+        const dev = ggml.backend_reg.ggml_backend_dev_by_name(z.ptr);
+        if (dev == null or ggml.backend.ggml_backend_dev_type(dev) == ggml.backend.GGML_BACKEND_DEVICE_TYPE_CPU) {
             return tools_common.arg.throw("invalid device: %s", .{z.ptr});
         }
         try devices.append(a, dev);
@@ -171,13 +172,13 @@ fn parseDevicesArg(a: std.mem.Allocator, value: []const u8) !std.ArrayList(llama
 }
 
 /// Ports `devices_to_string` (llama-bench.cpp:198 @1579b0254).
-fn devicesToString(a: std.mem.Allocator, devices: []const llama.impl.llama_c.ggml_backend_dev_t) ![:0]const u8 {
+fn devicesToString(a: std.mem.Allocator, devices: []const ggml.backend.ggml_backend_dev_t) ![:0]const u8 {
     if (devices.len == 0) return "auto";
     if (devices.len == 1 and devices[0] == null) return "none";
     var names: std.ArrayList([*:0]const u8) = .empty;
     for (devices) |dev| {
         if (dev == null) break;
-        try names.append(a, llama.impl.llama_c.ggml_backend_dev_name(dev));
+        try names.append(a, ggml.backend.ggml_backend_dev_name(dev));
     }
     return join(a, [*:0]const u8, names.items, "/");
 }
@@ -207,27 +208,27 @@ fn outputFormatFromStr(s: []const u8) ?OutputFormat {
 }
 
 /// Ports `split_mode_str` (llama-bench.cpp:259 @1579b0254).
-fn splitModeStr(mode: llama.impl.llama_c.llama_split_mode) [*:0]const u8 {
+fn splitModeStr(mode: llama.api.types.llama_split_mode) [*:0]const u8 {
     return switch (mode) {
-        llama.impl.llama_c.LLAMA_SPLIT_MODE_NONE => "none",
-        llama.impl.llama_c.LLAMA_SPLIT_MODE_LAYER => "layer",
-        llama.impl.llama_c.LLAMA_SPLIT_MODE_ROW => "row",
-        llama.impl.llama_c.LLAMA_SPLIT_MODE_TENSOR => "tensor",
+        llama.api.types.LLAMA_SPLIT_MODE_NONE => "none",
+        llama.api.types.LLAMA_SPLIT_MODE_LAYER => "layer",
+        llama.api.types.LLAMA_SPLIT_MODE_ROW => "row",
+        llama.api.types.LLAMA_SPLIT_MODE_TENSOR => "tensor",
         else => blk: {
-            _ = llama.impl.llama_c.ggml_abort("llama-bench.cpp", 270, "invalid split mode");
+            _ = ggml.runtime.ggml_abort("llama-bench.cpp", 270, "invalid split mode");
             break :blk "";
         },
     };
 }
 
 /// Ports `lazy_mode_str` (llama-bench.cpp:274 @1579b0254).
-fn lazyModeStr(mode: llama.impl.llama_c.llama_lazy_mode) [*:0]const u8 {
+fn lazyModeStr(mode: llama.api.types.llama_lazy_mode) [*:0]const u8 {
     return switch (mode) {
-        llama.impl.llama_c.LLAMA_LAZY_MODE_OFF => "off",
-        llama.impl.llama_c.LLAMA_LAZY_MODE_AUTO => "auto",
-        llama.impl.llama_c.LLAMA_LAZY_MODE_ON => "on",
+        llama.api.types.LLAMA_LAZY_MODE_OFF => "off",
+        llama.api.types.LLAMA_LAZY_MODE_AUTO => "auto",
+        llama.api.types.LLAMA_LAZY_MODE_ON => "on",
         else => blk: {
-            _ = llama.impl.llama_c.ggml_abort("llama-bench.cpp", 283, "invalid lazy mode");
+            _ = ggml.runtime.ggml_abort("llama-bench.cpp", 283, "invalid lazy mode");
             break :blk "";
         },
     };
@@ -387,32 +388,32 @@ const CmdParams = struct {
     n_depth: std.ArrayList(c_int) = .empty,
     n_batch: std.ArrayList(c_int) = .empty,
     n_ubatch: std.ArrayList(c_int) = .empty,
-    type_k: std.ArrayList(llama.impl.llama_c.ggml_type) = .empty,
-    type_v: std.ArrayList(llama.impl.llama_c.ggml_type) = .empty,
+    type_k: std.ArrayList(ggml.types.ggml_type) = .empty,
+    type_v: std.ArrayList(ggml.types.ggml_type) = .empty,
     n_threads: std.ArrayList(c_int) = .empty,
     cpu_mask: std.ArrayList([]const u8) = .empty,
     cpu_strict: std.ArrayList(bool) = .empty,
     poll: std.ArrayList(c_int) = .empty,
     n_gpu_layers: std.ArrayList(c_int) = .empty,
     n_cpu_moe: std.ArrayList(c_int) = .empty,
-    split_mode: std.ArrayList(llama.impl.llama_c.llama_split_mode) = .empty,
-    load_mode: std.ArrayList(llama.impl.llama_c.llama_load_mode) = .empty,
-    lazy_mode: std.ArrayList(llama.impl.llama_c.llama_lazy_mode) = .empty,
+    split_mode: std.ArrayList(llama.api.types.llama_split_mode) = .empty,
+    load_mode: std.ArrayList(llama.api.types.llama_load_mode) = .empty,
+    lazy_mode: std.ArrayList(llama.api.types.llama_lazy_mode) = .empty,
     main_gpu: std.ArrayList(c_int) = .empty,
     no_kv_offload: std.ArrayList(bool) = .empty,
-    flash_attn: std.ArrayList(llama.impl.llama_c.llama_flash_attn_type) = .empty,
-    devices: std.ArrayList([]const llama.impl.llama_c.ggml_backend_dev_t) = .empty,
+    flash_attn: std.ArrayList(llama.api.types.llama_flash_attn_type) = .empty,
+    devices: std.ArrayList([]const ggml.backend.ggml_backend_dev_t) = .empty,
     tensor_split: std.ArrayList([]const f32) = .empty,
-    tensor_buft_overrides: std.ArrayList([]const llama.impl.llama_c.llama_model_tensor_buft_override) = .empty,
+    tensor_buft_overrides: std.ArrayList([]const llama.api.types.llama_model_tensor_buft_override) = .empty,
     embeddings: std.ArrayList(bool) = .empty,
     no_op_offload: std.ArrayList(bool) = .empty,
     no_host: std.ArrayList(bool) = .empty,
     repack: std.ArrayList(bool) = .empty,
     fit_params_target: std.ArrayList(usize) = .empty,
     fit_params_min_ctx: std.ArrayList(u32) = .empty,
-    numa: llama.impl.llama_c.ggml_numa_strategy = llama.impl.llama_c.GGML_NUMA_STRATEGY_DISABLED,
+    numa: ggml.cpu.defs.ggml_numa_strategy = ggml.cpu.defs.GGML_NUMA_STRATEGY_DISABLED,
     reps: c_int = 5,
-    prio: llama.impl.llama_c.ggml_sched_priority = llama.impl.llama_c.GGML_SCHED_PRIO_NORMAL,
+    prio: ggml.types.ggml_sched_priority = ggml.types.GGML_SCHED_PRIO_NORMAL,
     delay: c_int = 0,
     verbose: bool = false,
     progress: bool = false,
@@ -430,23 +431,23 @@ const Defaults = struct {
     n_depth: []const c_int,
     n_batch: []const c_int,
     n_ubatch: []const c_int,
-    type_k: []const llama.impl.llama_c.ggml_type,
-    type_v: []const llama.impl.llama_c.ggml_type,
+    type_k: []const ggml.types.ggml_type,
+    type_v: []const ggml.types.ggml_type,
     n_threads: []const c_int,
     cpu_mask: []const []const u8,
     cpu_strict: []const bool,
     poll: []const c_int,
     n_gpu_layers: []const c_int,
     n_cpu_moe: []const c_int,
-    split_mode: []const llama.impl.llama_c.llama_split_mode,
-    load_mode: []const llama.impl.llama_c.llama_load_mode,
-    lazy_mode: []const llama.impl.llama_c.llama_lazy_mode,
+    split_mode: []const llama.api.types.llama_split_mode,
+    load_mode: []const llama.api.types.llama_load_mode,
+    lazy_mode: []const llama.api.types.llama_lazy_mode,
     main_gpu: []const c_int,
     no_kv_offload: []const bool,
-    flash_attn: []const llama.impl.llama_c.llama_flash_attn_type,
-    devices: []const []const llama.impl.llama_c.ggml_backend_dev_t,
+    flash_attn: []const llama.api.types.llama_flash_attn_type,
+    devices: []const []const ggml.backend.ggml_backend_dev_t,
     tensor_split: []const []const f32,
-    tensor_buft_overrides: []const []const llama.impl.llama_c.llama_model_tensor_buft_override,
+    tensor_buft_overrides: []const []const llama.api.types.llama_model_tensor_buft_override,
     embeddings: []const bool,
     no_op_offload: []const bool,
     no_host: []const bool,
@@ -454,7 +455,7 @@ const Defaults = struct {
     fit_params_target: []const usize,
     fit_params_min_ctx: []const u32,
     reps: c_int = 5,
-    prio: llama.impl.llama_c.ggml_sched_priority = llama.impl.llama_c.GGML_SCHED_PRIO_NORMAL,
+    prio: ggml.types.ggml_sched_priority = ggml.types.GGML_SCHED_PRIO_NORMAL,
     delay: c_int = 0,
     output_format: OutputFormat = .markdown,
     output_format_stderr: OutputFormat = .none,
@@ -466,9 +467,9 @@ const Defaults = struct {
         @memset(ts, 0);
         const tss = try a.alloc([]const f32, 1);
         tss[0] = ts;
-        const ot = try a.alloc(llama.impl.llama_c.llama_model_tensor_buft_override, 1);
+        const ot = try a.alloc(llama.api.types.llama_model_tensor_buft_override, 1);
         ot[0] = .{ .pattern = null, .buft = null };
-        const ots = try a.alloc([]const llama.impl.llama_c.llama_model_tensor_buft_override, 1);
+        const ots = try a.alloc([]const llama.api.types.llama_model_tensor_buft_override, 1);
         ots[0] = ot;
         const rpk = try a.alloc(bool, 1);
         rpk[0] = llama.api.model.llama_model_default_params().use_extra_bufts;
@@ -480,20 +481,20 @@ const Defaults = struct {
             .n_depth = &.{0},
             .n_batch = &.{2048},
             .n_ubatch = &.{512},
-            .type_k = &.{llama.impl.llama_c.GGML_TYPE_F16},
-            .type_v = &.{llama.impl.llama_c.GGML_TYPE_F16},
+            .type_k = &.{ggml.types.GGML_TYPE_F16},
+            .type_v = &.{ggml.types.GGML_TYPE_F16},
             .n_threads = n_threads,
             .cpu_mask = &.{"0x0"},
             .cpu_strict = &.{false},
             .poll = &.{50},
             .n_gpu_layers = &.{-1},
             .n_cpu_moe = &.{0},
-            .split_mode = &.{llama.impl.llama_c.LLAMA_SPLIT_MODE_LAYER},
-            .load_mode = &.{llama.impl.llama_c.LLAMA_LOAD_MODE_AUTO},
-            .lazy_mode = &.{llama.impl.llama_c.LLAMA_LAZY_MODE_AUTO},
+            .split_mode = &.{llama.api.types.LLAMA_SPLIT_MODE_LAYER},
+            .load_mode = &.{llama.api.types.LLAMA_LOAD_MODE_AUTO},
+            .lazy_mode = &.{llama.api.types.LLAMA_LAZY_MODE_AUTO},
             .main_gpu = &.{0},
             .no_kv_offload = &.{false},
-            .flash_attn = &.{llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO},
+            .flash_attn = &.{llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO},
             .devices = &.{&.{}},
             .tensor_split = tss,
             .tensor_buft_overrides = ots,
@@ -509,9 +510,9 @@ const Defaults = struct {
 
 var defaults: Defaults = undefined;
 
-fn typeNames(a: std.mem.Allocator, types: []const llama.impl.llama_c.ggml_type) ![:0]u8 {
+fn typeNames(a: std.mem.Allocator, types: []const ggml.types.ggml_type) ![:0]u8 {
     var names: std.ArrayList([*:0]const u8) = .empty;
-    for (types) |t| try names.append(a, llama.impl.llama_c.ggml_type_name(t));
+    for (types) |t| try names.append(a, ggml.types.ggml_type_name(t));
     return join(a, [*:0]const u8, names.items, ",");
 }
 
@@ -651,10 +652,10 @@ fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []
         try params.n_ubatch.appendSlice(a, (try parseIntRange(a, v, false)).items);
     } else if (eql(cur, &.{ "-ctk", "--cache-type-k", "-ctv", "--cache-type-v" })) {
         const v = NextVal.get(argv, i) orelse return error.Invalid;
-        var types: std.ArrayList(llama.impl.llama_c.ggml_type) = .empty;
+        var types: std.ArrayList(ggml.types.ggml_type) = .empty;
         for ((try stdlib.strings.split(a, v, split_delim)).items) |t| {
             const gt = tools_common.arg_options2.parseKvCacheType(t);
-            if (gt == llama.impl.llama_c.GGML_TYPE_COUNT) return error.Invalid;
+            if (gt == ggml.types.GGML_TYPE_COUNT) return error.Invalid;
             try types.append(a, gt);
         }
         const is_k = eql(cur, &.{ "-ctk", "--cache-type-k" });
@@ -697,16 +698,16 @@ fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []
         return error.Invalid;
     } else if (eql(cur, &.{ "-sm", "--split-mode" })) {
         const v = NextVal.get(argv, i) orelse return error.Invalid;
-        var modes: std.ArrayList(llama.impl.llama_c.llama_split_mode) = .empty;
+        var modes: std.ArrayList(llama.api.types.llama_split_mode) = .empty;
         for ((try stdlib.strings.split(a, v, split_delim)).items) |m| {
-            const mode: llama.impl.llama_c.llama_split_mode = if (std.mem.eql(u8, m, "none"))
-                llama.impl.llama_c.LLAMA_SPLIT_MODE_NONE
+            const mode: llama.api.types.llama_split_mode = if (std.mem.eql(u8, m, "none"))
+                llama.api.types.LLAMA_SPLIT_MODE_NONE
             else if (std.mem.eql(u8, m, "layer"))
-                llama.impl.llama_c.LLAMA_SPLIT_MODE_LAYER
+                llama.api.types.LLAMA_SPLIT_MODE_LAYER
             else if (std.mem.eql(u8, m, "row"))
-                llama.impl.llama_c.LLAMA_SPLIT_MODE_ROW
+                llama.api.types.LLAMA_SPLIT_MODE_ROW
             else if (std.mem.eql(u8, m, "tensor"))
-                llama.impl.llama_c.LLAMA_SPLIT_MODE_TENSOR
+                llama.api.types.LLAMA_SPLIT_MODE_TENSOR
             else
                 return error.Invalid;
             try modes.append(a, mode);
@@ -714,13 +715,13 @@ fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []
         try params.split_mode.appendSlice(a, modes.items);
     } else if (eql(cur, &.{ "-lm", "--load-mode" })) {
         const v = NextVal.get(argv, i) orelse return error.Invalid;
-        var modes: std.ArrayList(llama.impl.llama_c.llama_load_mode) = .empty;
-        const names = [_]struct { []const u8, llama.impl.llama_c.llama_load_mode }{
-            .{ "auto", llama.impl.llama_c.LLAMA_LOAD_MODE_AUTO },   .{ "none", llama.impl.llama_c.LLAMA_LOAD_MODE_NONE },             .{ "mmap", llama.impl.llama_c.LLAMA_LOAD_MODE_MMAP },
-            .{ "mlock", llama.impl.llama_c.LLAMA_LOAD_MODE_MLOCK }, .{ "mmap+mlock", llama.impl.llama_c.LLAMA_LOAD_MODE_MMAP_MLOCK }, .{ "dio", llama.impl.llama_c.LLAMA_LOAD_MODE_DIRECT_IO },
+        var modes: std.ArrayList(llama.api.types.llama_load_mode) = .empty;
+        const names = [_]struct { []const u8, llama.api.types.llama_load_mode }{
+            .{ "auto", llama.api.types.LLAMA_LOAD_MODE_AUTO },   .{ "none", llama.api.types.LLAMA_LOAD_MODE_NONE },             .{ "mmap", llama.api.types.LLAMA_LOAD_MODE_MMAP },
+            .{ "mlock", llama.api.types.LLAMA_LOAD_MODE_MLOCK }, .{ "mmap+mlock", llama.api.types.LLAMA_LOAD_MODE_MMAP_MLOCK }, .{ "dio", llama.api.types.LLAMA_LOAD_MODE_DIRECT_IO },
         };
         for ((try stdlib.strings.split(a, v, split_delim)).items) |m| {
-            var found: ?llama.impl.llama_c.llama_load_mode = null;
+            var found: ?llama.api.types.llama_load_mode = null;
             for (names) |n| {
                 if (std.mem.eql(u8, m, n[0])) found = n[1];
             }
@@ -729,14 +730,14 @@ fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []
         try params.load_mode.appendSlice(a, modes.items);
     } else if (eql(cur, &.{ "-lzm", "--lazy-mode" })) {
         const v = NextVal.get(argv, i) orelse return error.Invalid;
-        var modes: std.ArrayList(llama.impl.llama_c.llama_lazy_mode) = .empty;
+        var modes: std.ArrayList(llama.api.types.llama_lazy_mode) = .empty;
         for ((try stdlib.strings.split(a, v, split_delim)).items) |m| {
-            const mode: llama.impl.llama_c.llama_lazy_mode = if (std.mem.eql(u8, m, "on"))
-                llama.impl.llama_c.LLAMA_LAZY_MODE_ON
+            const mode: llama.api.types.llama_lazy_mode = if (std.mem.eql(u8, m, "on"))
+                llama.api.types.LLAMA_LAZY_MODE_ON
             else if (std.mem.eql(u8, m, "auto"))
-                llama.impl.llama_c.LLAMA_LAZY_MODE_AUTO
+                llama.api.types.LLAMA_LAZY_MODE_AUTO
             else if (std.mem.eql(u8, m, "off"))
-                llama.impl.llama_c.LLAMA_LAZY_MODE_OFF
+                llama.api.types.LLAMA_LAZY_MODE_OFF
             else
                 return error.Invalid;
             try modes.append(a, mode);
@@ -751,22 +752,22 @@ fn parseArg(a: std.mem.Allocator, argv: []const [:0]const u8, i: *usize, cur: []
     } else if (eql(cur, &.{"--numa"})) {
         const v = NextVal.get(argv, i) orelse return error.Invalid;
         if (std.mem.eql(u8, v, "distribute") or v.len == 0) {
-            params.numa = llama.impl.llama_c.GGML_NUMA_STRATEGY_DISTRIBUTE;
+            params.numa = ggml.cpu.defs.GGML_NUMA_STRATEGY_DISTRIBUTE;
         } else if (std.mem.eql(u8, v, "isolate")) {
-            params.numa = llama.impl.llama_c.GGML_NUMA_STRATEGY_ISOLATE;
+            params.numa = ggml.cpu.defs.GGML_NUMA_STRATEGY_ISOLATE;
         } else if (std.mem.eql(u8, v, "numactl")) {
-            params.numa = llama.impl.llama_c.GGML_NUMA_STRATEGY_NUMACTL;
+            params.numa = ggml.cpu.defs.GGML_NUMA_STRATEGY_NUMACTL;
         } else return error.Invalid;
     } else if (eql(cur, &.{ "-fa", "--flash-attn" })) {
         const v = NextVal.get(argv, i) orelse return error.Invalid;
-        var types: std.ArrayList(llama.impl.llama_c.llama_flash_attn_type) = .empty;
+        var types: std.ArrayList(llama.api.types.llama_flash_attn_type) = .empty;
         for ((try stdlib.strings.split(a, v, split_delim)).items) |t| {
-            const ty: llama.impl.llama_c.llama_flash_attn_type = if (tools_common.arg.isTruthy(t))
-                llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_ENABLED
+            const ty: llama.api.types.llama_flash_attn_type = if (tools_common.arg.isTruthy(t))
+                llama.api.types.LLAMA_FLASH_ATTN_TYPE_ENABLED
             else if (tools_common.arg.isFalsey(t))
-                llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_DISABLED
+                llama.api.types.LLAMA_FLASH_ATTN_TYPE_DISABLED
             else if (tools_common.arg.isAutoy(t))
-                llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO
+                llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO
             else
                 return error.Invalid;
             try types.append(a, ty);
@@ -904,14 +905,14 @@ fn parseCmdParams(a: std.mem.Allocator, argv: []const [:0]const u8) !CmdParams {
 /// Return: whether the value was invalid.
 fn parseOverrides(a: std.mem.Allocator, value_in: []const u8, params: *CmdParams) !bool {
     // `std::map<std::string, buft>`: by name, sorted
-    const Entry = struct { name: []const u8, buft: llama.impl.llama_c.ggml_backend_buffer_type_t };
+    const Entry = struct { name: []const u8, buft: ggml.backend.ggml_backend_buffer_type_t };
     var buft_list: std.ArrayList(Entry) = .empty;
     var k: usize = 0;
-    while (k < llama.impl.llama_c.ggml_backend_dev_count()) : (k += 1) {
-        const dev = llama.impl.llama_c.ggml_backend_dev_get(k);
-        const buft = llama.impl.llama_c.ggml_backend_dev_buffer_type(dev);
+    while (k < ggml.backend_reg.ggml_backend_dev_count()) : (k += 1) {
+        const dev = ggml.backend_reg.ggml_backend_dev_get(k);
+        const buft = ggml.backend.ggml_backend_dev_buffer_type(dev);
         if (buft != null) {
-            const name = std.mem.span(llama.impl.llama_c.ggml_backend_buft_name(buft));
+            const name = std.mem.span(ggml.backend.ggml_backend_buft_name(buft));
             var found = false;
             for (buft_list.items) |*e| {
                 if (std.mem.eql(u8, e.name, name)) {
@@ -940,7 +941,7 @@ fn parseOverrides(a: std.mem.Allocator, value_in: []const u8, params: *CmdParams
     while (true) {
         if (group_span == 0) {
             // Adds an empty override-tensors for an empty span
-            const empty = try a.alloc(llama.impl.llama_c.llama_model_tensor_buft_override, 1);
+            const empty = try a.alloc(llama.api.types.llama_model_tensor_buft_override, 1);
             empty[0] = .{ .pattern = null, .buft = null };
             try params.tensor_buft_overrides.append(a, empty);
             if (group_span == value.len) {
@@ -959,7 +960,7 @@ fn parseOverrides(a: std.mem.Allocator, value_in: []const u8, params: *CmdParams
         } else {
             value = value[group_span + 1 ..];
         }
-        var overrides: std.ArrayList(llama.impl.llama_c.llama_model_tensor_buft_override) = .empty;
+        var overrides: std.ArrayList(llama.api.types.llama_model_tensor_buft_override) = .empty;
         var span = strcspn(group, ";");
         while (span > 0) {
             const ov = group[0..span];
@@ -968,14 +969,14 @@ fn parseOverrides(a: std.mem.Allocator, value_in: []const u8, params: *CmdParams
             if (name_span >= span) return true;
             const tensor_name = try a.dupeSentinel(u8, ov[0..name_span], 0);
             const buffer_type = ov[name_span + 1 ..];
-            var buft: ?llama.impl.llama_c.ggml_backend_buffer_type_t = null;
+            var buft: ?ggml.backend.ggml_backend_buffer_type_t = null;
             for (buft_list.items) |e| {
                 if (std.mem.eql(u8, e.name, buffer_type)) buft = e.buft;
             }
             if (buft == null) {
                 tools_common.io.printf("error: unrecognized buffer type '%.*s'\n", .{ @as(c_int, @intCast(buffer_type.len)), buffer_type.ptr });
                 tools_common.io.printf("Available buffer types:\n", .{});
-                for (buft_list.items) |e| tools_common.io.printf("  %s\n", .{llama.impl.llama_c.ggml_backend_buft_name(e.buft)});
+                for (buft_list.items) |e| tools_common.io.printf("  %s\n", .{ggml.backend.ggml_backend_buft_name(e.buft)});
                 return true;
             }
             try overrides.append(a, .{ .pattern = tensor_name.ptr, .buft = buft.? });
@@ -997,23 +998,23 @@ const Instance = struct {
     n_depth: c_int,
     n_batch: c_int,
     n_ubatch: c_int,
-    type_k: llama.impl.llama_c.ggml_type,
-    type_v: llama.impl.llama_c.ggml_type,
+    type_k: ggml.types.ggml_type,
+    type_v: ggml.types.ggml_type,
     n_threads: c_int,
     cpu_mask: []const u8,
     cpu_strict: bool,
     poll: c_int,
     n_gpu_layers: c_int,
     n_cpu_moe: c_int,
-    split_mode: llama.impl.llama_c.llama_split_mode,
-    load_mode: llama.impl.llama_c.llama_load_mode,
-    lazy_mode: llama.impl.llama_c.llama_lazy_mode,
+    split_mode: llama.api.types.llama_split_mode,
+    load_mode: llama.api.types.llama_load_mode,
+    lazy_mode: llama.api.types.llama_lazy_mode,
     main_gpu: c_int,
     no_kv_offload: bool,
-    flash_attn: llama.impl.llama_c.llama_flash_attn_type,
-    devices: []const llama.impl.llama_c.ggml_backend_dev_t,
+    flash_attn: llama.api.types.llama_flash_attn_type,
+    devices: []const ggml.backend.ggml_backend_dev_t,
     tensor_split: []const f32,
-    tensor_buft_overrides: []const llama.impl.llama_c.llama_model_tensor_buft_override,
+    tensor_buft_overrides: []const llama.api.types.llama_model_tensor_buft_override,
     embeddings: bool,
     no_op_offload: bool,
     no_host: bool,
@@ -1022,11 +1023,11 @@ const Instance = struct {
     fit_min_ctx: u32,
 
     /// The `static` vectors `to_llama_mparams` keeps its merged overrides in.
-    var merged: std.ArrayList(llama.impl.llama_c.llama_model_tensor_buft_override) = .empty;
+    var merged: std.ArrayList(llama.api.types.llama_model_tensor_buft_override) = .empty;
     var patterns: std.ArrayList([:0]u8) = .empty;
 
     /// Ports `to_llama_mparams` (llama-bench.cpp:1213 @1579b0254), a member of `cmd_params_instance`.
-    fn toLlamaMparams(self: *const Instance) !llama.impl.llama_c.llama_model_params {
+    fn toLlamaMparams(self: *const Instance) !llama.api.types.llama_model_params {
         var mparams = llama.api.model.llama_model_default_params();
 
         mparams.n_gpu_layers = self.n_gpu_layers;
@@ -1059,7 +1060,7 @@ const Instance = struct {
                 // `llm_ffn_block_regex` over `LLM_FFN_EXPS_REGEX` (common/common.h:1300, 1296 @1579b0254)
                 const pat = try std.fmt.allocPrintSentinel(std.heap.c_allocator, "blk\\.{d}{s}", .{ i, "\\.ffn_(up|down|gate|gate_up)_(ch|)exps" }, 0);
                 try patterns.append(std.heap.c_allocator, pat);
-                try merged.append(std.heap.c_allocator, .{ .pattern = pat.ptr, .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() });
+                try merged.append(std.heap.c_allocator, .{ .pattern = pat.ptr, .buft = ggml.backend.ggml_backend_cpu_buffer_type() });
             }
 
             try merged.append(std.heap.c_allocator, .{ .pattern = null, .buft = null });
@@ -1076,12 +1077,12 @@ const Instance = struct {
             self.split_mode == other.split_mode and
             self.main_gpu == other.main_gpu and std.mem.eql(f32, self.tensor_split, other.tensor_split) and
             self.load_mode == other.load_mode and self.lazy_mode == other.lazy_mode and
-            std.mem.eql(llama.impl.llama_c.ggml_backend_dev_t, self.devices, other.devices) and self.no_host == other.no_host and self.repack == other.repack and
+            std.mem.eql(ggml.backend.ggml_backend_dev_t, self.devices, other.devices) and self.no_host == other.no_host and self.repack == other.repack and
             overridesEqual(self.tensor_buft_overrides, other.tensor_buft_overrides);
     }
 
     /// Ports `to_llama_cparams` (llama-bench.cpp:1276 @1579b0254), a member of `cmd_params_instance`.
-    fn toLlamaCparams(self: *const Instance) llama.impl.llama_c.llama_context_params {
+    fn toLlamaCparams(self: *const Instance) llama.api.types.llama_context_params {
         var cparams = llama.api.context.llama_context_default_params();
 
         cparams.n_ctx = @intCast(self.n_prompt + self.n_gen + self.n_depth);
@@ -1177,7 +1178,7 @@ const Test = struct {
     test_time: [:0]const u8,
     samples_ns: std.ArrayList(u64) = .empty,
 
-    fn init(a: std.mem.Allocator, inst: *const Instance, lmodel: ?*const llama.impl.llama_c.llama_model) !Test {
+    fn init(a: std.mem.Allocator, inst: *const Instance, lmodel: ?*const llama.api.types.llama_model) !Test {
         var buf: [128]u8 = undefined;
         _ = llama.api.model.llama_model_desc(lmodel, &buf, buf.len);
         const model_type = try a.dupeSentinel(u8, std.mem.sliceTo(&buf, 0), 0);
@@ -1224,13 +1225,13 @@ const Test = struct {
         var backends: std.ArrayList([*:0]const u8) = .empty;
         var rpc_used = false;
         var i: usize = 0;
-        while (i < llama.impl.llama_c.ggml_backend_reg_count()) : (i += 1) {
-            const reg = llama.impl.llama_c.ggml_backend_reg_get(i);
-            const name = std.mem.span(llama.impl.llama_c.ggml_backend_reg_name(reg));
+        while (i < ggml.backend_reg.ggml_backend_reg_count()) : (i += 1) {
+            const reg = ggml.backend_reg.ggml_backend_reg_get(i);
+            const name = std.mem.span(ggml.backend.ggml_backend_reg_name(reg));
             if (std.mem.startsWith(u8, name, "RPC")) {
-                if (llama.impl.llama_c.ggml_backend_reg_dev_count(reg) > 0) rpc_used = true;
+                if (ggml.backend.ggml_backend_reg_dev_count(reg) > 0) rpc_used = true;
             } else if (!std.mem.eql(u8, name, "CPU")) {
-                try backends.append(a, llama.impl.llama_c.ggml_backend_reg_name(reg));
+                try backends.append(a, ggml.backend.ggml_backend_reg_name(reg));
             }
         }
         if (rpc_used) try backends.append(a, "RPC");
@@ -1296,7 +1297,7 @@ const Test = struct {
                 } else {
                     try tensor_buft_overrides_str.appendSlice(a, std.mem.span(ots[i].pattern));
                     try tensor_buft_overrides_str.append(a, '=');
-                    try tensor_buft_overrides_str.appendSlice(a, std.mem.span(llama.impl.llama_c.ggml_backend_buft_name(ots[i].buft)));
+                    try tensor_buft_overrides_str.appendSlice(a, std.mem.span(ggml.backend.ggml_backend_buft_name(ots[i].buft)));
                 }
                 if (i + 2 < ots.len) try tensor_buft_overrides_str.append(a, ';');
             }
@@ -1331,8 +1332,8 @@ const Test = struct {
             in.cpu_mask,
             S.b(in.cpu_strict),
             try S.d(a, in.poll),
-            std.mem.span(llama.impl.llama_c.ggml_type_name(in.type_k)),
-            std.mem.span(llama.impl.llama_c.ggml_type_name(in.type_v)),
+            std.mem.span(ggml.types.ggml_type_name(in.type_k)),
+            std.mem.span(ggml.types.ggml_type_name(in.type_v)),
             try S.d(a, in.n_gpu_layers),
             try S.d(a, in.n_cpu_moe),
             std.mem.span(splitModeStr(in.split_mode)),
@@ -1510,17 +1511,17 @@ const Printer = struct {
         if (differs(c_int, params.poll.items, d.poll)) try fl.append(a, "poll");
         if (differs(c_int, params.n_batch.items, d.n_batch)) try fl.append(a, "n_batch");
         if (differs(c_int, params.n_ubatch.items, d.n_ubatch)) try fl.append(a, "n_ubatch");
-        if (differs(llama.impl.llama_c.ggml_type, params.type_k.items, d.type_k)) try fl.append(a, "type_k");
-        if (differs(llama.impl.llama_c.ggml_type, params.type_v.items, d.type_v)) try fl.append(a, "type_v");
+        if (differs(ggml.types.ggml_type, params.type_k.items, d.type_k)) try fl.append(a, "type_k");
+        if (differs(ggml.types.ggml_type, params.type_v.items, d.type_v)) try fl.append(a, "type_v");
         if (differs(c_int, params.main_gpu.items, d.main_gpu)) try fl.append(a, "main_gpu");
-        if (differs(llama.impl.llama_c.llama_split_mode, params.split_mode.items, d.split_mode)) try fl.append(a, "split_mode");
+        if (differs(llama.api.types.llama_split_mode, params.split_mode.items, d.split_mode)) try fl.append(a, "split_mode");
         if (differs(bool, params.no_kv_offload.items, d.no_kv_offload)) try fl.append(a, "no_kv_offload");
-        if (differs(llama.impl.llama_c.llama_flash_attn_type, params.flash_attn.items, d.flash_attn)) try fl.append(a, "flash_attn");
-        if (differsNested(llama.impl.llama_c.ggml_backend_dev_t, params.devices.items, d.devices)) try fl.append(a, "devices");
+        if (differs(llama.api.types.llama_flash_attn_type, params.flash_attn.items, d.flash_attn)) try fl.append(a, "flash_attn");
+        if (differsNested(ggml.backend.ggml_backend_dev_t, params.devices.items, d.devices)) try fl.append(a, "devices");
         if (differsNested(f32, params.tensor_split.items, d.tensor_split)) try fl.append(a, "tensor_split");
         if (params.tensor_buft_overrides.items.len > 1 or !overrideListsEqual(params.tensor_buft_overrides.items, d.tensor_buft_overrides)) try fl.append(a, "tensor_buft_overrides");
-        if (differs(llama.impl.llama_c.llama_load_mode, params.load_mode.items, d.load_mode)) try fl.append(a, "load_mode");
-        if (differs(llama.impl.llama_c.llama_lazy_mode, params.lazy_mode.items, d.lazy_mode)) try fl.append(a, "lazy_mode");
+        if (differs(llama.api.types.llama_load_mode, params.load_mode.items, d.load_mode)) try fl.append(a, "load_mode");
+        if (differs(llama.api.types.llama_lazy_mode, params.lazy_mode.items, d.lazy_mode)) try fl.append(a, "lazy_mode");
         if (differs(bool, params.embeddings.items, d.embeddings)) try fl.append(a, "embeddings");
         if (differs(bool, params.no_op_offload.items, d.no_op_offload)) try fl.append(a, "no_op_offload");
         if (differs(bool, params.no_host.items, d.no_host)) try fl.append(a, "no_host");
@@ -1679,14 +1680,14 @@ const CtxState = struct {
 };
 
 /// Ports `test_prompt` (llama-bench.cpp:2139 @1579b0254).
-fn testPrompt(ctx: ?*llama.impl.llama_c.llama_context, n_prompt: c_int, n_batch: c_int, n_threads: c_int) !bool {
+fn testPrompt(ctx: ?*llama.api.types.llama_context, n_prompt: c_int, n_batch: c_int, n_threads: c_int) !bool {
     llama.api.context.llama_set_n_threads(ctx, n_threads, n_threads);
 
     const model = llama.api.context.llama_get_model(ctx);
     const vocab = llama.api.model.llama_model_get_vocab(model);
     const n_vocab = llama.api.vocab.llama_vocab_n_tokens(vocab);
 
-    const tokens = try std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, @intCast(n_batch));
+    const tokens = try std.heap.c_allocator.alloc(llama.api.types.llama_token, @intCast(n_batch));
     defer std.heap.c_allocator.free(tokens);
     @memset(tokens, 0);
 
@@ -1699,7 +1700,7 @@ fn testPrompt(ctx: ?*llama.impl.llama_c.llama_context, n_prompt: c_int, n_batch:
         while (i < n_tokens) : (i += 1) tokens[i] = @rem(stdlib.libc.rand(), n_vocab);
         var batch = tools_common.common.batchGetOne(std.heap.c_allocator, ctx, tokens[0..@intCast(n_tokens)]);
         defer batch.deinit();
-        const res = llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get());
+        const res = llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get());
         if (res != 0) {
             tools_common.io.eprintf("%s: failed to decode prompt batch, res = %d\n", .{ "test_prompt", res });
             return false;
@@ -1712,25 +1713,25 @@ fn testPrompt(ctx: ?*llama.impl.llama_c.llama_context, n_prompt: c_int, n_batch:
 }
 
 /// Ports `test_gen` (llama-bench.cpp:2169 @1579b0254).
-fn testGen(ctx: ?*llama.impl.llama_c.llama_context, n_gen: c_int, n_threads: c_int) bool {
+fn testGen(ctx: ?*llama.api.types.llama_context, n_gen: c_int, n_threads: c_int) bool {
     llama.api.context.llama_set_n_threads(ctx, n_threads, n_threads);
 
     const model = llama.api.context.llama_get_model(ctx);
     const vocab = llama.api.model.llama_model_get_vocab(model);
     const n_vocab = llama.api.vocab.llama_vocab_n_tokens(vocab);
 
-    var token: llama.impl.llama_c.llama_token = if (llama.api.vocab.llama_vocab_get_add_bos(vocab)) llama.api.vocab.llama_vocab_bos(vocab) else @rem(stdlib.libc.rand(), n_vocab);
+    var token: llama.api.types.llama_token = if (llama.api.vocab.llama_vocab_get_add_bos(vocab)) llama.api.vocab.llama_vocab_bos(vocab) else @rem(stdlib.libc.rand(), n_vocab);
 
     var batch = tools_common.common.Batch.init(std.heap.c_allocator, ctx);
     defer batch.deinit();
-    var pos: llama.impl.llama_c.llama_pos = llama.api.context.llama_memory_seq_pos_max(llama.api.context.llama_get_memory(ctx), 0) + 1;
+    var pos: llama.api.types.llama_pos = llama.api.context.llama_memory_seq_pos_max(llama.api.context.llama_get_memory(ctx), 0) + 1;
 
     var i: c_int = 0;
     while (i < n_gen) : (i += 1) {
         batch.clear();
         _ = batch.add(token, pos, 0, true);
         pos += 1;
-        const res = llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get());
+        const res = llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get());
         if (res != 0) {
             tools_common.io.eprintf("%s: failed to decode generation batch, res = %d\n", .{ "test_gen", res });
             return false;
@@ -1743,15 +1744,15 @@ fn testGen(ctx: ?*llama.impl.llama_c.llama_context, n_gen: c_int, n_threads: c_i
 
 /// Ports `llama_null_log_callback` (llama-bench.cpp:2195 @1579b0254).
 /// Errors still reach stderr, so a failed load says why.
-fn nullLogCallback(level: llama.impl.llama_c.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
-    if (level == llama.impl.llama_c.GGML_LOG_LEVEL_ERROR) {
+fn nullLogCallback(level: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+    if (level == ggml.types.GGML_LOG_LEVEL_ERROR) {
         tools_common.io.eprintf("%s", .{text});
         return;
     }
 }
 
 /// The cleanup every failed test step does before `exit(1)`.
-fn failTest(comptime msg: [*:0]const u8, ctx: ?*llama.impl.llama_c.llama_context, lmodel: ?*llama.impl.llama_c.llama_model) noreturn {
+fn failTest(comptime msg: [*:0]const u8, ctx: ?*llama.api.types.llama_context, lmodel: ?*llama.api.types.llama_model) noreturn {
     tools_common.io.eprintf(msg, .{"llama_bench"});
     llama.api.context.llama_free(ctx);
     llama.api.model.llama_model_free(lmodel);
@@ -1774,12 +1775,12 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     }
 
     // initialize backends
-    llama.impl.llama_c.ggml_backend_load_all();
+    ggml.backend_reg.ggml_backend_load_all();
 
     defaults = try Defaults.init(a);
     const params = try parseCmdParams(a, argv);
 
-    const cpu_dev = llama.impl.llama_c.ggml_backend_dev_by_type(llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_CPU);
+    const cpu_dev = ggml.backend_reg.ggml_backend_dev_by_type(ggml.backend.GGML_BACKEND_DEVICE_TYPE_CPU);
     if (cpu_dev == null) {
         tools_common.io.eprintf("%s: error: CPU backend is not loaded\n", .{func});
         return 1;
@@ -1804,7 +1805,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
 
     const instances = try getInstances(a, &params);
 
-    var lmodel: ?*llama.impl.llama_c.llama_model = null;
+    var lmodel: ?*llama.api.types.llama_model = null;
     var prev_inst: ?*const Instance = null;
 
     // store the llama_context state at the previous depth that we performed a test
@@ -1822,7 +1823,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
 
         const fit_tensor_split = try a.alloc(f32, llama.api.llama.llama_max_devices());
         @memset(fit_tensor_split, 0);
-        const fit_overrides = try a.alloc(llama.impl.llama_c.llama_model_tensor_buft_override, llama.api.llama.llama_max_tensor_buft_overrides());
+        const fit_overrides = try a.alloc(llama.api.types.llama_model_tensor_buft_override, llama.api.llama.llama_max_tensor_buft_overrides());
         @memset(fit_overrides, .{ .pattern = null, .buft = null });
 
         if (do_fit) {
@@ -1861,7 +1862,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
                 margins.ptr,
                 inst.fit_min_ctx,
                 null,
-                if (params.verbose) llama.impl.llama_c.GGML_LOG_LEVEL_DEBUG else llama.impl.llama_c.GGML_LOG_LEVEL_ERROR,
+                if (params.verbose) ggml.types.GGML_LOG_LEVEL_DEBUG else ggml.types.GGML_LOG_LEVEL_ERROR,
             );
         }
 
@@ -1910,7 +1911,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
         // cool off before the test
         if (params.delay != 0) try stdlib.clock.sleepSeconds(@intCast(params.delay));
 
-        var tpp = llama.impl.llama_c.ggml_threadpool_params_default(inst.n_threads);
+        var tpp = ggml.runtime.ggml_threadpool_params_default(inst.n_threads);
         if (!tools_common.arg_options.parseCpuMask(inst.cpu_mask, &tpp.cpumask)) {
             const z = try a.dupeSentinel(u8, inst.cpu_mask, 0);
             tools_common.io.eprintf("%s: failed to parse cpu-mask: %s\n", .{ func, z.ptr });
@@ -1922,7 +1923,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
         tpp.poll = @intCast(inst.poll);
         tpp.prio = params.prio;
 
-        const threadpool = llama.impl.llama_c.ggml_threadpool_new(&tpp) orelse {
+        const threadpool = @as(?*ggml.cpu.defs.Threadpool, ggml.cpu.threading.ggml_threadpool_new(&tpp)) orelse {
             tools_common.io.eprintf("%s: threadpool create failed : n_threads %d\n", .{ func, tpp.n_threads });
             llama.api.context.llama_free(ctx);
             llama.api.model.llama_model_free(lmodel);
@@ -1998,7 +1999,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
 
         llama.api.context.llama_free(ctx);
 
-        llama.impl.llama_c.ggml_threadpool_free(threadpool);
+        ggml.cpu.threading.ggml_threadpool_free(threadpool);
     }
 
     llama.api.model.llama_model_free(lmodel);

@@ -15,6 +15,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// `int64_t / int64_t` as aarch64 computes it: `sdiv` by zero gives zero.
 /// The C++ is undefined there; this is what the reference binary does.
@@ -238,7 +239,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
     llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/nemotron-h.cpp", 196, "n_embd_head == hparams.n_embd_head_k()");
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
-    llama.impl.llama_c.ggml_build_forward_expand(b.gf, inpL);
+    ggml.graph.ggml_build_forward_expand(b.gf, inpL);
 
     const inp = b.buildInpMemHybrid();
 
@@ -246,7 +247,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
     const n_layer: usize = @intCast(b.n_layer);
     const extract_final_inp = n_layer < cp.embeddings_layer_inp.len and cp.embeddings_layer_inp[n_layer];
 
-    var cur: *llama.impl.llama_c.ggml_tensor = undefined;
+    var cur: *ggml.types.ggml_tensor = undefined;
     var il: c_int = 0;
     while (il < b.n_layer) : (il += 1) {
         b.res.t_layer_inp[@intCast(il)] = inpL;
@@ -269,12 +270,12 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
         }
 
         if (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids) and !extract_final_inp) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
 
         // The residual.
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        cur = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(cur, "nemotron_h_block_out", il);
 
         // The next layer's input.
@@ -286,7 +287,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
         b.res.t_layer_inp[n_layer] = cur;
 
         if (b.cropBeforeNextn(inp_out_ids)) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
         }
     }
 
@@ -297,7 +298,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
     b.res.t_h_nextn = cur;
 
     if (b.cropAfterNextn(inp_out_ids)) {
-        cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+        cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
     }
 
     b.cb(cur, "result_norm", -1);
@@ -311,7 +312,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 
 /// Ports `llama_model_nemotron_h::graph`'s `build_attention_layer`
 /// (models/nemotron-h.cpp:269 @1579b0254): attention without RoPE.
-fn buildAttentionLayer(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, inp_attn: *llama.graph.InpAttnKv, n_embd_head: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
+fn buildAttentionLayer(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *ggml.types.ggml_tensor, inp_attn: *llama.graph.InpAttnKv, n_embd_head: i64, il: c_int) *ggml.types.ggml_tensor {
     const hp = b.hparams;
     const layer = &model.layers[@intCast(il)];
     const qkv = b.buildQkv(layer, cur_, n_embd_head, hp.nHead(@intCast(il)), hp.nHeadKv(@intCast(il)), il);
@@ -325,7 +326,7 @@ fn buildAttentionLayer(model: *const llama.model.Model, b: *const llama.graph.Bu
 /// Ports `llama_model_nemotron_h::graph`'s `build_ffn_layer`
 /// (models/nemotron-h.cpp:284 @1579b0254): a squared-ReLU FFN, or the
 /// mixture of experts beside a shared expert.
-fn buildFfnLayer(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+fn buildFfnLayer(model: *const llama.model.Model, b: *const llama.graph.Builder, cur_: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const layer = &model.layers[@intCast(il)];
@@ -370,7 +371,7 @@ fn buildFfnLayer(model: *const llama.model.Model, b: *const llama.graph.Builder,
         const ffn_shexp = b.buildFfn(inp_emb, layer.ffn_up_shexp, null, null, null, layer.ffn_down_shexp, null, null, .relu_sqr, .par, il);
         b.cb(ffn_shexp, "ffn_shexp", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
+        cur = ggml.ops.ggml_add(ctx, moe_out, ffn_shexp);
         b.cb(cur, "ffn_out", il);
     }
 

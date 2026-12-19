@@ -26,6 +26,7 @@ const std = @import("std");
 const llama = @import("llama");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// libc++'s `normal_distribution<float>` (`<__random/normal_distribution.h>`):
 /// Marsaglia's polar method, keeping the second value for the next draw.
@@ -67,7 +68,7 @@ fn clipAlign(x: c_int, n: c_int) c_int {
 /// The `PROJECTOR_TYPE_VOXCPM2_GEN` input arm's `set_positions` lambda
 /// (mtmd-subcontext.cpp:1609 @1579b0254): `0, 1, ...` over the input.
 fn voxcpm2SetPositions(st: *const mod.clip.EncodeState, name: [*:0]const u8) mod.clip.Error!void {
-    const pos = try allocI32(usz(llama.impl.llama_c.ggml_nelements(st.getInpTensor(name))), 0);
+    const pos = try allocI32(usz(ggml.types.ggml_nelements(st.getInpTensor(name).?)), 0);
     defer std.heap.c_allocator.free(pos);
     for (pos, 0..) |*p, i| p.* = @intCast(i);
     st.setInputI32(name, pos);
@@ -196,7 +197,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 slot_pos[@intCast(idx[i])] = pos[i];
             }
             st.setInputI32("inp_pos", pos);
-            llama.impl.llama_c.ggml_backend_tensor_set(st.getInpTensor("inp_kv_idx"), idx.ptr, 0, idx.len * @sizeOf(i64));
+            ggml.backend.ggml_backend_tensor_set(st.getInpTensor("inp_kv_idx"), idx.ptr, 0, idx.len * @sizeOf(i64));
 
             // each frame sees itself and the n_window - 1 frames before it
             const n_ctx = usz(es.n_ctx);
@@ -913,7 +914,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             } else {
                 // flow matching starts from gaussian noise, std = libm.sqrt(temp), no noise at temp 0
                 const t = st.getInpTensor("inp_noise");
-                const noise = try allocF32(usz(llama.impl.llama_c.ggml_nelements(t)), 0);
+                const noise = try allocF32(usz(ggml.types.ggml_nelements(t.?)), 0);
                 defer std.heap.c_allocator.free(noise);
                 if (params.temp > 0.0) {
                     var dist: NormalF32 = .{ .mean = 0.0, .stddev = @sqrt(@as(f32, params.temp)) };
@@ -929,14 +930,14 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 st.setInputF32("inp_cond", params.feats.?.items);
                 // flow matching starts from gaussian noise, std = temp
                 const t = st.getInpTensor("inp_noise");
-                const noise = try allocF32(usz(llama.impl.llama_c.ggml_nelements(t)), 0.0);
+                const noise = try allocF32(usz(ggml.types.ggml_nelements(t.?)), 0.0);
                 defer std.heap.c_allocator.free(noise);
                 if (params.temp > 0.0) {
                     var dist: NormalF32 = .{ .mean = 0.0, .stddev = params.temp };
                     for (noise) |*v| v.* = dist.next(&params.gen_state.?.rng);
                 }
                 st.setInputF32("inp_noise", noise);
-                const n_steps: c_int = @intCast(@divTrunc(llama.impl.llama_c.ggml_nelements(st.getInpTensor("inp_temb")), hparams.n_embd));
+                const n_steps: c_int = @intCast(@divTrunc(ggml.types.ggml_nelements(st.getInpTensor("inp_temb").?), hparams.n_embd));
                 const temb = try mod.models.voxcpm2_gen.timeEmbd(std.heap.c_allocator, n_steps, hparams.n_embd);
                 defer std.heap.c_allocator.free(temb);
                 st.setInputF32("inp_temb", temb);
@@ -1003,7 +1004,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 }
                 st.setInputI32("inp_code0", &code0);
                 // greedy has no random input
-                if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "inp_rand") != null) {
+                if (ggml.graph.ggml_graph_get_tensor(gf.?, "inp_rand") != null) {
                     const r = try allocF32(usz(n_q), 0);
                     defer std.heap.c_allocator.free(r);
                     for (r) |*v| v.* = stdlib.libcxx.uniformReal(f32, &params.gen_state.?.rng, 0.0, 1.0);
@@ -1029,7 +1030,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 const code0 = [1]i32{params.code0};
                 st.setInputI32("inp_code0", &code0);
                 // greedy (temp <= 0) has no random input
-                if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "inp_rand") != null) {
+                if (ggml.graph.ggml_graph_get_tensor(gf.?, "inp_rand") != null) {
                     const r = try allocF32(usz(mod.graph.ne(model.gen_code_head_w, 2)), 0);
                     defer std.heap.c_allocator.free(r);
                     for (r) |*v| v.* = stdlib.libcxx.uniformReal(f32, &params.gen_state.?.rng, 0.0, 1.0);
@@ -1131,8 +1132,8 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 try st.setGenStateIn();
                 // the "pos" slot leads the state
                 var base: f32 = 0.0;
-                llama.impl.llama_c.ggml_backend_tensor_get(params.gen_state.?.slots.items[0], &base, 0, @sizeOf(f32));
-                try st.setLfm3aWindowInputs(@intFromFloat(base), @intCast(llama.impl.llama_c.ggml_nelements(st.getInpTensor("positions"))), hparams.wav_tfm_swa);
+                ggml.backend.ggml_backend_tensor_get(params.gen_state.?.slots.items[0], &base, 0, @sizeOf(f32));
+                try st.setLfm3aWindowInputs(@intFromFloat(base), @intCast(ggml.types.ggml_nelements(st.getInpTensor("positions").?)), hparams.wav_tfm_swa);
             } else {
                 // rows of the merged per-codebook tables; a masked codebook (-1) takes row 0, the mask drops it
                 const n_cbu: usize = @intCast(n_cb);
@@ -1157,7 +1158,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                     codes[i] +%= @truncate(@as(i64, @intCast(i)) * n_vocab);
                 }
                 st.setInputI32("inp_codes", codes);
-                if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "inp_mask") != null) st.setInputF32("inp_mask", mask);
+                if (ggml.graph.ggml_graph_get_tensor(gf.?, "inp_mask") != null) st.setInputF32("inp_mask", mask);
             }
         },
         // `PROJECTOR_TYPE_DRAMA3_GEN`, `PROJECTOR_TYPE_FISH_S2_GEN` (mtmd-subcontext.cpp:1984, 1985 @1579b0254)
@@ -1219,7 +1220,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                 st.setInputF32("inp_scale", &scale);
 
                 var pos: f32 = 0.0;
-                llama.impl.llama_c.ggml_backend_tensor_get(params.gen_state.?.slots.items[0], &pos, 0, @sizeOf(f32));
+                ggml.backend.ggml_backend_tensor_get(params.gen_state.?.slots.items[0], &pos, 0, @sizeOf(f32));
                 const inp_pos = [1]i32{@intFromFloat(pos)};
                 st.setInputI32("inp_pos", &inp_pos);
 
@@ -1302,7 +1303,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             // bilinear sampling, computed on the CPU
             mod.impl.ggmlAssert(model.position_embeddings != null, "mtmd-subcontext.cpp", 2117, "model.position_embeddings != nullptr");
             const src_t = model.position_embeddings;
-            mod.impl.ggmlAssert(llama.impl.llama_c.ggml_is_matrix(src_t) and src_t.?.type == llama.impl.llama_c.GGML_TYPE_F32, "mtmd-subcontext.cpp", 2119, "ggml_is_matrix(src_t) && src_t->type == GGML_TYPE_F32");
+            mod.impl.ggmlAssert(ggml.types.ggml_is_matrix(src_t.?) and src_t.?.type == ggml.types.GGML_TYPE_F32, "mtmd-subcontext.cpp", 2119, "ggml_is_matrix(src_t) && src_t->type == GGML_TYPE_F32");
             const n_embd: i64 = mod.graph.ne(src_t, 0);
             const n_pos_e: i64 = mod.graph.ne(src_t, 1); // = n_grid * n_grid
             const n_grid: c_int = @intCast(stdlib.libm.lround(@sqrt(@as(f64, @floatFromInt(n_pos_e)))));
@@ -1314,7 +1315,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             // Pull weight to host.
             const src = try allocF32(usz(n_embd * n_pos_e), 0);
             defer std.heap.c_allocator.free(src);
-            llama.impl.llama_c.ggml_backend_tensor_get(src_t, src.ptr, 0, llama.impl.llama_c.ggml_nbytes(src_t));
+            ggml.backend.ggml_backend_tensor_get(src_t, src.ptr, 0, ggml.types.ggml_nbytes(src_t.?));
 
             // dst[(y*out_w + x) * n_embd + c]
             const dst = try allocF32(ne0 * usz(out_h) * usz(out_w), 0);
@@ -1544,21 +1545,21 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
         // PROJECTOR_TYPE_NEMOTRON_TRANSCRIBE
         .nemotron_transcribe => {
             mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2399, "imgs.entries.size() == 1");
-            const positions = try allocI32(usz(llama.impl.llama_c.ggml_nelements(st.getInpTensor("positions"))), 0);
+            const positions = try allocI32(usz(ggml.types.ggml_nelements(st.getInpTensor("positions").?)), 0);
             defer std.heap.c_allocator.free(positions);
             for (positions, 0..) |*p, i| p.* = @intCast(i);
             st.setInputI32("positions", positions);
             mod.impl.ggmlAssert(params.enc_state != null, "mtmd-subcontext.cpp", 2405, "params->enc_state != nullptr");
             st.setInputF32("inp_norm", params.enc_state.?.mel_norm.items);
-            if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "spk_prev") != null) {
+            if (ggml.graph.ggml_graph_get_tensor(gf.?, "spk_prev") != null) {
                 st.setInputF32("spk_prev", params.enc_state.?.spk_prev.items);
             }
         },
         .parakeet => {
             mod.impl.ggmlAssert(imgs.entries.items.len == 1, "mtmd-subcontext.cpp", 2413, "imgs.entries.size() == 1");
-            const attn_mask = llama.impl.llama_c.ggml_graph_get_tensor(gf, "attn_mask");
-            const n_q: c_int = @intCast(attn_mask.*.ne[1]);
-            const n_k: c_int = @intCast(attn_mask.*.ne[0]);
+            const attn_mask = ggml.graph.ggml_graph_get_tensor(gf.?, "attn_mask");
+            const n_q: c_int = @intCast(attn_mask.?.*.ne[1]);
+            const n_k: c_int = @intCast(attn_mask.?.*.ne[0]);
             const n_frames = imgs.entries.items[0].nx();
             const n_tokens_real = @divTrunc(n_frames + (hparams.subsampling_factor - 1), hparams.subsampling_factor);
             const mask_value: f32 = -1e30;
@@ -1584,14 +1585,14 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                     }
                 }
             }
-            st.setInputF32(@ptrCast(&attn_mask.*.name), mask_data);
+            st.setInputF32(@ptrCast(&attn_mask.?.*.name), mask_data);
 
             // local attention skew mask: zeroes out the probs that were
             // computed for keys outside the valid sliding window.
-            const local_mask = llama.impl.llama_c.ggml_graph_get_tensor(gf, "local_mask");
+            const local_mask = ggml.graph.ggml_graph_get_tensor(gf.?, "local_mask");
             if (local_mask != null) {
-                const lm_k: c_int = @intCast(local_mask.*.ne[0]);
-                const lm_q: c_int = @intCast(local_mask.*.ne[1]);
+                const lm_k: c_int = @intCast(local_mask.?.*.ne[0]);
+                const lm_q: c_int = @intCast(local_mask.?.*.ne[1]);
                 const window_size = lm_k - lm_q + 1;
                 const lm_data = try allocF32(usz(lm_q * lm_k), 0);
                 defer std.heap.c_allocator.free(lm_data);
@@ -1603,7 +1604,7 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
                         lm_data[usz(q * lm_k + k)] = if (rel >= 0 and rel < window_size) 1.0 else 0.0;
                     }
                 }
-                st.setInputF32(@ptrCast(&local_mask.*.name), lm_data);
+                st.setInputF32(@ptrCast(&local_mask.?.*.name), lm_data);
             }
 
             // Generate rotation frequencies for relative positional encoding.
@@ -1622,18 +1623,18 @@ pub fn setInputsChecked(st: *mod.clip.EncodeState) mod.clip.Error!bool {
             // relative positional distances, scaled by the frequency into angles
             {
                 // window_size is only known after graph construction: read it back
-                const rel_pos = llama.impl.llama_c.ggml_graph_get_tensor(gf, "rel_positions");
-                const window_size: c_int = @intCast(rel_pos.*.ne[1]);
+                const rel_pos = ggml.graph.ggml_graph_get_tensor(gf.?, "rel_positions");
+                const window_size: c_int = @intCast(rel_pos.?.*.ne[1]);
                 const pos = try allocF32(usz(window_size), 0);
                 defer std.heap.c_allocator.free(pos);
-                if (llama.impl.llama_c.ggml_graph_get_tensor(gf, "local_mask") != null) {
+                if (ggml.graph.ggml_graph_get_tensor(gf.?, "local_mask") != null) {
                     const att_left = @divTrunc(window_size, 2);
                     for (pos, 0..) |*p, t| p.* = @floatFromInt(att_left - @as(c_int, @intCast(t)));
                 } else {
                     const n_time = @divTrunc(window_size + 1, 2);
                     for (pos, 0..) |*p, t| p.* = @floatFromInt(n_time - 1 - @as(c_int, @intCast(t)));
                 }
-                st.setInputF32(@ptrCast(&rel_pos.*.name), pos);
+                st.setInputF32(@ptrCast(&rel_pos.?.*.name), pos);
             }
         },
         .granite_speech => {
@@ -1818,15 +1819,15 @@ fn g4vName(buf: *[96]u8, bid: usize, comptime suffix: [*:0]const u8) [*:0]const 
 
 /// The `upload` lambda (mtmd-subcontext.cpp:2584 @1579b0254): the same permutation
 /// for every tile of the stacked image.
-fn upload(gf: ?*llama.impl.llama_c.ggml_cgraph, name: [*:0]const u8, idx: []const i32) void {
-    const t = llama.impl.llama_c.ggml_graph_get_tensor(gf, name);
+fn upload(gf: ?*ggml.types.ggml_cgraph, name: [*:0]const u8, idx: []const i32) void {
+    const t = ggml.graph.ggml_graph_get_tensor(gf.?, name);
     mod.impl.ggmlAssert(t != null, "mtmd-subcontext.cpp", 2587, "t");
-    mod.impl.ggmlAssert(@rem(llama.impl.llama_c.ggml_nelements(t), @as(i64, @intCast(idx.len))) == 0, "mtmd-subcontext.cpp", 2587, "ggml_nelements(t) % (int64_t) idx.size() == 0");
-    const n_rep: usize = @intCast(@as(c_int, @truncate(@as(i64, @intCast(@as(usize, @intCast(llama.impl.llama_c.ggml_nelements(t))) / idx.len)))));
+    mod.impl.ggmlAssert(@rem(ggml.types.ggml_nelements(t.?), @as(i64, @intCast(idx.len))) == 0, "mtmd-subcontext.cpp", 2587, "ggml_nelements(t) % (int64_t) idx.size() == 0");
+    const n_rep: usize = @intCast(@as(c_int, @truncate(@as(i64, @intCast(@as(usize, @intCast(ggml.types.ggml_nelements(t.?))) / idx.len)))));
     const buf = std.heap.c_allocator.alloc(i32, idx.len * n_rep) catch mod.impl.abort("mtmd-subcontext.cpp", 2595, "std::bad_alloc");
     defer std.heap.c_allocator.free(buf);
     for (0..n_rep) |i| @memcpy(buf[i * idx.len ..][0..idx.len], idx);
-    llama.impl.llama_c.ggml_backend_tensor_set(t, buf.ptr, 0, llama.impl.llama_c.ggml_nbytes(t));
+    ggml.backend.ggml_backend_tensor_set(t, buf.ptr, 0, ggml.types.ggml_nbytes(t.?));
 }
 
 /// Ports `n_output_tokens` (mtmd-model.cpp:4784 @1579b0254), a member of `mtmd_model`: the number of

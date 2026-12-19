@@ -12,22 +12,23 @@
 
 const std = @import("std");
 const llama = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// The output and the new state.
-pub const OutState = struct { out: *llama.impl.llama_c.ggml_tensor, state: *llama.impl.llama_c.ggml_tensor };
+pub const OutState = struct { out: *ggml.types.ggml_tensor, state: *ggml.types.ggml_tensor };
 
 /// Ports `build_gdn_l2_norm` (src/models/models.h:14 @1579b0254): the L2 norm the
 /// gated delta nets apply to `q` and `k`, as an RMS norm over `eps / n`
 /// scaled by `1 / sqrt(n)` (upstream PR 28068), `n` the row length.
-pub fn buildGdnL2Norm(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor, eps: f32) *llama.impl.llama_c.ggml_tensor {
+pub fn buildGdnL2Norm(ctx: *ggml.types.ggml_context, x: *ggml.types.ggml_tensor, eps: f32) *ggml.types.ggml_tensor {
     const n: f32 = @floatFromInt(x.ne[0]);
 
-    return llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, x, eps / n), 1.0 / @sqrt(n));
+    return ggml.ops.ggml_scale(ctx, ggml.ops.ggml_rms_norm(ctx, x, eps / n), 1.0 / @sqrt(n));
 }
 
 /// The shape checks of `build_delta_net`, whose first `GGML_ASSERT` is on
 /// `line` of delta-net-base.cpp.
-fn checkShapes(q: *const llama.impl.llama_c.ggml_tensor, k: *const llama.impl.llama_c.ggml_tensor, v: *const llama.impl.llama_c.ggml_tensor, g: *const llama.impl.llama_c.ggml_tensor, b: *const llama.impl.llama_c.ggml_tensor, s: *const llama.impl.llama_c.ggml_tensor, comptime line: c_int) void {
+fn checkShapes(q: *const ggml.types.ggml_tensor, k: *const ggml.types.ggml_tensor, v: *const ggml.types.ggml_tensor, g: *const ggml.types.ggml_tensor, b: *const ggml.types.ggml_tensor, s: *const ggml.types.ggml_tensor, comptime line: c_int) void {
     const S_k = q.ne[0];
     const H_k = q.ne[1];
     const n_tokens = q.ne[2];
@@ -55,7 +56,7 @@ fn checkShapes(q: *const llama.impl.llama_c.ggml_tensor, k: *const llama.impl.ll
 /// - `s`: the state, `[S_v, S_v, H_v, n_seqs]`.
 ///
 /// Return: the output and the new state, both views of one result.
-pub fn buildDeltaNet(self: *const llama.graph.Builder, q: *llama.impl.llama_c.ggml_tensor, k: *llama.impl.llama_c.ggml_tensor, v: *llama.impl.llama_c.ggml_tensor, g: *llama.impl.llama_c.ggml_tensor, b: *llama.impl.llama_c.ggml_tensor, s: *llama.impl.llama_c.ggml_tensor) OutState {
+pub fn buildDeltaNet(self: *const llama.graph.Builder, q: *ggml.types.ggml_tensor, k: *ggml.types.ggml_tensor, v: *ggml.types.ggml_tensor, g: *ggml.types.ggml_tensor, b: *ggml.types.ggml_tensor, s: *ggml.types.ggml_tensor) OutState {
     const ctx = self.ctx0;
     const n_tokens = q.ne[2];
     const n_seqs = q.ne[3];
@@ -65,9 +66,9 @@ pub fn buildDeltaNet(self: *const llama.graph.Builder, q: *llama.impl.llama_c.gg
     checkShapes(q, k, v, g, b, s, 23);
 
     // The output carries the final state.
-    const result: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_gated_delta_net_ext(ctx, q, k, v, g, b, s, null, null, null, null, false);
-    const output: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, result, S_v, H_v, n_tokens, n_seqs, llama.impl.llama_c.ggml_row_size(result.*.type, S_v), llama.impl.llama_c.ggml_row_size(result.*.type, S_v * H_v), llama.impl.llama_c.ggml_row_size(result.*.type, S_v * H_v * n_tokens), 0);
-    const new_state: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, result, S_v, S_v, H_v, n_seqs, llama.impl.llama_c.ggml_row_size(result.*.type, S_v), llama.impl.llama_c.ggml_row_size(result.*.type, S_v * S_v), llama.impl.llama_c.ggml_row_size(result.*.type, S_v * S_v * H_v), llama.impl.llama_c.ggml_row_size(result.*.type, S_v * H_v * n_tokens * n_seqs));
+    const result: *ggml.types.ggml_tensor = ggml.ops.ggml_gated_delta_net_ext(ctx, q, k, v, g, b, s, null, null, null, null, false);
+    const output: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, result, S_v, H_v, n_tokens, n_seqs, ggml.types.ggml_row_size(result.*.type, S_v), ggml.types.ggml_row_size(result.*.type, S_v * H_v), ggml.types.ggml_row_size(result.*.type, S_v * H_v * n_tokens), 0);
+    const new_state: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, result, S_v, S_v, H_v, n_seqs, ggml.types.ggml_row_size(result.*.type, S_v), ggml.types.ggml_row_size(result.*.type, S_v * S_v), ggml.types.ggml_row_size(result.*.type, S_v * S_v * H_v), ggml.types.ggml_row_size(result.*.type, S_v * H_v * n_tokens * n_seqs));
 
     return .{ .out = output, .state = new_state };
 }
@@ -86,7 +87,7 @@ pub fn buildDeltaNet(self: *const llama.graph.Builder, q: *llama.impl.llama_c.gg
 /// - `il`: the layer.
 ///
 /// Return: the conv input, `[kernel_size + n_seq_tokens - 1, channels, n_seqs]`, a graph node.
-pub fn buildConvState(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, qkv_mixed_: *llama.impl.llama_c.ggml_tensor, conv_kernel_size: i64, conv_channels: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
+pub fn buildConvState(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, conv_states_all: *ggml.types.ggml_tensor, qkv_mixed_: *ggml.types.ggml_tensor, conv_kernel_size: i64, conv_channels: i64, il: c_int) *ggml.types.ggml_tensor {
     const ctx = self.ctx0;
     const n_seqs: i64 = self.ubatch.n_seqs;
 
@@ -97,13 +98,13 @@ pub fn buildConvState(self: *const llama.graph.Builder, inp: *const llama.graph.
     var conv_states = self.buildRs(inp, conv_states_all, @intCast(self.hparams.nEmbdR()), @intCast(n_seqs), null);
     self.cb(conv_states, "conv_states", il);
 
-    conv_states = llama.impl.llama_c.ggml_reshape_3d(ctx, conv_states, conv_kernel_size - 1, conv_channels, n_seqs);
+    conv_states = ggml.ops.ggml_reshape_3d(ctx, conv_states, conv_kernel_size - 1, conv_channels, n_seqs);
     self.cb(conv_states, "conv_states_reshaped", il);
 
-    const qkv_mixed = llama.impl.llama_c.ggml_transpose(ctx, qkv_mixed_);
+    const qkv_mixed = ggml.ops.ggml_transpose(ctx, qkv_mixed_);
     self.cb(qkv_mixed, "qkv_mixed_transposed", il);
 
-    const conv_input: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, conv_states, qkv_mixed, 0);
+    const conv_input: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, conv_states, qkv_mixed, 0);
     self.cb(conv_input, "conv_input", il);
 
     self.buildConvStateStore(inp, conv_states_all, conv_input, conv_kernel_size - 1, 0);
@@ -128,33 +129,33 @@ pub fn buildConvState(self: *const llama.graph.Builder, inp: *const llama.graph.
 /// - `il`: the layer.
 ///
 /// Return: the conv output after SiLU, `[head_dim, n_heads, n_seq_tokens, n_seqs]`.
-pub fn buildKdaConv1d(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, conv_states_seq: *llama.impl.llama_c.ggml_tensor, qkv: i64, x_proj: *llama.impl.llama_c.ggml_tensor, conv_w: *llama.impl.llama_c.ggml_tensor, d_conv: i64, head_dim: i64, n_heads: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
+pub fn buildKdaConv1d(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, conv_states_all: *ggml.types.ggml_tensor, conv_states_seq: *ggml.types.ggml_tensor, qkv: i64, x_proj: *ggml.types.ggml_tensor, conv_w: *ggml.types.ggml_tensor, d_conv: i64, head_dim: i64, n_heads: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *ggml.types.ggml_tensor {
     const ctx = self.ctx0;
     const d_inner = head_dim * n_heads;
     const conv_state_size = (d_conv - 1) * d_inner;
     const n_embd_r_total = 3 * conv_state_size;
 
-    const x_3d: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
+    const x_3d: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
 
-    var conv_x: *llama.impl.llama_c.ggml_tensor = undefined;
+    var conv_x: *ggml.types.ggml_tensor = undefined;
     if (self.cparams.rs_replay) {
         // The row holds the q, k and v conv histories one after the other.
         conv_x = buildConvStateReplay(self, inp, conv_states_all, x_3d, d_conv - 1, d_inner, il, conv_states_seq, qkv);
     } else {
-        const es = llama.impl.llama_c.ggml_element_size(conv_states_seq);
-        const conv_state: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, conv_states_seq, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es, @as(usize, @intCast(n_embd_r_total)) * es, @as(usize, @intCast(qkv * conv_state_size)) * es);
+        const es = ggml.types.ggml_element_size(conv_states_seq);
+        const conv_state: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, conv_states_seq, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es, @as(usize, @intCast(n_embd_r_total)) * es, @as(usize, @intCast(qkv * conv_state_size)) * es);
 
-        conv_x = llama.impl.llama_c.ggml_concat(ctx, conv_state, llama.impl.llama_c.ggml_transpose(ctx, x_3d), 0);
+        conv_x = ggml.ops.ggml_concat(ctx, conv_state, ggml.ops.ggml_transpose(ctx, x_3d), 0);
 
-        self.buildConvStateStore(inp, conv_states_all, conv_x, d_conv - 1, llama.impl.llama_c.ggml_row_size(conv_states_all.*.type, qkv * conv_state_size));
+        self.buildConvStateStore(inp, conv_states_all, conv_x, d_conv - 1, ggml.types.ggml_row_size(conv_states_all.*.type, qkv * conv_state_size));
     }
 
-    const conv_weight: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, conv_w, d_conv, d_inner);
-    var conv_out = llama.impl.llama_c.ggml_ssm_conv(ctx, conv_x, conv_weight);
-    conv_out = llama.impl.llama_c.ggml_reshape_2d(ctx, conv_out, d_inner, self.n_tokens);
-    conv_out = llama.impl.llama_c.ggml_silu(ctx, conv_out);
+    const conv_weight: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(ctx, conv_w, d_conv, d_inner);
+    var conv_out = ggml.ops.ggml_ssm_conv(ctx, conv_x, conv_weight);
+    conv_out = ggml.ops.ggml_reshape_2d(ctx, conv_out, d_inner, self.n_tokens);
+    conv_out = ggml.ops.ggml_silu(ctx, conv_out);
 
-    return llama.impl.llama_c.ggml_reshape_4d(ctx, conv_out, head_dim, n_heads, n_seq_tokens, n_seqs);
+    return ggml.ops.ggml_reshape_4d(ctx, conv_out, head_dim, n_heads, n_seq_tokens, n_seqs);
 }
 
 /// Ports `rs_replay_keep` (delta-net-base.cpp:133 @1579b0254): whether a
@@ -186,7 +187,7 @@ fn rsReplayKeep(cparams: *const llama.cparams.Cparams, n_seq_tokens: i64) bool {
 /// - `blk`: which history of the row.
 ///
 /// Return: the conv input, `[n_conv + n_seq_tokens, channels, n_seqs]`.
-pub fn buildConvStateReplay(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, x: *llama.impl.llama_c.ggml_tensor, n_conv: i64, channels: i64, il: c_int, hist_rows_: ?*llama.impl.llama_c.ggml_tensor, blk: i64) *llama.impl.llama_c.ggml_tensor {
+pub fn buildConvStateReplay(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, conv_states_all: *ggml.types.ggml_tensor, x: *ggml.types.ggml_tensor, n_conv: i64, channels: i64, il: c_int, hist_rows_: ?*ggml.types.ggml_tensor, blk: i64) *ggml.types.ggml_tensor {
     const ctx = self.ctx0;
     const mctx_cur = inp.mctx;
 
@@ -208,12 +209,12 @@ pub fn buildConvStateReplay(self: *const llama.graph.Builder, inp: *const llama.
 
     // Channels first: [window | pending], the histories of a row one after
     // the other.
-    var hist: *llama.impl.llama_c.ggml_tensor = undefined;
+    var hist: *ggml.types.ggml_tensor = undefined;
     if (n_blk == 1) {
-        hist = llama.impl.llama_c.ggml_reshape_3d(ctx, hist_rows, channels, n_hist, n_seqs);
+        hist = ggml.ops.ggml_reshape_3d(ctx, hist_rows, channels, n_hist, n_seqs);
     } else {
-        hist = llama.impl.llama_c.ggml_reshape_4d(ctx, hist_rows, channels, n_hist, n_blk, n_seqs);
-        hist = llama.impl.llama_c.ggml_view_3d(ctx, hist, channels, n_hist, n_seqs, hist.nb[1], hist.nb[3], @as(usize, @intCast(blk)) * hist.nb[2]);
+        hist = ggml.ops.ggml_reshape_4d(ctx, hist_rows, channels, n_hist, n_blk, n_seqs);
+        hist = ggml.ops.ggml_view_3d(ctx, hist, channels, n_hist, n_seqs, hist.nb[1], hist.nb[3], @as(usize, @intCast(blk)) * hist.nb[2]);
     }
     self.cb(hist, "conv_hist", il);
 
@@ -223,21 +224,21 @@ pub fn buildConvStateReplay(self: *const llama.graph.Builder, inp: *const llama.
     // [channels, n_conv + n_seq_tokens]: the window after the kept pending
     // tokens, then the new tokens (built channels first, a transposed concat
     // is much slower than a concat and a transpose).
-    const cols: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_get_rows(ctx, hist, win_cols.?), x, 1);
+    const cols: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, ggml.ops.ggml_get_rows(ctx, hist, win_cols.?), x, 1);
 
-    const conv_input: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, cols));
+    const conv_input: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, cols));
     self.cb(conv_input, "conv_input", il);
 
     // Keep: the new tokens stay pending behind the committed window, else
     // commit the last n_conv columns.
     const n_dst: i64 = if (rsReplayKeep(self.cparams, n_seq_tokens)) n_conv + n_seq_tokens else n_conv;
 
-    const tail: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, cols, channels, n_dst, n_seqs, cols.nb[1], cols.nb[2], @as(usize, @intCast(n_conv + n_seq_tokens - n_dst)) * cols.nb[1]);
+    const tail: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, cols, channels, n_dst, n_seqs, cols.nb[1], cols.nb[2], @as(usize, @intCast(n_conv + n_seq_tokens - n_dst)) * cols.nb[1]);
     // The rows as [channels, n_blk*n_hist, cells], so that the view of the
     // ubatch cells keeps their strides (-sm tensor).
-    const hist_all: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, conv_states_all, channels, n_blk * n_hist, conv_states_all.ne[1]);
-    const hist_dst: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, hist_all, channels, n_dst, n_seqs, hist_all.nb[1], hist_all.nb[2], kv_head * hist_all.nb[2] + @as(usize, @intCast(blk * n_hist)) * hist_all.nb[1]);
-    llama.impl.llama_c.ggml_build_forward_expand(self.gf, llama.impl.llama_c.ggml_cpy(ctx, tail, hist_dst));
+    const hist_all: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, conv_states_all, channels, n_blk * n_hist, conv_states_all.ne[1]);
+    const hist_dst: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, hist_all, channels, n_dst, n_seqs, hist_all.nb[1], hist_all.nb[2], kv_head * hist_all.nb[2] + @as(usize, @intCast(blk * n_hist)) * hist_all.nb[1]);
+    ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_cpy(ctx, tail, hist_dst));
 
     return conv_input;
 }
@@ -257,7 +258,7 @@ pub fn buildConvStateReplay(self: *const llama.graph.Builder, inp: *const llama.
 /// - `il`: the layer.
 ///
 /// Return: the output, `[S_v, H_v, n_seq_tokens, n_seqs]`.
-pub fn buildRecurrentAttnReplay(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, ssm_states_all: *llama.impl.llama_c.ggml_tensor, q: *llama.impl.llama_c.ggml_tensor, k: *llama.impl.llama_c.ggml_tensor, v: *llama.impl.llama_c.ggml_tensor, g: *llama.impl.llama_c.ggml_tensor, b: *llama.impl.llama_c.ggml_tensor, s: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+pub fn buildRecurrentAttnReplay(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, ssm_states_all: *ggml.types.ggml_tensor, q: *ggml.types.ggml_tensor, k: *ggml.types.ggml_tensor, v: *ggml.types.ggml_tensor, g: *ggml.types.ggml_tensor, b: *ggml.types.ggml_tensor, s: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
     const ctx = self.ctx0;
     const mctx_cur = inp.mctx;
 
@@ -274,25 +275,25 @@ pub fn buildRecurrentAttnReplay(self: *const llama.graph.Builder, inp: *const ll
     const g0 = g.ne[0];
 
     const n_embd_s: i64 = self.hparams.nEmbdS();
-    const row_size = llama.impl.llama_c.ggml_row_size(ssm_states_all.*.type, n_embd_s);
+    const row_size = ggml.types.ggml_row_size(ssm_states_all.*.type, n_embd_s);
 
     // The pending inputs of the cells: k [S_k, H_k, n_pend], v [S_v, H_v,
     // n_pend], gb [g0, H_v, 2*n_pend] (the gates, then the betas). The views
     // of the ubatch cells keep the strides of these 4D views, so that -sm
     // tensor can split them by heads.
-    const spk: *llama.impl.llama_c.ggml_tensor = mctx_cur.getSpkL(il).?;
-    const spv: *llama.impl.llama_c.ggml_tensor = mctx_cur.getSpvL(il).?;
-    const spgb: *llama.impl.llama_c.ggml_tensor = mctx_cur.getSpgbL(il).?;
+    const spk: *ggml.types.ggml_tensor = mctx_cur.getSpkL(il).?;
+    const spv: *ggml.types.ggml_tensor = mctx_cur.getSpvL(il).?;
+    const spgb: *ggml.types.ggml_tensor = mctx_cur.getSpgbL(il).?;
 
-    const ck: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, spk, S_k, H_k, n_pend, spk.ne[1]);
-    const cv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, spv, S_v, H_v, n_pend, spv.ne[1]);
-    const cgb: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, spgb, g0, H_v, 2 * n_pend, spgb.ne[1]);
+    const ck: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, spk, S_k, H_k, n_pend, spk.ne[1]);
+    const cv: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, spv, S_v, H_v, n_pend, spv.ne[1]);
+    const cgb: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, spgb, g0, H_v, 2 * n_pend, spgb.ne[1]);
 
     const Gather = struct {
-        fn gather(bld: *const llama.graph.Builder, in: *const llama.graph.InpRs, rows: *llama.impl.llama_c.ggml_tensor, c: *llama.impl.llama_c.ggml_tensor, ns: i64) *llama.impl.llama_c.ggml_tensor {
+        fn gather(bld: *const llama.graph.Builder, in: *const llama.graph.InpRs, rows: *ggml.types.ggml_tensor, c: *ggml.types.ggml_tensor, ns: i64) *ggml.types.ggml_tensor {
             // The gdn op can store the new inputs into these rows while it
             // replays them, so it reads a copy.
-            return llama.impl.llama_c.ggml_reshape_4d(bld.ctx0, bld.buildRsGathered(in, rows, @intCast(rows.ne[0]), @intCast(ns), null, true), c.ne[0], c.ne[1], c.ne[2], ns);
+            return ggml.ops.ggml_reshape_4d(bld.ctx0, bld.buildRsGathered(in, rows, @intCast(rows.ne[0]), @intCast(ns), null, true), c.ne[0], c.ne[1], c.ne[2], ns);
         }
     };
 
@@ -302,26 +303,26 @@ pub fn buildRecurrentAttnReplay(self: *const llama.graph.Builder, inp: *const ll
 
     const keep = rsReplayKeep(self.cparams, n_seq_tokens);
 
-    const state_dst: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, ssm_states_all, n_embd_s, n_seqs, ssm_states_all.nb[1], kv_head * row_size);
+    const state_dst: *ggml.types.ggml_tensor = ggml.ops.ggml_view_2d(ctx, ssm_states_all, n_embd_s, n_seqs, ssm_states_all.nb[1], kv_head * row_size);
 
     // The gdn op replays the kept pending tokens, then runs the new tokens.
-    const result: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_gated_delta_net_ext(ctx, q, k, v, g, b, s, pk, pv, pgb, inp.rep_n, keep);
+    const result: *ggml.types.ggml_tensor = ggml.ops.ggml_gated_delta_net_ext(ctx, q, k, v, g, b, s, pk, pv, pgb, inp.rep_n, keep);
 
-    const output: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, result, S_v, H_v, n_seq_tokens, n_seqs, llama.impl.llama_c.ggml_row_size(result.*.type, S_v), llama.impl.llama_c.ggml_row_size(result.*.type, S_v * H_v), llama.impl.llama_c.ggml_row_size(result.*.type, S_v * H_v * n_seq_tokens), 0);
+    const output: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, result, S_v, H_v, n_seq_tokens, n_seqs, ggml.types.ggml_row_size(result.*.type, S_v), ggml.types.ggml_row_size(result.*.type, S_v * H_v), ggml.types.ggml_row_size(result.*.type, S_v * H_v * n_seq_tokens), 0);
     self.cb(output, "attn_output", il);
 
     // Keep: the state after the replay, else the final state.
-    const new_state: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, result, n_embd_s, n_seqs, llama.impl.llama_c.ggml_row_size(result.*.type, n_embd_s), llama.impl.llama_c.ggml_row_size(result.*.type, S_v * H_v * n_seq_tokens * n_seqs));
-    llama.impl.llama_c.ggml_build_forward_expand(self.gf, llama.impl.llama_c.ggml_cpy(ctx, new_state, state_dst));
+    const new_state: *ggml.types.ggml_tensor = ggml.ops.ggml_view_2d(ctx, result, n_embd_s, n_seqs, ggml.types.ggml_row_size(result.*.type, n_embd_s), ggml.types.ggml_row_size(result.*.type, S_v * H_v * n_seq_tokens * n_seqs));
+    ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_cpy(ctx, new_state, state_dst));
 
     // The inputs of the new tokens, stored as pending; only used when keep,
     // a longer ubatch stores its first n_pend tokens.
     const n_st = @min(n_seq_tokens, n_pend);
     const Store = struct {
-        fn store(bld: *const llama.graph.Builder, xs: *llama.impl.llama_c.ggml_tensor, c: *llama.impl.llama_c.ggml_tensor, t0: i64, nst: i64, ns: i64, head: usize) void {
-            const x_st: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(bld.ctx0, xs, xs.ne[0], xs.ne[1], nst, ns, xs.nb[1], xs.nb[2], xs.nb[3], 0);
-            const dst: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(bld.ctx0, c, xs.ne[0], xs.ne[1], nst, ns, c.nb[1], c.nb[2], c.nb[3], head * c.nb[3] + @as(usize, @intCast(t0)) * c.nb[2]);
-            llama.impl.llama_c.ggml_build_forward_expand(bld.gf, llama.impl.llama_c.ggml_cpy(bld.ctx0, x_st, dst));
+        fn store(bld: *const llama.graph.Builder, xs: *ggml.types.ggml_tensor, c: *ggml.types.ggml_tensor, t0: i64, nst: i64, ns: i64, head: usize) void {
+            const x_st: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(bld.ctx0, xs, xs.ne[0], xs.ne[1], nst, ns, xs.nb[1], xs.nb[2], xs.nb[3], 0);
+            const dst: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(bld.ctx0, c, xs.ne[0], xs.ne[1], nst, ns, c.nb[1], c.nb[2], c.nb[3], head * c.nb[3] + @as(usize, @intCast(t0)) * c.nb[2]);
+            ggml.graph.ggml_build_forward_expand(bld.gf, ggml.ops.ggml_cpy(bld.ctx0, x_st, dst));
         }
     };
     Store.store(self, k, ck, 0, n_st, n_seqs, kv_head);
@@ -346,7 +347,7 @@ pub fn buildRecurrentAttnReplay(self: *const llama.graph.Builder, inp: *const ll
 /// - `il`: the layer.
 ///
 /// Return: the output, `[S_v, H_v, n_seq_tokens, n_seqs]`.
-pub fn buildRecurrentAttn(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, ssm_states_all: *llama.impl.llama_c.ggml_tensor, q: *llama.impl.llama_c.ggml_tensor, k: *llama.impl.llama_c.ggml_tensor, v: *llama.impl.llama_c.ggml_tensor, g: *llama.impl.llama_c.ggml_tensor, b: *llama.impl.llama_c.ggml_tensor, s: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+pub fn buildRecurrentAttn(self: *const llama.graph.Builder, inp: *const llama.graph.InpRs, ssm_states_all: *ggml.types.ggml_tensor, q: *ggml.types.ggml_tensor, k: *ggml.types.ggml_tensor, v: *ggml.types.ggml_tensor, g: *ggml.types.ggml_tensor, b: *ggml.types.ggml_tensor, s: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
     if (self.cparams.rs_replay) {
         return buildRecurrentAttnReplay(self, inp, ssm_states_all, q, k, v, g, b, s, il);
     }
@@ -365,7 +366,7 @@ pub fn buildRecurrentAttn(self: *const llama.graph.Builder, inp: *const llama.gr
     self.cb(attn_out.out, "attn_output", il);
     self.cb(attn_out.state, "new_state", il);
 
-    llama.impl.llama_c.ggml_build_forward_expand(self.gf, llama.impl.llama_c.ggml_cpy(ctx, attn_out.state, llama.impl.llama_c.ggml_view_2d(ctx, ssm_states_all, n_embd_s, n_seqs, ssm_states_all.nb[1], kv_head * @as(usize, @intCast(n_embd_s)) * llama.impl.llama_c.ggml_element_size(ssm_states_all))));
+    ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_cpy(ctx, attn_out.state, ggml.ops.ggml_view_2d(ctx, ssm_states_all, n_embd_s, n_seqs, ssm_states_all.nb[1], kv_head * @as(usize, @intCast(n_embd_s)) * ggml.types.ggml_element_size(ssm_states_all))));
 
     return attn_out.out;
 }

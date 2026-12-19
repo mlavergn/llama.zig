@@ -13,6 +13,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_minimax_01`'s `load_arch_hparams` (models/minimax-01.cpp:4 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -96,13 +97,13 @@ pub const InpLa = struct {
     hparams: llama.hparams.Hparams,
 
     /// F32 `[n_head]`.
-    inp_slopes: ?*llama.impl.llama_c.ggml_tensor = null,
+    inp_slopes: ?*ggml.types.ggml_tensor = null,
     /// F32 `[1, n_head, n_batch]`.
-    inp_q_decay: ?*llama.impl.llama_c.ggml_tensor = null,
+    inp_q_decay: ?*ggml.types.ggml_tensor = null,
     /// F32 `[1, n_head, n_batch]`.
-    inp_k_decay: ?*llama.impl.llama_c.ggml_tensor = null,
+    inp_k_decay: ?*ggml.types.ggml_tensor = null,
     /// F32 `[n_batch, n_batch, n_head]`.
-    inp_diag_decay: ?*llama.impl.llama_c.ggml_tensor = null,
+    inp_diag_decay: ?*ggml.types.ggml_tensor = null,
 
     /// Ports `llm_graph_input_la`'s `set_input` (models/minimax-01.cpp:71
     /// @1579b0254). It assumes an equal ubatch split.
@@ -128,7 +129,7 @@ pub const InpLa = struct {
         }
 
         if (self.inp_slopes) |inp_slopes| {
-            llama.impl.assert(llama.impl.llama_c.ggml_backend_buffer_is_host(inp_slopes.buffer), "models/minimax-01.cpp", 94, "ggml_backend_buffer_is_host(inp_slopes->buffer)");
+            llama.impl.assert(ggml.backend.ggml_backend_buffer_is_host(inp_slopes.buffer), "models/minimax-01.cpp", 94, "ggml_backend_buffer_is_host(inp_slopes->buffer)");
 
             const data: [*]f32 = @ptrCast(@alignCast(inp_slopes.data));
 
@@ -142,7 +143,7 @@ pub const InpLa = struct {
         }
 
         if (self.inp_q_decay) |inp_q_decay| {
-            llama.impl.assert(llama.impl.llama_c.ggml_backend_buffer_is_host(inp_q_decay.buffer), "models/minimax-01.cpp", 107, "ggml_backend_buffer_is_host(inp_q_decay->buffer)");
+            llama.impl.assert(ggml.backend.ggml_backend_buffer_is_host(inp_q_decay.buffer), "models/minimax-01.cpp", 107, "ggml_backend_buffer_is_host(inp_q_decay->buffer)");
 
             const slopes: [*]const f32 = @ptrCast(@alignCast(self.inp_slopes.?.data));
             const data: [*]f32 = @ptrCast(@alignCast(inp_q_decay.data));
@@ -166,7 +167,7 @@ pub const InpLa = struct {
         }
 
         if (self.inp_k_decay) |inp_k_decay| {
-            llama.impl.assert(llama.impl.llama_c.ggml_backend_buffer_is_host(inp_k_decay.buffer), "models/minimax-01.cpp", 127, "ggml_backend_buffer_is_host(inp_k_decay->buffer)");
+            llama.impl.assert(ggml.backend.ggml_backend_buffer_is_host(inp_k_decay.buffer), "models/minimax-01.cpp", 127, "ggml_backend_buffer_is_host(inp_k_decay->buffer)");
 
             const slopes: [*]const f32 = @ptrCast(@alignCast(self.inp_slopes.?.data));
             const data: [*]f32 = @ptrCast(@alignCast(inp_k_decay.data));
@@ -190,7 +191,7 @@ pub const InpLa = struct {
         }
 
         if (self.inp_diag_decay) |inp_diag_decay| {
-            llama.impl.assert(llama.impl.llama_c.ggml_backend_buffer_is_host(inp_diag_decay.buffer), "models/minimax-01.cpp", 147, "ggml_backend_buffer_is_host(inp_diag_decay->buffer)");
+            llama.impl.assert(ggml.backend.ggml_backend_buffer_is_host(inp_diag_decay.buffer), "models/minimax-01.cpp", 147, "ggml_backend_buffer_is_host(inp_diag_decay->buffer)");
 
             const slopes: [*]const f32 = @ptrCast(@alignCast(self.inp_slopes.?.data));
             const data: [*]f32 = @ptrCast(@alignCast(inp_diag_decay.data));
@@ -268,20 +269,20 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const inp = std.heap.c_allocator.create(InpLa) catch llama.impl.abort("models/minimax-01.cpp", 218, "out of memory");
     inp.* = .{ .hparams = hp.* };
 
-    inp.inp_slopes = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_head);
-    llama.impl.llama_c.ggml_set_input(inp.inp_slopes);
+    inp.inp_slopes = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_F32, n_head);
+    ggml.ops.ggml_set_input(inp.inp_slopes.?);
     b.cb(inp.inp_slopes.?, "slopes", -1);
 
-    inp.inp_q_decay = llama.impl.llama_c.ggml_new_tensor_4d(ctx, llama.impl.llama_c.GGML_TYPE_F32, 1, n_head, n_seq_tokens, n_seqs);
-    llama.impl.llama_c.ggml_set_input(inp.inp_q_decay);
+    inp.inp_q_decay = ggml.context.ggml_new_tensor_4d(ctx, ggml.types.GGML_TYPE_F32, 1, n_head, n_seq_tokens, n_seqs);
+    ggml.ops.ggml_set_input(inp.inp_q_decay.?);
     b.cb(inp.inp_q_decay.?, "q_decay_exp", -1);
 
-    inp.inp_k_decay = llama.impl.llama_c.ggml_new_tensor_4d(ctx, llama.impl.llama_c.GGML_TYPE_F32, 1, n_head, n_seq_tokens, n_seqs);
-    llama.impl.llama_c.ggml_set_input(inp.inp_k_decay);
+    inp.inp_k_decay = ggml.context.ggml_new_tensor_4d(ctx, ggml.types.GGML_TYPE_F32, 1, n_head, n_seq_tokens, n_seqs);
+    ggml.ops.ggml_set_input(inp.inp_k_decay.?);
     b.cb(inp.inp_k_decay.?, "k_decay_exp", -1);
 
-    inp.inp_diag_decay = llama.impl.llama_c.ggml_new_tensor_4d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_seq_tokens, n_seq_tokens, n_head, n_seqs);
-    llama.impl.llama_c.ggml_set_input(inp.inp_diag_decay);
+    inp.inp_diag_decay = ggml.context.ggml_new_tensor_4d(ctx, ggml.types.GGML_TYPE_F32, n_seq_tokens, n_seq_tokens, n_head, n_seqs);
+    ggml.ops.ggml_set_input(inp.inp_diag_decay.?);
     b.cb(inp.inp_diag_decay.?, "diag_decay_exp", -1);
 
     const la = b.res.addInput(InpLa, inp);
@@ -326,28 +327,28 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             // recurrent memory has no way to make them optional.
             const conv_states_all = mctx_cur.getRL(il);
             const conv_state_all = b.buildRs(inp_rs, conv_states_all, @intCast(hp.nEmbdR()), @intCast(n_seqs), null);
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, conv_state_all);
+            ggml.graph.ggml_build_forward_expand(b.gf, conv_state_all);
 
             const n_layer_f: f64 = @floatFromInt(b.n_layer - 1);
             const slope_scale: f32 = @floatCast(1.0 - 1.0 * @as(f64, @floatFromInt(il)) / n_layer_f + 1e-5);
-            const slope_rate: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale(ctx, slopes, slope_scale);
+            const slope_rate: *ggml.types.ggml_tensor = ggml.ops.ggml_scale(ctx, slopes, slope_scale);
             b.cb(slope_rate, "slope_rate", il);
 
-            cur = llama.impl.llama_c.ggml_reshape_4d(ctx, cur, cur.ne[0], n_seq_tokens, 1, n_seqs);
+            cur = ggml.ops.ggml_reshape_4d(ctx, cur, cur.ne[0], n_seq_tokens, 1, n_seqs);
 
             var QKVcur = b.buildLoraMm(layer.wqkv.?, cur);
             b.cb(QKVcur, "QKVcur", il);
 
-            QKVcur = llama.impl.llama_c.ggml_silu(ctx, QKVcur);
+            QKVcur = ggml.ops.ggml_silu(ctx, QKVcur);
             b.cb(QKVcur, "QKVcur_silu", il);
 
-            QKVcur = llama.impl.llama_c.ggml_reshape_4d(ctx, QKVcur, n_embd_head * 3, n_head, n_seq_tokens, n_seqs);
+            QKVcur = ggml.ops.ggml_reshape_4d(ctx, QKVcur, n_embd_head * 3, n_head, n_seq_tokens, n_seqs);
 
-            const es = llama.impl.llama_c.ggml_element_size(QKVcur);
+            const es = ggml.types.ggml_element_size(QKVcur);
             const head_bytes: usize = @intCast(n_embd_head);
-            const Qcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, QKVcur, n_embd_head, n_head, n_seq_tokens, n_seqs, QKVcur.nb[1], QKVcur.nb[2], QKVcur.nb[3], 0 * es * head_bytes);
-            const Kcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, QKVcur, n_embd_head, n_head, n_seq_tokens, n_seqs, QKVcur.nb[1], QKVcur.nb[2], QKVcur.nb[3], 1 * es * head_bytes);
-            const Vcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, QKVcur, n_embd_head, n_head, n_seq_tokens, n_seqs, QKVcur.nb[1], QKVcur.nb[2], QKVcur.nb[3], 2 * es * head_bytes);
+            const Qcur: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, QKVcur, n_embd_head, n_head, n_seq_tokens, n_seqs, QKVcur.nb[1], QKVcur.nb[2], QKVcur.nb[3], 0 * es * head_bytes);
+            const Kcur: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, QKVcur, n_embd_head, n_head, n_seq_tokens, n_seqs, QKVcur.nb[1], QKVcur.nb[2], QKVcur.nb[3], 1 * es * head_bytes);
+            const Vcur: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, QKVcur, n_embd_head, n_head, n_seq_tokens, n_seqs, QKVcur.nb[1], QKVcur.nb[2], QKVcur.nb[3], 2 * es * head_bytes);
 
             b.cb(Qcur, "Qcur", il);
             b.cb(Kcur, "Kcur", il);
@@ -358,11 +359,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const n_embd_s: usize = hp.nEmbdS();
             const state = b.buildRs(inp_rs, la_states_all, @intCast(n_embd_s), @intCast(n_seqs), null);
 
-            const kv_old: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, state, n_embd_head, n_embd_head, n_head, n_seqs);
+            const kv_old: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, state, n_embd_head, n_embd_head, n_head, n_seqs);
             b.cb(kv_old, "kv_old", il);
 
-            var qkv: ?*llama.impl.llama_c.ggml_tensor = null;
-            var kv_new: ?*llama.impl.llama_c.ggml_tensor = null;
+            var qkv: ?*ggml.types.ggml_tensor = null;
+            var kv_new: ?*ggml.types.ggml_tensor = null;
 
             {
                 // Lightning attention.
@@ -370,77 +371,77 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 const k_decay_exp = la.inp_k_decay;
                 const diag_decay_exp = la.inp_diag_decay;
 
-                const q_decay: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_exp(ctx, llama.impl.llama_c.ggml_scale(ctx, q_decay_exp, slope_scale));
+                const q_decay: *ggml.types.ggml_tensor = ggml.ops.ggml_exp(ctx, ggml.ops.ggml_scale(ctx, q_decay_exp.?, slope_scale));
                 b.cb(q_decay, "q_decay", il);
-                const k_decay: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_exp(ctx, llama.impl.llama_c.ggml_scale(ctx, k_decay_exp, slope_scale));
+                const k_decay: *ggml.types.ggml_tensor = ggml.ops.ggml_exp(ctx, ggml.ops.ggml_scale(ctx, k_decay_exp.?, slope_scale));
                 b.cb(k_decay, "k_decay", il);
-                const diag_decay: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_exp(ctx, llama.impl.llama_c.ggml_scale(ctx, diag_decay_exp, slope_scale));
+                const diag_decay: *ggml.types.ggml_tensor = ggml.ops.ggml_exp(ctx, ggml.ops.ggml_scale(ctx, diag_decay_exp.?, slope_scale));
                 b.cb(diag_decay, "diag_decay", il);
 
-                const q_s: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, Qcur, q_decay);
+                const q_s: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, Qcur, q_decay);
                 b.cb(q_s, "q_s", il);
 
-                const q_s_trans: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_permute(ctx, q_s, 0, 2, 1, 3);
+                const q_s_trans: *ggml.types.ggml_tensor = ggml.ops.ggml_permute(ctx, q_s, 0, 2, 1, 3);
                 b.cb(q_s_trans, "q_s_trans", il);
 
-                const qkv_none_diag: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, kv_old, q_s_trans);
+                const qkv_none_diag: *ggml.types.ggml_tensor = ggml.ops.ggml_mul_mat(ctx, kv_old, q_s_trans);
                 b.cb(qkv_none_diag, "qkv_none_diag", il);
 
-                const q_trans: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_permute(ctx, Qcur, 0, 2, 1, 3);
+                const q_trans: *ggml.types.ggml_tensor = ggml.ops.ggml_permute(ctx, Qcur, 0, 2, 1, 3);
                 b.cb(q_trans, "q_trans", il);
 
-                const k_trans: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_permute(ctx, Kcur, 0, 2, 1, 3);
+                const k_trans: *ggml.types.ggml_tensor = ggml.ops.ggml_permute(ctx, Kcur, 0, 2, 1, 3);
                 b.cb(k_trans, "k_trans", il);
 
-                var qk: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, k_trans, q_trans);
+                var qk: *ggml.types.ggml_tensor = ggml.ops.ggml_mul_mat(ctx, k_trans, q_trans);
                 b.cb(qk, "qk", il);
 
-                qk = llama.impl.llama_c.ggml_mul(ctx, qk, diag_decay);
+                qk = ggml.ops.ggml_mul(ctx, qk, diag_decay);
                 b.cb(qk, "qk_s", il);
 
-                const v_trans: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, Vcur, 1, 2, 0, 3));
+                const v_trans: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_permute(ctx, Vcur, 1, 2, 0, 3));
                 b.cb(v_trans, "v_trans", il);
 
-                const qkv_diag: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, v_trans, qk);
+                const qkv_diag: *ggml.types.ggml_tensor = ggml.ops.ggml_mul_mat(ctx, v_trans, qk);
                 b.cb(qkv_diag, "qkv_diag", il);
 
-                qkv = llama.impl.llama_c.ggml_add(ctx, qkv_none_diag, qkv_diag);
+                qkv = ggml.ops.ggml_add(ctx, qkv_none_diag, qkv_diag);
                 b.cb(qkv.?, "qkv", il);
 
-                llama.impl.llama_c.ggml_build_forward_expand(b.gf, qkv);
+                ggml.graph.ggml_build_forward_expand(b.gf, qkv.?);
 
-                const slopes_neg: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale(ctx, slope_rate, @floatCast(-1.0 * @as(f64, @floatFromInt(n_seq_tokens))));
+                const slopes_neg: *ggml.types.ggml_tensor = ggml.ops.ggml_scale(ctx, slope_rate, @floatCast(-1.0 * @as(f64, @floatFromInt(n_seq_tokens))));
                 b.cb(slopes_neg, "slopes_neg", il);
 
-                const block_decay: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_exp(ctx, slopes_neg);
+                const block_decay: *ggml.types.ggml_tensor = ggml.ops.ggml_exp(ctx, slopes_neg);
                 b.cb(block_decay, "block_decay", il);
 
-                const block_decay_3d: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, block_decay, 1, 1, n_head);
+                const block_decay_3d: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, block_decay, 1, 1, n_head);
                 b.cb(block_decay_3d, "block_decay_3d", il);
 
-                const kv_old_s: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, kv_old, block_decay_3d);
+                const kv_old_s: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, kv_old, block_decay_3d);
                 b.cb(kv_old_s, "kv_old_s", il);
 
-                const k_after_decay: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, Kcur, k_decay);
+                const k_after_decay: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, Kcur, k_decay);
                 b.cb(k_after_decay, "k_after_decay", il);
 
-                const k_after_decay_trans: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, k_after_decay, 1, 2, 0, 3));
+                const k_after_decay_trans: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_permute(ctx, k_after_decay, 1, 2, 0, 3));
                 b.cb(k_after_decay_trans, "k_after_decay_trans", il);
 
-                const kv_cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, k_after_decay_trans, v_trans);
+                const kv_cur: *ggml.types.ggml_tensor = ggml.ops.ggml_mul_mat(ctx, k_after_decay_trans, v_trans);
                 b.cb(kv_cur, "kv_cur", il);
 
-                kv_new = llama.impl.llama_c.ggml_add(ctx, kv_old_s, kv_cur);
+                kv_new = ggml.ops.ggml_add(ctx, kv_old_s, kv_cur);
                 b.cb(kv_new.?, "kv_new", il);
             }
 
             // Store the new KV.
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, llama.impl.llama_c.ggml_cpy(ctx, kv_new, llama.impl.llama_c.ggml_view_1d(ctx, la_states_all, @as(i64, @intCast(n_embd_s)) * n_seqs, kv_head * n_embd_s * llama.impl.llama_c.ggml_element_size(la_states_all))));
+            ggml.graph.ggml_build_forward_expand(b.gf, ggml.ops.ggml_cpy(ctx, kv_new.?, ggml.ops.ggml_view_1d(ctx, la_states_all, @as(i64, @intCast(n_embd_s)) * n_seqs, kv_head * n_embd_s * ggml.types.ggml_element_size(la_states_all))));
 
-            var qkv_p: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, qkv, 0, 2, 1, 3));
+            var qkv_p: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_permute(ctx, qkv.?, 0, 2, 1, 3));
             b.cb(qkv_p, "qkv_permuted", il);
 
-            qkv_p = llama.impl.llama_c.ggml_reshape_4d(ctx, qkv_p, qkv_p.ne[0] * qkv_p.ne[1], qkv_p.ne[2], 1, qkv_p.ne[3]);
+            qkv_p = ggml.ops.ggml_reshape_4d(ctx, qkv_p, qkv_p.ne[0] * qkv_p.ne[1], qkv_p.ne[2], 1, qkv_p.ne[3]);
 
             // Norm.
             const qkv_norm = b.buildNorm(qkv_p, layer.attn_norm_2, null, .rms, il);
@@ -449,28 +450,28 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             var g = b.buildLoraMm(layer.wg.?, cur);
             b.cb(g, "g", il);
 
-            g = llama.impl.llama_c.ggml_sigmoid(ctx, g);
+            g = ggml.ops.ggml_sigmoid(ctx, g);
             b.cb(g, "g_sigm", il);
 
-            cur = llama.impl.llama_c.ggml_mul(ctx, g, qkv_norm);
+            cur = ggml.ops.ggml_mul(ctx, g, qkv_norm);
 
             cur = b.buildLoraMm(layer.wo.?, cur);
             b.cb(cur, "attn_out", il);
 
-            cur = llama.impl.llama_c.ggml_reshape_2d(ctx, cur, cur.ne[0], n_seq_tokens * n_seqs);
+            cur = ggml.ops.ggml_reshape_2d(ctx, cur, cur.ne[0], n_seq_tokens * n_seqs);
             b.cb(cur, "attn_out", il);
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
-            residual = llama.impl.llama_c.ggml_get_rows(ctx, residual, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            residual = ggml.ops.ggml_get_rows(ctx, residual, inp_out_ids);
         }
 
-        residual = llama.impl.llama_c.ggml_scale(ctx, residual, hp.f_residual_scale);
+        residual = ggml.ops.ggml_scale(ctx, residual, hp.f_residual_scale);
         b.cb(residual, "residual_scaled_attn", il);
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, residual);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, residual);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The MoE branch.
@@ -494,10 +495,10 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }, il);
         b.cb(cur, "ffn_moe_out", il);
 
-        residual = llama.impl.llama_c.ggml_scale(ctx, residual, hp.f_residual_scale);
+        residual = ggml.ops.ggml_scale(ctx, residual, hp.f_residual_scale);
         b.cb(residual, "residual_scaled_ffn", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, residual);
+        cur = ggml.ops.ggml_add(ctx, cur, residual);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildCvec(cur, il);

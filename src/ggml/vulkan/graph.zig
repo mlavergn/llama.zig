@@ -18,22 +18,22 @@ fn u(x: i64) u64 {
 /// Ports `ggml_vk_get_node_flops` (ggml-vulkan.cpp:210 @1579b0254): the
 /// floating-point operations of a matmul, convolution or attention node,
 /// zero for anything else. Unsigned and wrapping, as the C++'s `uint64_t`.
-pub fn getNodeFlops(node: *const ggml.impl.ggml_c.ggml_tensor) u64 {
-    if (node.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT or node.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) {
+pub fn getNodeFlops(node: *const ggml.types.ggml_tensor) u64 {
+    if (node.op == ggml.types.GGML_OP_MUL_MAT or node.op == ggml.types.GGML_OP_MUL_MAT_ID) {
         const m_ = u(node.ne[0]);
         const n = u(node.ne[1]);
         const k = u(node.src[1].*.ne[0]);
         const batch = u(node.ne[2] *% node.ne[3]);
         return m_ *% n *% (k +% (k -% 1)) *% batch;
     }
-    if (node.op == ggml.impl.ggml_c.GGML_OP_CONV_2D or node.op == ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D) {
+    if (node.op == ggml.types.GGML_OP_CONV_2D or node.op == ggml.types.GGML_OP_CONV_TRANSPOSE_2D) {
         const knl = node.src[0].*;
         const cout = u(node.ne[2]);
         const size_K = u(node.src[1].*.ne[2] *% knl.ne[0] *% knl.ne[1]);
         const size_N = u(node.ne[3] *% node.ne[0] *% node.ne[1]);
         return cout *% size_N *% (size_K +% (size_K -% 1));
     }
-    if (node.op == ggml.impl.ggml_c.GGML_OP_CONV_3D) {
+    if (node.op == ggml.types.GGML_OP_CONV_3D) {
         const knl = node.src[0].*;
         const OC: u64 = @bitCast(@as(i64, node.op_params[11]));
         const IC: u64 = @bitCast(@as(i64, node.op_params[9]));
@@ -41,7 +41,7 @@ pub fn getNodeFlops(node: *const ggml.impl.ggml_c.ggml_tensor) u64 {
         const size_N = u(node.ne[3]) / OC *% u(node.ne[0]) *% u(node.ne[1]) *% u(node.ne[2]);
         return OC *% size_N *% (size_K +% (size_K -% 1));
     }
-    if (node.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT) {
+    if (node.op == ggml.types.GGML_OP_FLASH_ATTN_EXT) {
         const q = node.src[0].*;
         const k = node.src[1].*;
         const v = node.src[2].*;
@@ -57,7 +57,7 @@ pub fn printNodeList(cgraph: *const ggml.impl.CGraph, start: c_int, end: c_int) 
     var n_ops: c_int = 0;
     var j = start;
     while (j <= end and j < cgraph.n_nodes) : (j += 1) {
-        const node: *const ggml.impl.ggml_c.ggml_tensor = cgraph.nodes[@intCast(j)].?;
+        const node: *const ggml.types.ggml_tensor = cgraph.nodes[@intCast(j)].?;
         const flops = getNodeFlops(node);
         total_flops +%= flops;
         n_ops += 1;
@@ -74,11 +74,11 @@ fn oom() noreturn {
     ggml.impl.abort("ggml_vulkan: out of memory");
 }
 
-fn nodeAt(cgraph: *const ggml.impl.CGraph, i: c_int) *ggml.impl.ggml_c.ggml_tensor {
+fn nodeAt(cgraph: *const ggml.impl.CGraph, i: c_int) *ggml.types.ggml_tensor {
     return cgraph.nodes[@intCast(i)].?;
 }
 
-fn srcOf(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *ggml.impl.ggml_c.ggml_tensor {
+fn srcOf(t: *const ggml.types.ggml_tensor, i: usize) *ggml.types.ggml_tensor {
     return t.src[i].?;
 }
 
@@ -88,25 +88,25 @@ fn srcOf(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *ggml.impl.ggml_c.ggm
 /// Ports `topk_moe_early_softmax_norm` (ggml-vulkan-types.h:554 @1579b0254):
 /// templated on the op that forms the norm's denominator (CLAMP, or SCALE
 /// with a bias).
-pub fn topk_moe_early_softmax_norm(comptime norm_op: ggml.impl.ggml_c.enum_ggml_op) [10]ggml.impl.ggml_c.enum_ggml_op {
-    return .{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, norm_op, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
+pub fn topk_moe_early_softmax_norm(comptime norm_op: ggml.types.ggml_op) [10]ggml.types.ggml_op {
+    return .{ ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, norm_op, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE };
 }
 /// Ports `topk_moe_sigmoid_norm_bias` (ggml-vulkan-types.h:560 @1579b0254).
-pub fn topk_moe_sigmoid_norm_bias(comptime norm_op: ggml.impl.ggml_c.enum_ggml_op) [11]ggml.impl.ggml_c.enum_ggml_op {
-    return .{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, norm_op, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
+pub fn topk_moe_sigmoid_norm_bias(comptime norm_op: ggml.types.ggml_op) [11]ggml.types.ggml_op {
+    return .{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, norm_op, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE };
 }
 /// Ports `topk_moe_sqrt_softplus_norm_bias` (ggml-vulkan-types.h:566 @1579b0254).
-pub fn topk_moe_sqrt_softplus_norm_bias(comptime norm_op: ggml.impl.ggml_c.enum_ggml_op) [12]ggml.impl.ggml_c.enum_ggml_op {
-    return .{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, norm_op, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE };
+pub fn topk_moe_sqrt_softplus_norm_bias(comptime norm_op: ggml.types.ggml_op) [12]ggml.types.ggml_op {
+    return .{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SUM_ROWS, norm_op, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE };
 }
 
 // The instantiations, as the C++'s `topk_moe_*<GGML_OP_CLAMP>`/`<GGML_OP_SCALE>`.
-const topk_moe_early_softmax_norm_clamp = topk_moe_early_softmax_norm(ggml.impl.ggml_c.GGML_OP_CLAMP);
-const topk_moe_early_softmax_norm_scale = topk_moe_early_softmax_norm(ggml.impl.ggml_c.GGML_OP_SCALE);
-const topk_moe_sigmoid_norm_bias_clamp = topk_moe_sigmoid_norm_bias(ggml.impl.ggml_c.GGML_OP_CLAMP);
-const topk_moe_sigmoid_norm_bias_scale = topk_moe_sigmoid_norm_bias(ggml.impl.ggml_c.GGML_OP_SCALE);
-const topk_moe_sqrt_softplus_norm_bias_clamp = topk_moe_sqrt_softplus_norm_bias(ggml.impl.ggml_c.GGML_OP_CLAMP);
-const topk_moe_sqrt_softplus_norm_bias_scale = topk_moe_sqrt_softplus_norm_bias(ggml.impl.ggml_c.GGML_OP_SCALE);
+const topk_moe_early_softmax_norm_clamp = topk_moe_early_softmax_norm(ggml.types.GGML_OP_CLAMP);
+const topk_moe_early_softmax_norm_scale = topk_moe_early_softmax_norm(ggml.types.GGML_OP_SCALE);
+const topk_moe_sigmoid_norm_bias_clamp = topk_moe_sigmoid_norm_bias(ggml.types.GGML_OP_CLAMP);
+const topk_moe_sigmoid_norm_bias_scale = topk_moe_sigmoid_norm_bias(ggml.types.GGML_OP_SCALE);
+const topk_moe_sqrt_softplus_norm_bias_clamp = topk_moe_sqrt_softplus_norm_bias(ggml.types.GGML_OP_CLAMP);
+const topk_moe_sqrt_softplus_norm_bias_scale = topk_moe_sqrt_softplus_norm_bias(ggml.types.GGML_OP_SCALE);
 
 /// Ports `ggml_vk_topk_moe_norm_pattern` (ggml-vulkan.cpp:15938 @1579b0254):
 /// the normalized top-k MoE pattern starting at `node_idx`, with the SCALE
@@ -119,13 +119,13 @@ const topk_moe_sqrt_softplus_norm_bias_scale = topk_moe_sqrt_softplus_norm_bias(
 /// - `mode`: one of the three normalized modes.
 ///
 /// Return: a static pattern.
-fn topkMoeNormPattern(nodes: []const ?*ggml.impl.ggml_c.ggml_tensor, node_idx: usize, mode: ggml.vulkan.context.TopkMoeMode) []const ggml.impl.ggml_c.enum_ggml_op {
+fn topkMoeNormPattern(nodes: []const ?*ggml.types.ggml_tensor, node_idx: usize, mode: ggml.vulkan.context.TopkMoeMode) []const ggml.types.ggml_op {
     const has_norm_bias = struct {
-        fn f(ns: []const ?*ggml.impl.ggml_c.ggml_tensor, idx: usize, pattern_size: usize) bool {
+        fn f(ns: []const ?*ggml.types.ggml_tensor, idx: usize, pattern_size: usize) bool {
             const denom_idx = idx + pattern_size - 3;
             if (denom_idx >= ns.len) return false;
             const denom = ns[denom_idx].?;
-            return denom.op == ggml.impl.ggml_c.GGML_OP_SCALE and @as(f32, @bitCast(denom.op_params[0])) == 1.0;
+            return denom.op == ggml.types.GGML_OP_SCALE and @as(f32, @bitCast(denom.op_params[0])) == 1.0;
         }
     }.f;
 
@@ -138,30 +138,30 @@ fn topkMoeNormPattern(nodes: []const ?*ggml.impl.ggml_c.ggml_tensor, node_idx: u
 }
 
 /// `ggml_vk_topk_moe_norm_pattern` over a `ggml_cgraph`.
-fn topkMoeNormPatternIn(cgraph: *const ggml.impl.CGraph, node_idx: c_int, mode: ggml.vulkan.context.TopkMoeMode) []const ggml.impl.ggml_c.enum_ggml_op {
+fn topkMoeNormPatternIn(cgraph: *const ggml.impl.CGraph, node_idx: c_int, mode: ggml.vulkan.context.TopkMoeMode) []const ggml.types.ggml_op {
     return topkMoeNormPattern(cgraph.nodes[0..@intCast(cgraph.n_nodes)], @intCast(node_idx), mode);
 }
 /// Ports `topk_moe_early_softmax` (ggml-vulkan-types.h:573 @1579b0254).
-pub const topk_moe_early_softmax = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS };
+pub const topk_moe_early_softmax = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS };
 /// Ports `topk_moe_late_softmax` (ggml-vulkan-types.h:576 @1579b0254).
-pub const topk_moe_late_softmax = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_ARGSORT, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_RESHAPE };
+pub const topk_moe_late_softmax = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_ARGSORT, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_RESHAPE };
 /// Ports `snake_pattern` (ggml-vulkan-types.h:580 @1579b0254).
-pub const snake_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
+pub const snake_pattern = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_SIN, ggml.types.GGML_OP_SQR, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_ADD };
 /// Ports `rms_norm_mul_add_mul_pattern` (ggml-vulkan-types.h:598 @1579b0254).
-pub const rms_norm_mul_add_mul_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_MUL };
+pub const rms_norm_mul_add_mul_pattern = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_MUL };
 /// Ports `rms_norm_mul_add_pattern` (ggml-vulkan-types.h:600 @1579b0254).
-pub const rms_norm_mul_add_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ADD };
+pub const rms_norm_mul_add_pattern = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_ADD };
 /// Ports `rms_norm_mul_rope_view_set_rows_pattern` (ggml-vulkan-types.h:602 @1579b0254).
-pub const rms_norm_mul_rope_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
+pub const rms_norm_mul_rope_view_set_rows_pattern = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_ROPE, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_SET_ROWS };
 /// Ports `rms_norm_view_set_rows_pattern` (ggml-vulkan-types.h:604 @1579b0254).
-pub const rms_norm_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
+pub const rms_norm_view_set_rows_pattern = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_SET_ROWS };
 /// Ports `rope_view_set_rows_pattern` (ggml-vulkan-types.h:606 @1579b0254).
-pub const rope_view_set_rows_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
+pub const rope_view_set_rows_pattern = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_ROPE, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_SET_ROWS };
 
 // scale_out*sigmoid(scale_in*x) as the hc_post weights (qwen4exp hc_combine)
 
 /// Ports `hc_post_gate_pattern` (ggml-vulkan-types.h:609 @1579b0254).
-pub const hc_post_gate_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST };
+pub const hc_post_gate_pattern = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_DSV4_HC_POST };
 /// Ports `hc_post_gate_edges` (ggml-vulkan-types.h:611 @1579b0254).
 const hc_post_gate_edges = [_][3]c_int{
     .{ 1, 0, 0 }, // sigmoid->src[0] == scale
@@ -173,7 +173,7 @@ const hc_post_gate_edges = [_][3]c_int{
 // fused into one radix-select. The cast/reshape are elided; the raw f16 mask is read in-shader.
 
 /// Ports `topk_qsa_pattern` (ggml-vulkan-types.h:584 @1579b0254).
-pub const topk_qsa_pattern = [_]ggml.impl.ggml_c.enum_ggml_op{ ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_CONT, ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_TOP_K };
+pub const topk_qsa_pattern = [_]ggml.types.ggml_op{ ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_PERMUTE, ggml.types.GGML_OP_CONT, ggml.types.GGML_OP_CPY, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_TOP_K };
 /// Ports `topk_qsa_edges` (ggml-vulkan-types.h:589 @1579b0254).
 const topk_qsa_edges = [_][3]c_int{
     .{ 1, 0, 0 }, // permute->src[0] == get_rows
@@ -205,12 +205,12 @@ const rms_norm_view_set_rows_edges = [_][3]c_int{
 };
 
 /// Ports `ggml_vk_is_empty` (ggml-vulkan.cpp:15615 @1579b0254).
-pub fn isEmpty(node: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    return ggml.types.ggml_is_empty(node) or node.op == ggml.impl.ggml_c.GGML_OP_NONE or node.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or node.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or node.op == ggml.impl.ggml_c.GGML_OP_VIEW or node.op == ggml.impl.ggml_c.GGML_OP_PERMUTE;
+pub fn isEmpty(node: *const ggml.types.ggml_tensor) bool {
+    return ggml.types.ggml_is_empty(node) or node.op == ggml.types.GGML_OP_NONE or node.op == ggml.types.GGML_OP_RESHAPE or node.op == ggml.types.GGML_OP_TRANSPOSE or node.op == ggml.types.GGML_OP_VIEW or node.op == ggml.types.GGML_OP_PERMUTE;
 }
 
-fn opsAre(ops: []const ggml.impl.ggml_c.enum_ggml_op, want: []const ggml.impl.ggml_c.enum_ggml_op) bool {
-    return std.mem.eql(ggml.impl.ggml_c.enum_ggml_op, ops, want);
+fn opsAre(ops: []const ggml.types.ggml_op, want: []const ggml.types.ggml_op) bool {
+    return std.mem.eql(ggml.types.ggml_op, ops, want);
 }
 
 /// Ports `ggml_vk_can_fuse_unary_mul` (ggml-vulkan.cpp:15619 @1579b0254):
@@ -221,7 +221,7 @@ pub fn canFuseUnaryMul(cgraph: *const ggml.impl.CGraph, unary_idx: c_int, mul_id
     const mul = nodeAt(cgraph, mul_idx);
 
     if (ggml.vulkan.ops_basic.unaryMulOpIndex(ggml.types.ggml_get_unary_op(unary)) < 0) return false;
-    if (unary.type != ggml.impl.ggml_c.GGML_TYPE_F32 and unary.type != ggml.impl.ggml_c.GGML_TYPE_F16 and unary.type != ggml.impl.ggml_c.GGML_TYPE_BF16) return false;
+    if (unary.type != ggml.types.GGML_TYPE_F32 and unary.type != ggml.types.GGML_TYPE_F16 and unary.type != ggml.types.GGML_TYPE_BF16) return false;
     if (unary.type != mul.type) return false;
     if (mul.src[0] != unary and mul.src[1] != unary) return false;
     const other_opt = if (mul.src[0] == unary) mul.src[1] else mul.src[0];
@@ -235,7 +235,7 @@ pub fn canFuseUnaryMul(cgraph: *const ggml.impl.CGraph, unary_idx: c_int, mul_id
 
 /// Ports `ggml_vk_can_fuse_unary_mul_pair` (ggml-vulkan.cpp:15649 @1579b0254).
 fn canFuseUnaryMulPair(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
-    return ggml.graph.canFuseSubgraph(cgraph, node_idx, &.{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_MUL }, &.{node_idx + 1}) and
+    return ggml.graph.canFuseSubgraph(cgraph, node_idx, &.{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_MUL }, &.{node_idx + 1}) and
         canFuseUnaryMul(cgraph, node_idx, node_idx + 1);
 }
 
@@ -249,39 +249,39 @@ fn canFuseHcPostGate(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
 
     const scale_in_bias: f32 = @bitCast(scale_in.op_params[1]);
     const scale_out_bias: f32 = @bitCast(scale_out.op_params[1]);
-    return ggml.types.ggml_get_unary_op(sigmoid) == ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID and
+    return ggml.types.ggml_get_unary_op(sigmoid) == ggml.types.GGML_UNARY_OP_SIGMOID and
         scale_in_bias == 0.0 and
         scale_out_bias == 0.0 and
-        scale_in.src[0].*.type == ggml.impl.ggml_c.GGML_TYPE_F32 and
+        scale_in.src[0].*.type == ggml.types.GGML_TYPE_F32 and
         ggml.types.ggml_are_same_shape(scale_in.src[0], scale_out);
 }
 
 /// Ports `ggml_vk_can_fuse` (ggml-vulkan.cpp:15669 @1579b0254): ggml's
 /// structural test, then each fusion's own conditions.
-pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op) bool {
-    if (ops.len == 2 and ops[0] == ggml.impl.ggml_c.GGML_OP_UNARY and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
+pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.types.ggml_op) bool {
+    if (ops.len == 2 and ops[0] == ggml.types.GGML_OP_UNARY and ops[1] == ggml.types.GGML_OP_MUL) {
         return canFuseUnaryMulPair(cgraph, node_idx);
     }
 
     if (!ggml.graph.canFuse(cgraph, node_idx, ops)) return false;
 
     const base = nodeAt(cgraph, node_idx);
-    if ((base.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT and base.src[2] != null) or
-        (base.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and base.src[3] != null))
+    if ((base.op == ggml.types.GGML_OP_MUL_MAT and base.src[2] != null) or
+        (base.op == ggml.types.GGML_OP_MUL_MAT_ID and base.src[3] != null))
     {
         return false;
     }
 
-    if ((ops.len == 2 or ops.len == 3 or ops.len == 4) and ops[0] == ggml.impl.ggml_c.GGML_OP_RMS_NORM and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
+    if ((ops.len == 2 or ops.len == 3 or ops.len == 4) and ops[0] == ggml.types.GGML_OP_RMS_NORM and ops[1] == ggml.types.GGML_OP_MUL) {
         const rms_norm = nodeAt(cgraph, node_idx);
         const mul = nodeAt(cgraph, node_idx + 1);
         const t = rms_norm.type;
-        if (t == ggml.impl.ggml_c.GGML_TYPE_F32) {
-            if (srcOf(mul, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or srcOf(mul, 1).type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
-        } else if (t == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+        if (t == ggml.types.GGML_TYPE_F32) {
+            if (srcOf(mul, 0).type != ggml.types.GGML_TYPE_F32 or srcOf(mul, 1).type != ggml.types.GGML_TYPE_F32 or mul.type != ggml.types.GGML_TYPE_F32) return false;
+        } else if (t == ggml.types.GGML_TYPE_BF16) {
             // bf16 activations, f32 weights
-            if (srcOf(mul, 0) != rms_norm or srcOf(mul, 1).type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_BF16) return false;
-            if (ops.len >= 3 and ops[2] != ggml.impl.ggml_c.GGML_OP_ADD) return false;
+            if (srcOf(mul, 0) != rms_norm or srcOf(mul, 1).type != ggml.types.GGML_TYPE_F32 or mul.type != ggml.types.GGML_TYPE_BF16) return false;
+            if (ops.len >= 3 and ops[2] != ggml.types.GGML_OP_ADD) return false;
         } else {
             return false;
         }
@@ -290,22 +290,22 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
         // rms_norm shader assumes contiguous rows
         if (!ggml.types.ggml_is_contiguous_rows(srcOf(mul, 0)) or !ggml.types.ggml_is_contiguous_rows(srcOf(mul, 1))) return false;
 
-        if (ops.len >= 3 and ops[2] == ggml.impl.ggml_c.GGML_OP_ADD) {
+        if (ops.len >= 3 and ops[2] == ggml.types.GGML_OP_ADD) {
             const add = nodeAt(cgraph, node_idx + 2);
             const residual = if (srcOf(add, 0) == mul) srcOf(add, 1) else srcOf(add, 0);
             if (srcOf(add, 0) != mul and srcOf(add, 1) != mul) return false;
-            if ((residual.type != ggml.impl.ggml_c.GGML_TYPE_F32 and residual.type != t) or add.type != t or
+            if ((residual.type != ggml.types.GGML_TYPE_F32 and residual.type != t) or add.type != t or
                 !ggml.types.ggml_are_same_shape(add, residual) or !ggml.types.ggml_is_contiguous(residual) or
                 !ggml.types.ggml_is_contiguous(add) or ggml.vulkan.context.getMisalignBytes(ctx, residual) != 0) return false;
 
-            var dst: *const ggml.impl.ggml_c.ggml_tensor = add;
+            var dst: *const ggml.types.ggml_tensor = add;
             if (ops.len == 4) {
-                if (ops[3] != ggml.impl.ggml_c.GGML_OP_MUL) return false;
+                if (ops[3] != ggml.types.GGML_OP_MUL) return false;
                 const post_mul = nodeAt(cgraph, node_idx + 3);
                 const scale = if (srcOf(post_mul, 0) == add) srcOf(post_mul, 1) else srcOf(post_mul, 0);
                 if (srcOf(post_mul, 0) != add and srcOf(post_mul, 1) != add) return false;
                 // The shader reads data_e[0], so the final multiply must use a scalar.
-                if (scale.type != ggml.impl.ggml_c.GGML_TYPE_F32 or post_mul.type != t or
+                if (scale.type != ggml.types.GGML_TYPE_F32 or post_mul.type != t or
                     ggml.types.ggml_nelements(scale) != 1 or !ggml.types.ggml_is_contiguous(post_mul) or
                     ggml.vulkan.context.getMisalignBytes(ctx, scale) != 0) return false;
                 dst = post_mul;
@@ -316,7 +316,7 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
     }
 
     const mmAddOk = struct {
-        fn f(cx: *const ggml.vulkan.context.BackendCtx, mul: *const ggml.impl.ggml_c.ggml_tensor, add: *const ggml.impl.ggml_c.ggml_tensor) bool {
+        fn f(cx: *const ggml.vulkan.context.BackendCtx, mul: *const ggml.types.ggml_tensor, add: *const ggml.types.ggml_tensor) bool {
             const bias = if (srcOf(add, 0) == mul) srcOf(add, 1) else srcOf(add, 0);
             // mat-vec only
             if (ggml.types.ggml_nrows(mul) != 1) return false;
@@ -330,18 +330,18 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
         }
     }.f;
 
-    if ((ops.len == 2 or ops.len == 3) and ops[0] == ggml.impl.ggml_c.GGML_OP_MUL_MAT and ops[1] == ggml.impl.ggml_c.GGML_OP_ADD) {
+    if ((ops.len == 2 or ops.len == 3) and ops[0] == ggml.types.GGML_OP_MUL_MAT and ops[1] == ggml.types.GGML_OP_ADD) {
         const mul = nodeAt(cgraph, node_idx);
         const add = nodeAt(cgraph, node_idx + 1);
         if (!mmAddOk(ctx, mul, add)) return false;
         if (ops.len == 3) {
-            if (ops[2] != ggml.impl.ggml_c.GGML_OP_ADD) return false;
+            if (ops[2] != ggml.types.GGML_OP_ADD) return false;
             if (!mmAddOk(ctx, add, nodeAt(cgraph, node_idx + 2))) return false;
         }
     }
 
     const mmidMulOk = struct {
-        fn f(cx: *const ggml.vulkan.context.BackendCtx, cg: *const ggml.impl.CGraph, ni: c_int, mmid: *const ggml.impl.ggml_c.ggml_tensor, mul: *const ggml.impl.ggml_c.ggml_tensor) bool {
+        fn f(cx: *const ggml.vulkan.context.BackendCtx, cg: *const ggml.impl.CGraph, ni: c_int, mmid: *const ggml.types.ggml_tensor, mul: *const ggml.types.ggml_tensor) bool {
             const scale = srcOf(mul, 1);
             if (mmid != srcOf(mul, 0)) return false;
             // mat-vec only
@@ -358,7 +358,7 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
         }
     }.f;
 
-    if ((ops.len == 2 or ops.len == 3) and ops[0] == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and ops[1] == ggml.impl.ggml_c.GGML_OP_ADD_ID) {
+    if ((ops.len == 2 or ops.len == 3) and ops[0] == ggml.types.GGML_OP_MUL_MAT_ID and ops[1] == ggml.types.GGML_OP_ADD_ID) {
         const mul = nodeAt(cgraph, node_idx);
         const add = nodeAt(cgraph, node_idx + 1);
         const bias = srcOf(add, 1);
@@ -374,12 +374,12 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
         // unaligned bias isn't handled
         if (ggml.vulkan.context.getMisalignBytes(ctx, bias) != 0) return false;
         if (ops.len == 3) {
-            if (ops[2] != ggml.impl.ggml_c.GGML_OP_MUL) return false;
+            if (ops[2] != ggml.types.GGML_OP_MUL) return false;
             return mmidMulOk(ctx, cgraph, node_idx, add, nodeAt(cgraph, node_idx + 2));
         }
     }
 
-    if (ops.len == 2 and ops[0] == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and ops[1] == ggml.impl.ggml_c.GGML_OP_MUL) {
+    if (ops.len == 2 and ops[0] == ggml.types.GGML_OP_MUL_MAT_ID and ops[1] == ggml.types.GGML_OP_MUL) {
         if (!mmidMulOk(ctx, cgraph, node_idx, nodeAt(cgraph, node_idx), nodeAt(cgraph, node_idx + 1))) return false;
     }
     return true;
@@ -389,29 +389,29 @@ pub fn canFuse(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.i
 /// SSM_CONV + UNARY(SILU), or with an ADD between; `num_extra` is 1 or 2.
 fn canFuseSsmConv(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, num_extra: c_int) bool {
     const conv = nodeAt(cgraph, node_idx);
-    if (conv.op != ggml.impl.ggml_c.GGML_OP_SSM_CONV) return false;
+    if (conv.op != ggml.types.GGML_OP_SSM_CONV) return false;
 
-    var silu: *const ggml.impl.ggml_c.ggml_tensor = undefined;
+    var silu: *const ggml.types.ggml_tensor = undefined;
     if (num_extra == 1) {
-        if (!ggml.graph.canFuse(cgraph, node_idx, &.{ ggml.impl.ggml_c.GGML_OP_SSM_CONV, ggml.impl.ggml_c.GGML_OP_UNARY })) return false;
+        if (!ggml.graph.canFuse(cgraph, node_idx, &.{ ggml.types.GGML_OP_SSM_CONV, ggml.types.GGML_OP_UNARY })) return false;
         silu = nodeAt(cgraph, node_idx + 1);
     } else if (num_extra == 2) {
-        if (!ggml.graph.canFuse(cgraph, node_idx, &.{ ggml.impl.ggml_c.GGML_OP_SSM_CONV, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_UNARY })) return false;
+        if (!ggml.graph.canFuse(cgraph, node_idx, &.{ ggml.types.GGML_OP_SSM_CONV, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_UNARY })) return false;
         const add = nodeAt(cgraph, node_idx + 1);
         silu = nodeAt(cgraph, node_idx + 2);
         const bias = if (srcOf(add, 0) == conv) srcOf(add, 1) else srcOf(add, 0);
-        if (bias.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(bias)) return false;
+        if (bias.type != ggml.types.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(bias)) return false;
         // bias must be channel-wise (one element per channel of the conv output)
         if (ggml.types.ggml_nelements(bias) != conv.ne[0] or bias.ne[0] != conv.ne[0]) return false;
-        if (add.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+        if (add.type != ggml.types.GGML_TYPE_F32) return false;
         // The shader doesn't apply per-tensor offsets, so reject misaligned bias.
         if (ggml.vulkan.context.getMisalignBytes(ctx, bias) != 0) return false;
     } else {
         return false;
     }
 
-    if (ggml.types.ggml_get_unary_op(silu) != ggml.impl.ggml_c.GGML_UNARY_OP_SILU) return false;
-    if (conv.type != ggml.impl.ggml_c.GGML_TYPE_F32 or silu.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+    if (ggml.types.ggml_get_unary_op(silu) != ggml.types.GGML_UNARY_OP_SILU) return false;
+    if (conv.type != ggml.types.GGML_TYPE_F32 or silu.type != ggml.types.GGML_TYPE_F32) return false;
     // The binding must be naturally aligned.
     if (ggml.vulkan.context.getMisalignBytes(ctx, silu) != 0) return false;
     return true;
@@ -419,10 +419,10 @@ fn canFuseSsmConv(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
 
 /// Ports `ggml_vk_can_fuse_topk_moe` (ggml-vulkan.cpp:15964 @1579b0254).
 fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int, mode: ggml.vulkan.context.TopkMoeMode) bool {
-    var softmax: *const ggml.impl.ggml_c.ggml_tensor = undefined;
-    var weights: *const ggml.impl.ggml_c.ggml_tensor = undefined;
-    var get_rows: *const ggml.impl.ggml_c.ggml_tensor = undefined;
-    var argsort: *const ggml.impl.ggml_c.ggml_tensor = undefined;
+    var softmax: *const ggml.types.ggml_tensor = undefined;
+    var weights: *const ggml.types.ggml_tensor = undefined;
+    var get_rows: *const ggml.types.ggml_tensor = undefined;
+    var argsort: *const ggml.types.ggml_tensor = undefined;
 
     switch (mode) {
         .early_softmax_norm => {
@@ -436,7 +436,7 @@ fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
             weights = nodeAt(cgraph, node_idx + 10);
             get_rows = nodeAt(cgraph, node_idx + 5);
             argsort = nodeAt(cgraph, node_idx + 3);
-            if (ggml.types.ggml_get_unary_op(softmax) != ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID) return false;
+            if (ggml.types.ggml_get_unary_op(softmax) != ggml.types.GGML_UNARY_OP_SIGMOID) return false;
             // bias is expected to be 1D
             const bias = srcOf(nodeAt(cgraph, node_idx + 2), 1);
             if (ggml.types.ggml_nrows(bias) != 1 or !ggml.types.ggml_is_contiguous(bias)) return false;
@@ -448,7 +448,7 @@ fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
             weights = nodeAt(cgraph, node_idx + 11);
             get_rows = nodeAt(cgraph, node_idx + 6);
             argsort = nodeAt(cgraph, node_idx + 4);
-            if (ggml.types.ggml_get_unary_op(softmax) != ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS) return false;
+            if (ggml.types.ggml_get_unary_op(softmax) != ggml.types.GGML_UNARY_OP_SOFTPLUS) return false;
             // bias is expected to be 1D
             const bias = srcOf(nodeAt(cgraph, node_idx + 3), 1);
             if (ggml.types.ggml_nrows(bias) != 1 or !ggml.types.ggml_is_contiguous(bias)) return false;
@@ -469,14 +469,14 @@ fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     }
 
     var probs = srcOf(get_rows, 0);
-    if (probs.op != ggml.impl.ggml_c.GGML_OP_RESHAPE) return false;
+    if (probs.op != ggml.types.GGML_OP_RESHAPE) return false;
     probs = srcOf(probs, 0);
     const selection_probs = srcOf(argsort, 0);
 
     if (probs != selection_probs and mode != .sigmoid_norm_bias and mode != .sqrt_softplus_norm_bias) return false;
     if (!ggml.types.ggml_is_contiguous(srcOf(softmax, 0)) or !ggml.types.ggml_is_contiguous(weights)) return false;
 
-    if (softmax.op == ggml.impl.ggml_c.GGML_OP_SOFT_MAX) {
+    if (softmax.op == ggml.types.GGML_OP_SOFT_MAX) {
         const op_params: [*]const f32 = @ptrCast(&softmax.op_params);
         const scale = op_params[0];
         const max_bias = op_params[1];
@@ -496,13 +496,13 @@ fn canFuseTopkMoe(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
 /// Ports `ggml_vk_match_ops` (ggml-vulkan.cpp:16075 @1579b0254): a manual
 /// op-sequence match, since `ggml_can_fuse_subgraph` rejects the mask's
 /// external reshape/cpy.
-fn matchOps(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.impl.ggml_c.enum_ggml_op) bool {
+fn matchOps(cgraph: *const ggml.impl.CGraph, node_idx: c_int, ops: []const ggml.types.ggml_op) bool {
     if (node_idx + @as(c_int, @intCast(ops.len)) > cgraph.n_nodes) return false;
     for (ops, 0..) |op, j| {
         const node = nodeAt(cgraph, node_idx + @as(c_int, @intCast(j)));
         if (node.op != op or
-            (node.flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE) == 0 or
-            (node.flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_OUTPUT) != 0)
+            (node.flags & ggml.types.GGML_TENSOR_FLAG_COMPUTE) == 0 or
+            (node.flags & ggml.types.GGML_TENSOR_FLAG_OUTPUT) != 0)
         {
             return false;
         }
@@ -528,7 +528,7 @@ fn canFuseTopkQsa(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     var j: c_int = 0;
     while (j < n_ops - 1) : (j += 1) {
         const node = nodeAt(cgraph, node_idx + j);
-        const want: i32 = if (node.op == ggml.impl.ggml_c.GGML_OP_CPY) 2 else 1;
+        const want: i32 = if (node.op == ggml.types.GGML_OP_CPY) 2 else 1;
         if (ggml.graph.nodeGetUseCount(cgraph, node_idx + j) != want) return false;
     }
 
@@ -541,15 +541,15 @@ fn canFuseTopkQsa(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggm
     const expanded = srcOf(add, 0); // [n_kv, n_tps, n_stream]
 
     // raw mask: follow the reshape/cpy chain back to the materialized f16 input
-    var mask_opt: ?*ggml.impl.ggml_c.ggml_tensor = add.src[1];
+    var mask_opt: ?*ggml.types.ggml_tensor = add.src[1];
     while (mask_opt) |mk| {
-        if (mk.op != ggml.impl.ggml_c.GGML_OP_RESHAPE and mk.op != ggml.impl.ggml_c.GGML_OP_CPY) break;
+        if (mk.op != ggml.types.GGML_OP_RESHAPE and mk.op != ggml.types.GGML_OP_CPY) break;
         mask_opt = mk.src[0];
     }
     const mask = mask_opt orelse return false;
-    if (mask.type != ggml.impl.ggml_c.GGML_TYPE_F16) return false;
+    if (mask.type != ggml.types.GGML_TYPE_F16) return false;
 
-    if (scores.type != ggml.impl.ggml_c.GGML_TYPE_F32 or cell_blk.type != ggml.impl.ggml_c.GGML_TYPE_I32 or top_k.type != ggml.impl.ggml_c.GGML_TYPE_I32) return false;
+    if (scores.type != ggml.types.GGML_TYPE_F32 or cell_blk.type != ggml.types.GGML_TYPE_I32 or top_k.type != ggml.types.GGML_TYPE_I32) return false;
     if (!ggml.types.ggml_is_contiguous(scores) or !ggml.types.ggml_is_contiguous(cell_blk) or !ggml.types.ggml_is_contiguous(mask) or
         !ggml.types.ggml_is_contiguous(expanded) or !ggml.types.ggml_is_contiguous(top_k))
     {
@@ -584,9 +584,9 @@ fn canFuseRopeSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const
     const set_rows = nodeAt(cgraph, node_idx + 2);
     // The set_rows epilogue uses one index per ne2 slice and does not encode ne3.
     if (srcOf(rope, 0).ne[3] != 1) return false;
-    if (set_rows.type != ggml.impl.ggml_c.GGML_TYPE_F32 and set_rows.type != ggml.impl.ggml_c.GGML_TYPE_F16) return false;
+    if (set_rows.type != ggml.types.GGML_TYPE_F32 and set_rows.type != ggml.types.GGML_TYPE_F16) return false;
     // The shader reads each aligned I64 index as a uvec2 and uses its low 32 bits.
-    if (srcOf(set_rows, 1).type != ggml.impl.ggml_c.GGML_TYPE_I64 or !ggml.types.ggml_is_contiguous(srcOf(set_rows, 1)) or
+    if (srcOf(set_rows, 1).type != ggml.types.GGML_TYPE_I64 or !ggml.types.ggml_is_contiguous(srcOf(set_rows, 1)) or
         set_rows.nb[0] != ggml.types.ggml_type_size(set_rows.type) or ggml.vulkan.context.getMisalignBytes(ctx, srcOf(set_rows, 1)) != 0) return false;
     // SET_ROWS consumes one flattened [ne0*ne1] row for each ne2 slice.
     if (!ggml.types.ggml_is_contiguous(view) or
@@ -595,8 +595,8 @@ fn canFuseRopeSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const
         ggml.types.ggml_nelements(srcOf(set_rows, 1)) != rope.ne[2]) return false;
     // Only norm/neox/mrope/imrope shaders have the fusion code
     const mode = rope.op_params[2];
-    if (mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_NORMAL and mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_NEOX and
-        mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_MROPE and mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_IMROPE) return false;
+    if (mode != ggml.types.GGML_ROPE_TYPE_NORMAL and mode != ggml.types.GGML_ROPE_TYPE_NEOX and
+        mode != ggml.types.GGML_ROPE_TYPE_MROPE and mode != ggml.types.GGML_ROPE_TYPE_IMROPE) return false;
     return true;
 }
 
@@ -606,9 +606,9 @@ fn canFuseRmsNormSetRows(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *co
     const view = nodeAt(cgraph, node_idx + 1);
     const set_rows = nodeAt(cgraph, node_idx + 2);
     // The RMS kernel reads F32 and writes directly to the F32 or F16 SET_ROWS destination.
-    if (srcOf(rms, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or rms.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
-        (set_rows.type != ggml.impl.ggml_c.GGML_TYPE_F32 and set_rows.type != ggml.impl.ggml_c.GGML_TYPE_F16) or
-        srcOf(set_rows, 1).type != ggml.impl.ggml_c.GGML_TYPE_I64 or !ggml.types.ggml_is_contiguous(srcOf(set_rows, 1)) or
+    if (srcOf(rms, 0).type != ggml.types.GGML_TYPE_F32 or rms.type != ggml.types.GGML_TYPE_F32 or
+        (set_rows.type != ggml.types.GGML_TYPE_F32 and set_rows.type != ggml.types.GGML_TYPE_F16) or
+        srcOf(set_rows, 1).type != ggml.types.GGML_TYPE_I64 or !ggml.types.ggml_is_contiguous(srcOf(set_rows, 1)) or
         set_rows.nb[0] != ggml.types.ggml_type_size(set_rows.type) or ggml.vulkan.context.getMisalignBytes(ctx, srcOf(set_rows, 1)) != 0) return false;
     // As with the ROPE epilogue, each ne2 slice supplies one flattened row and ne3 is not encoded.
     if (rms.ne[3] != 1 or !ggml.types.ggml_is_contiguous(srcOf(rms, 0)) or !ggml.types.ggml_is_contiguous(view)) return false;
@@ -635,10 +635,10 @@ fn canFuseSnake(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
     const x_in_add = if (srcOf(add, 0) == mul1) srcOf(add, 1) else srcOf(add, 0);
 
     if (x_in_add != x) return false;
-    if (x.type != ggml.impl.ggml_c.GGML_TYPE_F32 and x.type != ggml.impl.ggml_c.GGML_TYPE_F16 and x.type != ggml.impl.ggml_c.GGML_TYPE_BF16) return false;
+    if (x.type != ggml.types.GGML_TYPE_F32 and x.type != ggml.types.GGML_TYPE_F16 and x.type != ggml.types.GGML_TYPE_BF16) return false;
     // data_b and data_c are hardcoded float in the shader.
-    if (a.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
-    if (inv_b.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+    if (a.type != ggml.types.GGML_TYPE_F32) return false;
+    if (inv_b.type != ggml.types.GGML_TYPE_F32) return false;
     // Chain intermediates and output share x's precision.
     if (mul0.type != x.type or sin_node.type != x.type or sqr.type != x.type or mul1.type != x.type or add.type != x.type) return false;
     if (!ggml.types.ggml_are_same_shape(a, inv_b)) return false;
@@ -656,7 +656,7 @@ fn canFuseSnake(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
 /// Ports `ggml_vk_tensors_overlap` (ggml-vulkan.cpp:16280 @1579b0254):
 /// whether two tensors share bytes of one buffer, not counting an exact
 /// alias when the fusion is elementwise.
-fn tensorsOverlap(a: *const ggml.impl.ggml_c.ggml_tensor, b: *const ggml.impl.ggml_c.ggml_tensor, elementwise: bool) bool {
+fn tensorsOverlap(a: *const ggml.types.ggml_tensor, b: *const ggml.types.ggml_tensor, elementwise: bool) bool {
     if (ggml.vulkan.buffer.tensorBuffer(a) != ggml.vulkan.buffer.tensorBuffer(b)) return false;
     const a_base = ggml.vulkan.buffer.tensorOffset(a) + a.view_offs;
     const a_size = ggml.types.ggml_nbytes(a);
@@ -672,11 +672,11 @@ fn canFuseRmsNormMulRope(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *co
     const mul = nodeAt(cgraph, node_idx + 1);
     const rope = nodeAt(cgraph, node_idx + 2);
     const mode = rope.op_params[2];
-    if (rms.type != ggml.impl.ggml_c.GGML_TYPE_F32 or mul.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+    if (rms.type != ggml.types.GGML_TYPE_F32 or mul.type != ggml.types.GGML_TYPE_F32) return false;
     // noncontig tensors aren't tested, and don't seem common in practice
     if (!ggml.types.ggml_is_contiguous(rms) or !ggml.types.ggml_is_contiguous(mul) or !ggml.types.ggml_is_contiguous(rope)) return false;
     // only norm/neox are handled in the shader
-    if (mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_NEOX and mode != ggml.impl.ggml_c.GGML_ROPE_TYPE_NORMAL) return false;
+    if (mode != ggml.types.GGML_ROPE_TYPE_NEOX and mode != ggml.types.GGML_ROPE_TYPE_NORMAL) return false;
     // shared memory size for passing data from mul->rope
     if (mul.ne[0] > 1024) return false;
     // conditions for pipeline creation
@@ -688,11 +688,11 @@ fn canFuseRmsNormMulRope(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *co
 /// many consecutive ADDs one multi_add dispatch can do, or 0.
 fn fuseMultiAdd(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, node_idx: c_int) u32 {
     const first_node = nodeAt(cgraph, node_idx);
-    if (first_node.op != ggml.impl.ggml_c.GGML_OP_ADD) return 0;
+    if (first_node.op != ggml.types.GGML_OP_ADD) return 0;
     if (!ctx.device.multi_add) return 0;
 
     var num_adds: c_int = 1;
-    while (node_idx + num_adds < cgraph.n_nodes and nodeAt(cgraph, node_idx + num_adds).op == ggml.impl.ggml_c.GGML_OP_ADD and num_adds < ggml.vulkan.pipeline.max_fused_adds) {
+    while (node_idx + num_adds < cgraph.n_nodes and nodeAt(cgraph, node_idx + num_adds).op == ggml.types.GGML_OP_ADD and num_adds < ggml.vulkan.pipeline.max_fused_adds) {
         num_adds += 1;
     }
 
@@ -702,9 +702,9 @@ fn fuseMultiAdd(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.
         const next_node = nodeAt(cgraph, node_idx + i);
         if (!ggml.types.ggml_are_same_shape(first_node, srcOf(next_node, 0)) or
             !ggml.types.ggml_are_same_shape(first_node, srcOf(next_node, 1)) or
-            next_node.type != ggml.impl.ggml_c.GGML_TYPE_F32 or
-            srcOf(next_node, 0).type != ggml.impl.ggml_c.GGML_TYPE_F32 or
-            srcOf(next_node, 1).type != ggml.impl.ggml_c.GGML_TYPE_F32 or
+            next_node.type != ggml.types.GGML_TYPE_F32 or
+            srcOf(next_node, 0).type != ggml.types.GGML_TYPE_F32 or
+            srcOf(next_node, 1).type != ggml.types.GGML_TYPE_F32 or
             ggml.vulkan.context.getMisalignBytes(ctx, next_node) != 0 or
             ggml.vulkan.context.getMisalignBytes(ctx, srcOf(next_node, 0)) != 0 or
             ggml.vulkan.context.getMisalignBytes(ctx, srcOf(next_node, 1)) != 0)
@@ -714,7 +714,7 @@ fn fuseMultiAdd(ctx: *const ggml.vulkan.context.BackendCtx, cgraph: *const ggml.
     }
 
     // decrease num_adds if they can't all be fused
-    const adds: [ggml.vulkan.pipeline.max_fused_adds]ggml.impl.ggml_c.enum_ggml_op = @splat(ggml.impl.ggml_c.GGML_OP_ADD);
+    const adds: [ggml.vulkan.pipeline.max_fused_adds]ggml.types.ggml_op = @splat(ggml.types.GGML_OP_ADD);
     while (num_adds > 1 and !ggml.graph.canFuse(cgraph, node_idx, adds[0..@intCast(num_adds)])) num_adds -= 1;
 
     // a single add is not "fused", so just return zero
@@ -750,23 +750,23 @@ fn chooseFusion(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.C
         ctx.num_additional_fused_ops = @intCast(num_adds - 1);
         f.name = "MULTI_ADD";
         @memset(ew[0..num_adds], true);
-    } else if (canFuse(ctx, cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_ADD })) {
+    } else if (canFuse(ctx, cgraph, i, &.{ ggml.types.GGML_OP_MUL_MAT, ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_ADD })) {
         ctx.num_additional_fused_ops = 2;
         f.name = "MUL_MAT_ADD_ADD";
         set(ew, &.{ false, true, true });
-    } else if (canFuse(ctx, cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_MUL_MAT, ggml.impl.ggml_c.GGML_OP_ADD })) {
+    } else if (canFuse(ctx, cgraph, i, &.{ ggml.types.GGML_OP_MUL_MAT, ggml.types.GGML_OP_ADD })) {
         ctx.num_additional_fused_ops = 1;
         f.name = "MUL_MAT_ADD";
         set(ew, &.{ false, true });
-    } else if (canFuse(ctx, cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID, ggml.impl.ggml_c.GGML_OP_ADD_ID, ggml.impl.ggml_c.GGML_OP_MUL })) {
+    } else if (canFuse(ctx, cgraph, i, &.{ ggml.types.GGML_OP_MUL_MAT_ID, ggml.types.GGML_OP_ADD_ID, ggml.types.GGML_OP_MUL })) {
         ctx.num_additional_fused_ops = 2;
         f.name = "MUL_MAT_ID_ADD_ID_MUL";
         set(ew, &.{ false, true, true });
-    } else if (canFuse(ctx, cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID, ggml.impl.ggml_c.GGML_OP_ADD_ID })) {
+    } else if (canFuse(ctx, cgraph, i, &.{ ggml.types.GGML_OP_MUL_MAT_ID, ggml.types.GGML_OP_ADD_ID })) {
         ctx.num_additional_fused_ops = 1;
         f.name = "MUL_MAT_ID_ADD_ID";
         set(ew, &.{ false, true });
-    } else if (canFuse(ctx, cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID, ggml.impl.ggml_c.GGML_OP_MUL })) {
+    } else if (canFuse(ctx, cgraph, i, &.{ ggml.types.GGML_OP_MUL_MAT_ID, ggml.types.GGML_OP_MUL })) {
         ctx.num_additional_fused_ops = 1;
         f.name = "MUL_MAT_ID_MUL";
         set(ew, &.{ false, true });
@@ -779,7 +779,7 @@ fn chooseFusion(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.C
         ctx.fused_rms_norm_mode = .mul_rope_view_set_rows;
         f.name = "RMS_NORM_MUL_ROPE_VIEW_SET_ROWS";
         set(ew, &.{ false, false, false, false, false });
-    } else if (canFuse(ctx, cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_ROPE }) and canFuseRmsNormMulRope(ctx, cgraph, i)) {
+    } else if (canFuse(ctx, cgraph, i, &.{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_ROPE }) and canFuseRmsNormMulRope(ctx, cgraph, i)) {
         ctx.num_additional_fused_ops = 2;
         ctx.fused_rms_norm_mode = .mul_rope;
         f.name = "RMS_NORM_MUL_ROPE";
@@ -811,18 +811,18 @@ fn chooseFusion(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.C
         ctx.fused_rms_norm_mode = .view_set_rows;
         f.name = "RMS_NORM_VIEW_SET_ROWS";
         @memset(ew[0..3], false);
-    } else if (canFuse(ctx, cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_RMS_NORM, ggml.impl.ggml_c.GGML_OP_MUL })) {
+    } else if (canFuse(ctx, cgraph, i, &.{ ggml.types.GGML_OP_RMS_NORM, ggml.types.GGML_OP_MUL })) {
         ctx.num_additional_fused_ops = 1;
         ctx.fused_rms_norm_mode = .mul;
         f.name = "RMS_NORM_MUL";
         // whole rows are consumed before they are overwritten, one workgroup per row
         set(ew, &.{ true, true });
-    } else if (canFuse(ctx, cgraph, i, &.{ ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_MUL })) {
+    } else if (canFuse(ctx, cgraph, i, &.{ ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_MUL })) {
         ctx.num_additional_fused_ops = 1;
         f.name = switch (ggml.types.ggml_get_unary_op(nodeAt(cgraph, i))) {
-            ggml.impl.ggml_c.GGML_UNARY_OP_GELU => "GELU_MUL",
-            ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID => "SIGMOID_MUL",
-            ggml.impl.ggml_c.GGML_UNARY_OP_SILU => "SILU_MUL",
+            ggml.types.GGML_UNARY_OP_GELU => "GELU_MUL",
+            ggml.types.GGML_UNARY_OP_SIGMOID => "SIGMOID_MUL",
+            ggml.types.GGML_UNARY_OP_SILU => "SILU_MUL",
             else => "SOFTPLUS_MUL",
         };
         set(ew, &.{ true, true });
@@ -866,8 +866,8 @@ fn chooseFusion(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.C
     if (ctx.fused_topk_moe_mode != .count) {
         // Look for an additional scale op to fuse - occurs in deepseek2 and nemotron3 nano.
         const n = ctx.num_additional_fused_ops;
-        if (ggml.graph.canFuseSubgraph(cgraph, i + n - 1, &.{ ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_SCALE }, &.{i + n + 1}) or
-            ggml.graph.canFuseSubgraph(cgraph, i + n, &.{ ggml.impl.ggml_c.GGML_OP_GET_ROWS, ggml.impl.ggml_c.GGML_OP_SCALE }, &.{i + n + 1}))
+        if (ggml.graph.canFuseSubgraph(cgraph, i + n - 1, &.{ ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_SCALE }, &.{i + n + 1}) or
+            ggml.graph.canFuseSubgraph(cgraph, i + n, &.{ ggml.types.GGML_OP_GET_ROWS, ggml.types.GGML_OP_SCALE }, &.{i + n + 1}))
         {
             ctx.fused_topk_moe_scale = true;
             ctx.num_additional_fused_ops += 1;
@@ -878,7 +878,7 @@ fn chooseFusion(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.C
 
 /// One topk_moe arm of the fusion chain: the subgraph and its edges, then
 /// the mode's own test.
-fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, i: c_int, f: *Fusion, ops: []const ggml.impl.ggml_c.enum_ggml_op, outputs: []const c_int, edges: []const [3]c_int, mode: ggml.vulkan.context.TopkMoeMode, view_bit: u5, comptime name: [*:0]const u8) bool {
+fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, i: c_int, f: *Fusion, ops: []const ggml.types.ggml_op, outputs: []const c_int, edges: []const [3]c_int, mode: ggml.vulkan.context.TopkMoeMode, view_bit: u5, comptime name: [*:0]const u8) bool {
     if (!(ggml.graph.canFuseSubgraph(cgraph, i, ops, outputs) and ggml.graph.checkEdges(cgraph, i, edges) and canFuseTopkMoe(ctx, cgraph, i, mode))) return false;
     ctx.num_additional_fused_ops = @intCast(ops.len - 1);
     // view of argsort writes to memory
@@ -893,7 +893,7 @@ fn topkMoe(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph
 /// records the graph node by node, fusing where it can, and submits in
 /// batches sized by node count and estimated flops so the GPU starts while
 /// the rest is recorded.
-pub fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.impl.ggml_c.ggml_cgraph) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
+pub fn graphCompute(backend: ggml.backend.ggml_backend_t, cgraph_c: ?*ggml.types.ggml_cgraph) callconv(.c) ggml.types.ggml_status {
     const ctx: *ggml.vulkan.context.BackendCtx = @ptrCast(@alignCast(backend.*.context));
     const cgraph: *ggml.impl.CGraph = @ptrCast(@alignCast(cgraph_c.?));
     const dev = ctx.device;
@@ -917,7 +917,7 @@ pub fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.i
 
     var last_node: c_int = cgraph.n_nodes - 1;
     // If the last op in the cgraph isn't backend GPU, the command buffer doesn't get closed properly
-    while (last_node > 0 and (isEmpty(nodeAt(cgraph, last_node)) or (nodeAt(cgraph, last_node).flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE) == 0)) last_node -= 1;
+    while (last_node > 0 and (isEmpty(nodeAt(cgraph, last_node)) or (nodeAt(cgraph, last_node).flags & ggml.types.GGML_TENSOR_FLAG_COMPUTE) == 0)) last_node -= 1;
 
     // Reserve tensor context space for all nodes
     // `std::vector::resize` value-initialises the slots it adds.
@@ -1076,7 +1076,7 @@ pub fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.i
                 var label: []const u8 = std.mem.span(fname);
                 var len = label.len;
                 @memcpy(label_buf[0..len], label);
-                if (nodeAt(cgraph, i).op == ggml.impl.ggml_c.GGML_OP_ADD) {
+                if (nodeAt(cgraph, i).op == ggml.types.GGML_OP_ADD) {
                     const sfx = std.fmt.bufPrint(label_buf[len..], "_{d}", .{ctx.num_additional_fused_ops + 1}) catch unreachable;
                     len += sfx.len;
                 }
@@ -1103,7 +1103,7 @@ pub fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.i
 
     if (!dev.support_async) ggml.vulkan.context.synchronize(ctx);
 
-    return ggml.impl.ggml_c.GGML_STATUS_SUCCESS;
+    return ggml.types.GGML_STATUS_SUCCESS;
 }
 
 /// The overlap test that turns a fusion off: an output of the fused run
@@ -1112,7 +1112,7 @@ pub fn graphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.i
 fn disableUnsafeFusion(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph, i: c_int, fusion: *Fusion) void {
     // There are up to two output nodes - topk_moe has two.
     const bits: u32 = @bitCast(ctx.fused_ops_write_mask & ~(@as(c_int, 1) << @intCast(ctx.num_additional_fused_ops)));
-    var output_nodes: [2]?*const ggml.impl.ggml_c.ggml_tensor = .{ nodeAt(cgraph, i + ctx.num_additional_fused_ops), null };
+    var output_nodes: [2]?*const ggml.types.ggml_tensor = .{ nodeAt(cgraph, i + ctx.num_additional_fused_ops), null };
     if (bits != 0) {
         const output_idx = findFirstSet(bits);
         ggml.impl.assert(bits == (@as(u32, 1) << @intCast(output_idx)), "bits == (1u << output_idx)");
@@ -1127,9 +1127,9 @@ fn disableUnsafeFusion(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml
         // elided, then disable fusion.
         var k: c_int = 0;
         while (k <= ctx.num_additional_fused_ops) : (k += 1) {
-            for (0..ggml.impl.ggml_c.GGML_MAX_SRC) |s| {
+            for (0..ggml.types.GGML_MAX_SRC) |s| {
                 const src = nodeAt(cgraph, i + k).src[s] orelse continue;
-                if (src.*.op == ggml.impl.ggml_c.GGML_OP_NONE) continue;
+                if (src.*.op == ggml.types.GGML_OP_NONE) continue;
                 if (tensorsOverlap(src, dst, fusion.srcs_elementwise[@intCast(k)])) {
                     var found = false;
                     var n: c_int = 0;
@@ -1222,7 +1222,7 @@ fn perfEnd(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph
         var q: usize = 1;
         while (q < @as(usize, @intCast(ctx.query_idx))) : (q += 1) {
             const cur_node_idx = ctx.query_node_idx.items[q];
-            var nodes: std.ArrayList(*ggml.impl.ggml_c.ggml_tensor) = .empty;
+            var nodes: std.ArrayList(*ggml.types.ggml_tensor) = .empty;
             defer nodes.deinit(std.heap.c_allocator);
             var names: std.ArrayList(?[*:0]const u8) = .empty;
             defer names.deinit(std.heap.c_allocator);
@@ -1250,7 +1250,7 @@ fn perfEnd(ctx: *ggml.vulkan.context.BackendCtx, cgraph: *const ggml.impl.CGraph
 /// pending (or only on a node they fuse with), pulling forward the rope /
 /// view+set_rows / bias / MUL tails of those fusions; then the view nodes
 /// whose sources are done.
-pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.impl.ggml_c.ggml_cgraph, params: ?*ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params) callconv(.c) void {
+pub fn graphOptimize(backend: ggml.backend.ggml_backend_t, cgraph: ?*ggml.types.ggml_cgraph, params: ?*ggml.backend.ggml_backend_graph_optimize_params) callconv(.c) void {
     const ctx: *ggml.vulkan.context.BackendCtx = @ptrCast(@alignCast(backend.*.context));
     if (ctx.device.disable_graph_optimize) return;
 
@@ -1259,7 +1259,7 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
     if (n == 0) return;
     const nodes = graph.nodes[0..n];
     const node = struct {
-        fn f(g: []?*ggml.impl.ggml_c.ggml_tensor, i: usize) *ggml.impl.ggml_c.ggml_tensor {
+        fn f(g: []?*ggml.types.ggml_tensor, i: usize) *ggml.types.ggml_tensor {
             return g[i].?;
         }
     }.f;
@@ -1269,17 +1269,17 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
     // single-token decode has a zero-row GET_ROWS that it would move with
     // the views.
     const isViewOp = struct {
-        fn f(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
-            return t.op == ggml.impl.ggml_c.GGML_OP_NONE or t.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or t.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or t.op == ggml.impl.ggml_c.GGML_OP_VIEW or t.op == ggml.impl.ggml_c.GGML_OP_PERMUTE;
+        fn f(t: *const ggml.types.ggml_tensor) bool {
+            return t.op == ggml.types.GGML_OP_NONE or t.op == ggml.types.GGML_OP_RESHAPE or t.op == ggml.types.GGML_OP_TRANSPOSE or t.op == ggml.types.GGML_OP_VIEW or t.op == ggml.types.GGML_OP_PERMUTE;
         }
     }.f;
 
     const isSrcOf = struct {
-        fn base(tensor: *const ggml.impl.ggml_c.ggml_tensor) *const ggml.impl.ggml_c.ggml_tensor {
+        fn base(tensor: *const ggml.types.ggml_tensor) *const ggml.types.ggml_tensor {
             return tensor.view_src orelse tensor;
         }
 
-        fn f(dst: *const ggml.impl.ggml_c.ggml_tensor, src: *const ggml.impl.ggml_c.ggml_tensor) bool {
+        fn f(dst: *const ggml.types.ggml_tensor, src: *const ggml.types.ggml_tensor) bool {
             for (dst.src, src.src) |ds, ss| {
                 if (ds == src) return true;
                 if (isViewOp(dst) or isViewOp(src)) continue;
@@ -1298,23 +1298,23 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
     }.f;
 
     const gpa = std.heap.c_allocator;
-    var new_order: std.ArrayList(*ggml.impl.ggml_c.ggml_tensor) = .empty;
+    var new_order: std.ArrayList(*ggml.types.ggml_tensor) = .empty;
     defer new_order.deinit(gpa);
     new_order.ensureTotalCapacity(gpa, n) catch oom();
     const used = gpa.alloc(bool, n) catch oom();
     defer gpa.free(used);
     @memset(used, false);
-    var used_node_set: std.AutoHashMapUnmanaged(*const ggml.impl.ggml_c.ggml_tensor, void) = .empty;
+    var used_node_set: std.AutoHashMapUnmanaged(*const ggml.types.ggml_tensor, void) = .empty;
     defer used_node_set.deinit(gpa);
     var current_set: std.ArrayList(usize) = .empty;
     defer current_set.deinit(gpa);
 
     const Ctx = struct {
-        nodes: []?*ggml.impl.ggml_c.ggml_tensor,
+        nodes: []?*ggml.types.ggml_tensor,
         used: []bool,
 
         // Check for fusion patterns and avoid reordering them
-        fn matchPattern(self: @This(), pattern: []const ggml.impl.ggml_c.enum_ggml_op, start: usize) bool {
+        fn matchPattern(self: @This(), pattern: []const ggml.types.ggml_op, start: usize) bool {
             if (start + pattern.len > self.nodes.len) return false;
             var is_pattern = true;
             for (pattern, 0..) |op, j| {
@@ -1368,7 +1368,7 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
         // (`add_pattern_alloc_deps`); some topk_moe variants extend it by a
         // trailing SCALE.
         const Deps = enum { none, topk_moe, last };
-        const kept = [_]struct { pattern: []const ggml.impl.ggml_c.enum_ggml_op, deps: Deps }{
+        const kept = [_]struct { pattern: []const ggml.types.ggml_op, deps: Deps }{
             .{ .pattern = topkMoeNormPattern(nodes, first_unused, .early_softmax_norm), .deps = .topk_moe },
             .{ .pattern = topkMoeNormPattern(nodes, first_unused, .sigmoid_norm_bias), .deps = .topk_moe },
             .{ .pattern = topkMoeNormPattern(nodes, first_unused, .sqrt_softplus_norm_bias), .deps = .topk_moe },
@@ -1391,7 +1391,7 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
                     .topk_moe => {
                         var last_node = first_unused + pattern.len - 1;
                         // Some TOPK_MOE variants fuse a trailing scale.
-                        if (last_node + 1 < n and node(nodes, last_node + 1).op == ggml.impl.ggml_c.GGML_OP_SCALE) last_node += 1;
+                        if (last_node + 1 < n and node(nodes, last_node + 1).op == ggml.types.GGML_OP_SCALE) last_node += 1;
                         addPatternAllocDeps(params.?, nodes, first_unused, pattern.len, last_node);
                     },
                     .last => addPatternAllocDeps(params.?, nodes, first_unused, pattern.len, first_unused + pattern.len - 1),
@@ -1428,15 +1428,15 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
                 const nj = node(nodes, j);
                 const is_back = cc == current_set.items[current_set.items.len - 1];
                 const adjacent = j == cc + 1 and is_back;
-                const fuses = (is_back and nc.op == ggml.impl.ggml_c.GGML_OP_RMS_NORM and nj.op == ggml.impl.ggml_c.GGML_OP_MUL and pc.emptyOrScheduledBetween(cc + 1, j)) or
-                    (is_back and nc.op == ggml.impl.ggml_c.GGML_OP_UNARY and nj.op == ggml.impl.ggml_c.GGML_OP_MUL and pc.emptyOrScheduledBetween(cc + 1, j)) or
+                const fuses = (is_back and nc.op == ggml.types.GGML_OP_RMS_NORM and nj.op == ggml.types.GGML_OP_MUL and pc.emptyOrScheduledBetween(cc + 1, j)) or
+                    (is_back and nc.op == ggml.types.GGML_OP_UNARY and nj.op == ggml.types.GGML_OP_MUL and pc.emptyOrScheduledBetween(cc + 1, j)) or
                     adjacent and
-                        ((nc.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT and nj.op == ggml.impl.ggml_c.GGML_OP_ADD) or
-                            (nc.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and nj.op == ggml.impl.ggml_c.GGML_OP_ADD_ID) or
-                            (nc.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID and nj.op == ggml.impl.ggml_c.GGML_OP_MUL) or
-                            (nc.op == ggml.impl.ggml_c.GGML_OP_ADD and nj.op == ggml.impl.ggml_c.GGML_OP_ADD) or
-                            (nc.op == ggml.impl.ggml_c.GGML_OP_SSM_CONV and nj.op == ggml.impl.ggml_c.GGML_OP_ADD) or
-                            (nc.op == ggml.impl.ggml_c.GGML_OP_SSM_CONV and nj.op == ggml.impl.ggml_c.GGML_OP_UNARY));
+                        ((nc.op == ggml.types.GGML_OP_MUL_MAT and nj.op == ggml.types.GGML_OP_ADD) or
+                            (nc.op == ggml.types.GGML_OP_MUL_MAT_ID and nj.op == ggml.types.GGML_OP_ADD_ID) or
+                            (nc.op == ggml.types.GGML_OP_MUL_MAT_ID and nj.op == ggml.types.GGML_OP_MUL) or
+                            (nc.op == ggml.types.GGML_OP_ADD and nj.op == ggml.types.GGML_OP_ADD) or
+                            (nc.op == ggml.types.GGML_OP_SSM_CONV and nj.op == ggml.types.GGML_OP_ADD) or
+                            (nc.op == ggml.types.GGML_OP_SSM_CONV and nj.op == ggml.types.GGML_OP_UNARY));
                 if (!used[cc] and isSrcOf(nj, nc) and !fuses) {
                     ok = false;
                     break;
@@ -1448,15 +1448,15 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
             var rope_idx = j;
 
             // When we've found RMS_NORM + MUL, try to find a ROPE that uses it
-            if (j > 0 and node(nodes, j).op == ggml.impl.ggml_c.GGML_OP_MUL and node(nodes, j - 1).op == ggml.impl.ggml_c.GGML_OP_RMS_NORM) {
+            if (j > 0 and node(nodes, j).op == ggml.types.GGML_OP_MUL and node(nodes, j - 1).op == ggml.types.GGML_OP_RMS_NORM) {
                 var k = j + 1;
                 while (k < @min(j + 15, n)) : (k += 1) {
                     const nk = node(nodes, k);
-                    if (nk.op == ggml.impl.ggml_c.GGML_OP_ROPE and
+                    if (nk.op == ggml.types.GGML_OP_ROPE and
                         nk.src[0] == node(nodes, j) and
                         // Check that other srcs are already valid
-                        nk.src[1].*.op == ggml.impl.ggml_c.GGML_OP_NONE and
-                        (nk.src[2] == null or nk.src[2].*.op == ggml.impl.ggml_c.GGML_OP_NONE))
+                        nk.src[1].*.op == ggml.types.GGML_OP_NONE and
+                        (nk.src[2] == null or nk.src[2].*.op == ggml.types.GGML_OP_NONE))
                     {
                         rope_idx = k;
                         current_set.append(gpa, rope_idx) catch oom();
@@ -1466,18 +1466,18 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
                 }
             }
             // Look for ROPE/RMS_NORM + VIEW + SET_ROWS and make them consecutive
-            if (node(nodes, rope_idx).op == ggml.impl.ggml_c.GGML_OP_ROPE or node(nodes, rope_idx).op == ggml.impl.ggml_c.GGML_OP_RMS_NORM) {
+            if (node(nodes, rope_idx).op == ggml.types.GGML_OP_ROPE or node(nodes, rope_idx).op == ggml.types.GGML_OP_RMS_NORM) {
                 var view_idx: ?usize = null;
                 var set_rows_idx: ?usize = null;
                 var k = rope_idx + 1;
                 while (k < @min(rope_idx + 15, n)) : (k += 1) {
                     if (used[k]) continue;
                     const nk = node(nodes, k);
-                    if (view_idx == null and nk.op == ggml.impl.ggml_c.GGML_OP_VIEW and nk.src[0] == node(nodes, rope_idx)) {
+                    if (view_idx == null and nk.op == ggml.types.GGML_OP_VIEW and nk.src[0] == node(nodes, rope_idx)) {
                         view_idx = k;
                         continue;
                     }
-                    if (view_idx != null and nk.op == ggml.impl.ggml_c.GGML_OP_SET_ROWS and nk.src[0] == node(nodes, view_idx.?)) {
+                    if (view_idx != null and nk.op == ggml.types.GGML_OP_SET_ROWS and nk.src[0] == node(nodes, view_idx.?)) {
                         set_rows_idx = k;
                         break;
                     }
@@ -1485,7 +1485,7 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
                 if (set_rows_idx) |sr| {
                     const vi = view_idx.?;
                     const node_idxs = [_]c_int{ @intCast(rope_idx), @intCast(vi), @intCast(sr) };
-                    const pull_ops = [_]ggml.impl.ggml_c.enum_ggml_op{ node(nodes, rope_idx).op, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_SET_ROWS };
+                    const pull_ops = [_]ggml.types.ggml_op{ node(nodes, rope_idx).op, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_SET_ROWS };
                     const sr_c: c_int = @intCast(sr);
                     var can_pull = ggml.graph.ggml_can_fuse_subgraph_ext(graph, &node_idxs, 3, &pull_ops, &sr_c, 1);
 
@@ -1505,9 +1505,9 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
             }
             // Look for MUL_MAT_ID + ADD_ID + MUL, and MUL_MAT + ADD + ADD:
             // the tail's src1 must be weights or already processed.
-            const tails = [_]struct { prev: ggml.impl.ggml_c.enum_ggml_op, cur: ggml.impl.ggml_c.enum_ggml_op, tail: ggml.impl.ggml_c.enum_ggml_op }{
-                .{ .prev = ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID, .cur = ggml.impl.ggml_c.GGML_OP_ADD_ID, .tail = ggml.impl.ggml_c.GGML_OP_MUL },
-                .{ .prev = ggml.impl.ggml_c.GGML_OP_MUL_MAT, .cur = ggml.impl.ggml_c.GGML_OP_ADD, .tail = ggml.impl.ggml_c.GGML_OP_ADD },
+            const tails = [_]struct { prev: ggml.types.ggml_op, cur: ggml.types.ggml_op, tail: ggml.types.ggml_op }{
+                .{ .prev = ggml.types.GGML_OP_MUL_MAT_ID, .cur = ggml.types.GGML_OP_ADD_ID, .tail = ggml.types.GGML_OP_MUL },
+                .{ .prev = ggml.types.GGML_OP_MUL_MAT, .cur = ggml.types.GGML_OP_ADD, .tail = ggml.types.GGML_OP_ADD },
             };
             for (tails) |t| {
                 if (j > 0 and node(nodes, j).op == t.cur and node(nodes, j - 1).op == t.prev) {
@@ -1515,7 +1515,7 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
                     while (k < @min(j + 15, n)) : (k += 1) {
                         const nk = node(nodes, k);
                         if (nk.op == t.tail and nk.src[0] == node(nodes, j) and
-                            (nk.src[1].*.op == ggml.impl.ggml_c.GGML_OP_NONE or used_node_set.contains(nk.src[1])))
+                            (nk.src[1].*.op == ggml.types.GGML_OP_NONE or used_node_set.contains(nk.src[1])))
                         {
                             current_set.append(gpa, k) catch oom();
                             used[k] = true;
@@ -1525,11 +1525,11 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
                 }
             }
             // SSM_CONV + ADD + UNARY: pull the consuming UNARY forward
-            if (j > 0 and node(nodes, j).op == ggml.impl.ggml_c.GGML_OP_ADD and node(nodes, j - 1).op == ggml.impl.ggml_c.GGML_OP_SSM_CONV) {
+            if (j > 0 and node(nodes, j).op == ggml.types.GGML_OP_ADD and node(nodes, j - 1).op == ggml.types.GGML_OP_SSM_CONV) {
                 var k = j + 1;
                 while (k < @min(j + 15, n)) : (k += 1) {
                     const nk = node(nodes, k);
-                    if (nk.op == ggml.impl.ggml_c.GGML_OP_UNARY and nk.src[0] == node(nodes, j)) {
+                    if (nk.op == ggml.types.GGML_OP_UNARY and nk.src[0] == node(nodes, j)) {
                         current_set.append(gpa, k) catch oom();
                         used[k] = true;
                         break;
@@ -1537,14 +1537,14 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
                 }
             }
             // UNARY + MUL: pull the consuming MUL forward
-            if (j > 0 and node(nodes, j).op == ggml.impl.ggml_c.GGML_OP_UNARY) {
+            if (j > 0 and node(nodes, j).op == ggml.types.GGML_OP_UNARY) {
                 var k = j + 1;
                 while (k < @min(j + 15, n)) : (k += 1) {
                     const mul = node(nodes, k);
-                    if (mul.op != ggml.impl.ggml_c.GGML_OP_MUL or (mul.src[0] != node(nodes, j) and mul.src[1] != node(nodes, j))) continue;
+                    if (mul.op != ggml.types.GGML_OP_MUL or (mul.src[0] != node(nodes, j) and mul.src[1] != node(nodes, j))) continue;
                     const other = (if (mul.src[0] == node(nodes, j)) mul.src[1] else mul.src[0]).?;
                     // the other src must either be weights or already processed
-                    if (!(other.*.op == ggml.impl.ggml_c.GGML_OP_NONE or used_node_set.contains(other))) continue;
+                    if (!(other.*.op == ggml.types.GGML_OP_NONE or used_node_set.contains(other))) continue;
                     if (!canFuseUnaryMul(graph, @intCast(j), @intCast(k))) continue;
                     current_set.append(gpa, k) catch oom();
                     used[k] = true;
@@ -1554,7 +1554,7 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
         }
 
         // Second pass grabs view nodes -- unless that would split add->rms_norm or add->add.
-        if (node(nodes, current_set.items[current_set.items.len - 1]).op != ggml.impl.ggml_c.GGML_OP_ADD) {
+        if (node(nodes, current_set.items[current_set.items.len - 1]).op != ggml.types.GGML_OP_ADD) {
             j = first_unused + 1;
             while (j < end) : (j += 1) {
                 if (used[j]) continue;
@@ -1588,12 +1588,12 @@ pub fn graphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.im
 /// The `add_pattern_alloc_deps` lambda of `ggml_vk_graph_optimize`: keeps
 /// the external inputs of the pattern starting at `first` alive through
 /// node `last_node`, each source reported once, in source order.
-fn addPatternAllocDeps(params: *ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params, nodes: []?*ggml.impl.ggml_c.ggml_tensor, first: usize, len: usize, last_node: usize) void {
-    var seen: std.AutoHashMapUnmanaged(*ggml.impl.ggml_c.ggml_tensor, void) = .empty;
+fn addPatternAllocDeps(params: *ggml.backend.ggml_backend_graph_optimize_params, nodes: []?*ggml.types.ggml_tensor, first: usize, len: usize, last_node: usize) void {
+    var seen: std.AutoHashMapUnmanaged(*ggml.types.ggml_tensor, void) = .empty;
     defer seen.deinit(std.heap.c_allocator);
     for (0..len) |j| {
         const nd = nodes[first + j].?;
-        for (0..ggml.impl.ggml_c.GGML_MAX_SRC) |s| {
+        for (0..ggml.types.GGML_MAX_SRC) |s| {
             const src = nd.src[s] orelse continue;
             const gop = seen.getOrPut(std.heap.c_allocator, src) catch oom();
             if (!gop.found_existing) params.add_alloc_dep.?(params.user_data, src, nodes[last_node]);
@@ -1610,30 +1610,29 @@ test {
 }
 
 test "topkMoeNormPattern takes the SCALE denominator only for a SCALE by one where the CLAMP would be" {
-    const C = ggml.impl.ggml_c;
-    var tensors: [12]C.ggml_tensor = @splat(std.mem.zeroes(C.ggml_tensor));
-    var nodes: [12]?*C.ggml_tensor = undefined;
+    var tensors: [12]ggml.types.ggml_tensor = @splat(std.mem.zeroes(ggml.types.ggml_tensor));
+    var nodes: [12]?*ggml.types.ggml_tensor = undefined;
     for (&nodes, &tensors) |*n, *t| n.* = t;
     const ops = topk_moe_sqrt_softplus_norm_bias_clamp;
     for (ops, 0..) |op, i| tensors[i].op = op;
 
     // The CLAMP form matches as written.
     try std.testing.expectEqual(@as(usize, ops.len), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias).len);
-    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_CLAMP), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
+    try std.testing.expectEqual(@as(ggml.types.ggml_op, ggml.types.GGML_OP_CLAMP), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
 
     // A SCALE by one (a bias) where the CLAMP sits selects the SCALE form.
-    tensors[9].op = C.GGML_OP_SCALE;
+    tensors[9].op = ggml.types.GGML_OP_SCALE;
     tensors[9].op_params[0] = @bitCast(@as(f32, 1.0));
     tensors[9].op_params[1] = @bitCast(@as(f32, 1e-6));
-    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
+    try std.testing.expectEqual(@as(ggml.types.ggml_op, ggml.types.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
     // Any other scale keeps the CLAMP form, which then does not match.
     tensors[9].op_params[0] = @bitCast(@as(f32, 2.0));
-    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_CLAMP), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
+    try std.testing.expectEqual(@as(ggml.types.ggml_op, ggml.types.GGML_OP_CLAMP), topkMoeNormPattern(&nodes, 0, .sqrt_softplus_norm_bias)[9]);
 
     // The denominator's index is relative to the start and checked against
     // the node count.
     tensors[9].op_params[0] = @bitCast(@as(f32, 1.0));
-    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_CLAMP), topkMoeNormPattern(nodes[0..9], 0, .sqrt_softplus_norm_bias)[9]);
-    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 1, .sigmoid_norm_bias)[8]);
-    try std.testing.expectEqual(@as(C.enum_ggml_op, C.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 2, .early_softmax_norm)[7]);
+    try std.testing.expectEqual(@as(ggml.types.ggml_op, ggml.types.GGML_OP_CLAMP), topkMoeNormPattern(nodes[0..9], 0, .sqrt_softplus_norm_bias)[9]);
+    try std.testing.expectEqual(@as(ggml.types.ggml_op, ggml.types.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 1, .sigmoid_norm_bias)[8]);
+    try std.testing.expectEqual(@as(ggml.types.ggml_op, ggml.types.GGML_OP_SCALE), topkMoeNormPattern(&nodes, 2, .early_softmax_norm)[7]);
 }

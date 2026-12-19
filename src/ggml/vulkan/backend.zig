@@ -47,16 +47,16 @@ pub var conv_block_sizes = [_]ConvBlockSize{
 // The backend
 
 /// Ports `ggml_backend_vk_guid` (ggml-vulkan.cpp:17382 @1579b0254).
-var guid: ggml.impl.ggml_c.ggml_guid = .{ 0xb8, 0xf7, 0x4f, 0x86, 0x40, 0x3c, 0xe1, 0x02, 0x91, 0xc8, 0xdd, 0xe9, 0x02, 0x3f, 0xc0, 0x2b };
+var guid: ggml.types.ggml_guid = .{ 0xb8, 0xf7, 0x4f, 0x86, 0x40, 0x3c, 0xe1, 0x02, 0x91, 0xc8, 0xdd, 0xe9, 0x02, 0x3f, 0xc0, 0x2b };
 
 /// Ports `ggml_backend_vk_init` (ggml-vulkan.cpp:17409 @1579b0254).
-pub fn init(dev_num: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_t {
+pub fn init(dev_num: usize) callconv(.c) ggml.backend.ggml_backend_t {
     return ggml.vulkan.iface.backendInit(dev_num, &guid);
 }
 
 /// Ports `ggml_backend_is_vk` (ggml-vulkan.cpp:17430 @1579b0254).
-pub fn isVk(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) bool {
-    return backend != null and ggml.runtime.ggml_guid_matches(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend).guid, &guid);
+pub fn isVk(backend: ggml.backend.ggml_backend_t) callconv(.c) bool {
+    return backend != null and ggml.runtime.ggml_guid_matches(ggml.impl.one(ggml.backend.ggml_backend, backend).guid, &guid);
 }
 
 /// Ports `ggml_backend_vk_get_device_count` (ggml-vulkan.cpp:17434 @1579b0254).
@@ -92,45 +92,45 @@ const DeviceCtx = struct {
     op_offload_min_batch_size: c_int,
 };
 
-fn deviceCtx(dev: ggml.impl.ggml_c.ggml_backend_dev_t) *DeviceCtx {
-    return @ptrCast(@alignCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_device, dev).context.?));
+fn deviceCtx(dev: ggml.backend.ggml_backend_dev_t) *DeviceCtx {
+    return @ptrCast(@alignCast(ggml.impl.one(ggml.backend.ggml_backend_device, dev).context.?));
 }
 
 /// Ports `ggml_backend_vk_device_get_name` (ggml-vulkan.cpp:17529 @1579b0254).
-fn deviceGetName(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
+fn deviceGetName(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     return deviceCtx(dev).name.ptr;
 }
 
 /// Ports `ggml_backend_vk_device_get_description` (ggml-vulkan.cpp:17534 @1579b0254).
-fn deviceGetDescription(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
+fn deviceGetDescription(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     return deviceCtx(dev).description.ptr;
 }
 
 /// Ports `ggml_backend_vk_device_get_memory` (ggml-vulkan.cpp:17539 @1579b0254).
-fn deviceGetMemory(dev: ggml.impl.ggml_c.ggml_backend_dev_t, free: [*c]usize, total: [*c]usize) callconv(.c) void {
+fn deviceGetMemory(dev: ggml.backend.ggml_backend_dev_t, free: [*c]usize, total: [*c]usize) callconv(.c) void {
     getDeviceMemory(@intCast(deviceCtx(dev).device), free, total);
 }
 
 /// Ports `ggml_backend_vk_device_get_buffer_type` (ggml-vulkan.cpp:17544 @1579b0254).
-fn deviceGetBufferType(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_type_t {
+fn deviceGetBufferType(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ggml.backend.ggml_backend_buffer_type_t {
     return ggml.vulkan.buffer.bufferType(deviceCtx(dev).device);
 }
 
 /// Ports `ggml_backend_vk_device_get_host_buffer_type` (ggml-vulkan.cpp:17549 @1579b0254).
-fn deviceGetHostBufferType(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_type_t {
+fn deviceGetHostBufferType(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ggml.backend.ggml_backend_buffer_type_t {
     _ = dev;
     return ggml.vulkan.buffer.hostBufferType();
 }
 
 /// Ports `ggml_backend_vk_device_get_type` (ggml-vulkan.cpp:17554 @1579b0254).
-fn deviceGetType(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.impl.ggml_c.enum_ggml_backend_dev_type {
-    return if (deviceCtx(dev).is_integrated_gpu) ggml.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_IGPU else ggml.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_GPU;
+fn deviceGetType(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ggml.backend.enum_ggml_backend_dev_type {
+    return if (deviceCtx(dev).is_integrated_gpu) ggml.backend.GGML_BACKEND_DEVICE_TYPE_IGPU else ggml.backend.GGML_BACKEND_DEVICE_TYPE_GPU;
 }
 
 /// Ports `ggml_backend_vk_device_get_props` (ggml-vulkan.cpp:17560 @1579b0254).
-fn deviceGetProps(dev: ggml.impl.ggml_c.ggml_backend_dev_t, props_c: [*c]ggml.impl.ggml_c.struct_ggml_backend_dev_props) callconv(.c) void {
+fn deviceGetProps(dev: ggml.backend.ggml_backend_dev_t, props_c: [*c]ggml.backend.ggml_backend_dev_props) callconv(.c) void {
     const ctx = deviceCtx(dev);
-    const props = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_dev_props, props_c);
+    const props = ggml.impl.one(ggml.backend.ggml_backend_dev_props, props_c);
     props.name = deviceGetName(dev);
     props.description = deviceGetDescription(dev);
     props.type = deviceGetType(dev);
@@ -147,63 +147,63 @@ fn deviceGetProps(dev: ggml.impl.ggml_c.ggml_backend_dev_t, props_c: [*c]ggml.im
 }
 
 /// Ports `ggml_backend_vk_device_init` (ggml-vulkan.cpp:17578 @1579b0254).
-fn deviceInit(dev: ggml.impl.ggml_c.ggml_backend_dev_t, params: [*c]const u8) callconv(.c) ggml.impl.ggml_c.ggml_backend_t {
+fn deviceInit(dev: ggml.backend.ggml_backend_dev_t, params: [*c]const u8) callconv(.c) ggml.backend.ggml_backend_t {
     _ = params;
     return init(deviceCtx(dev).device);
 }
 
 /// Ports `ggml_backend_vk_device_supports_op` (ggml-vulkan.cpp:17584 @1579b0254);
 /// the predicate itself is `supports.zig`.
-fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: [*c]const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(op));
+fn deviceSupportsOp(dev: ggml.backend.ggml_backend_dev_t, op: [*c]const ggml.types.ggml_tensor) callconv(.c) bool {
+    const t = ggml.impl.one(ggml.types.ggml_tensor, @constCast(op));
     return ggml.vulkan.supports.supportsOp(deviceCtx(dev).device, t);
 }
 
 /// Ports `ggml_backend_vk_device_supports_buft` (ggml-vulkan.cpp:18302 @1579b0254).
-fn deviceSupportsBuft(dev: ggml.impl.ggml_c.ggml_backend_dev_t, buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
+fn deviceSupportsBuft(dev: ggml.backend.ggml_backend_dev_t, buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) bool {
     if (!ggml.vulkan.buffer.isVkBufferType(buft)) return false;
     const buft_ctx: *ggml.vulkan.buffer.BufferTypeCtx = @ptrCast(@alignCast(buft.*.context));
     return buft_ctx.device.idx == deviceCtx(dev).device;
 }
 
 /// Ports `ggml_vk_get_op_batch_size` (ggml-vulkan-debug.cpp:821 @1579b0254).
-fn opBatchSize(op: *const ggml.impl.ggml_c.ggml_tensor) i64 {
+fn opBatchSize(op: *const ggml.types.ggml_tensor) i64 {
     return switch (op.op) {
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS => 0,
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT => op.ne[1],
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID, ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_ROPE_BACK => op.ne[2],
+        ggml.types.GGML_OP_GET_ROWS => 0,
+        ggml.types.GGML_OP_MUL_MAT => op.ne[1],
+        ggml.types.GGML_OP_MUL_MAT_ID, ggml.types.GGML_OP_ROPE, ggml.types.GGML_OP_ROPE_BACK => op.ne[2],
         else => ggml.types.ggml_nrows(op),
     };
 }
 
 /// Ports `ggml_backend_vk_device_offload_op` (ggml-vulkan.cpp:18313 @1579b0254).
-fn deviceOffloadOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: [*c]const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
-    return opBatchSize(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(op))) >= deviceCtx(dev).op_offload_min_batch_size;
+fn deviceOffloadOp(dev: ggml.backend.ggml_backend_dev_t, op: [*c]const ggml.types.ggml_tensor) callconv(.c) bool {
+    return opBatchSize(ggml.impl.one(ggml.types.ggml_tensor, @constCast(op))) >= deviceCtx(dev).op_offload_min_batch_size;
 }
 
 /// Ports `ggml_backend_vk_device_event_new` (ggml-vulkan.cpp:18319 @1579b0254).
-fn deviceEventNew(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.impl.ggml_c.ggml_backend_event_t {
+fn deviceEventNew(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ggml.backend.ggml_backend_event_t {
     return ggml.vulkan.iface.deviceEventNew(dev, deviceCtx(dev).device);
 }
 
 /// Ports `ggml_backend_vk_device_event_free` (ggml-vulkan.cpp:18342 @1579b0254).
-fn deviceEventFree(dev: ggml.impl.ggml_c.ggml_backend_dev_t, event: ggml.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
+fn deviceEventFree(dev: ggml.backend.ggml_backend_dev_t, event: ggml.backend.ggml_backend_event_t) callconv(.c) void {
     ggml.vulkan.iface.deviceEventFree(deviceCtx(dev).device, event);
 }
 
 /// Ports `ggml_backend_vk_device_event_synchronize` (ggml-vulkan.cpp:18362 @1579b0254).
-fn deviceEventSynchronize(dev: ggml.impl.ggml_c.ggml_backend_dev_t, event: ggml.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
+fn deviceEventSynchronize(dev: ggml.backend.ggml_backend_dev_t, event: ggml.backend.ggml_backend_event_t) callconv(.c) void {
     ggml.vulkan.iface.deviceEventSynchronize(deviceCtx(dev).device, event);
 }
 
 /// Ports `ggml_backend_vk_device_buffer_from_host_ptr` (ggml-vulkan.cpp:18394 @1579b0254).
-pub fn deviceBufferFromHostPtr(dev: ggml.impl.ggml_c.ggml_backend_dev_t, ptr: ?*anyopaque, size: usize, max_tensor_size: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_t {
+pub fn deviceBufferFromHostPtr(dev: ggml.backend.ggml_backend_dev_t, ptr: ?*anyopaque, size: usize, max_tensor_size: usize) callconv(.c) ggml.backend.ggml_backend_buffer_t {
     _ = max_tensor_size;
     return ggml.vulkan.iface.deviceBufferFromHostPtr(dev, deviceCtx(dev).device, ptr, size);
 }
 
 /// Ports `ggml_backend_vk_device_i` (ggml-vulkan.cpp:18414 @1579b0254).
-const device_iface: ggml.impl.ggml_c.struct_ggml_backend_device_i = .{
+const device_iface: ggml.backend.ggml_backend_device_i = .{
     .get_name = deviceGetName,
     .get_description = deviceGetDescription,
     .get_memory = deviceGetMemory,
@@ -225,26 +225,26 @@ const device_iface: ggml.impl.ggml_c.struct_ggml_backend_device_i = .{
 // The registry
 
 /// Ports `ggml_backend_vk_reg_get_name` (ggml-vulkan.cpp:18432 @1579b0254).
-fn regGetName(r: ggml.impl.ggml_c.ggml_backend_reg_t) callconv(.c) [*c]const u8 {
+fn regGetName(r: ggml.backend.ggml_backend_reg_t) callconv(.c) [*c]const u8 {
     _ = r;
     return ggml.vulkan.common.name;
 }
 
 /// Ports `ggml_backend_vk_reg_get_device_count` (ggml-vulkan.cpp:18437 @1579b0254).
-fn regGetDeviceCount(r: ggml.impl.ggml_c.ggml_backend_reg_t) callconv(.c) usize {
+fn regGetDeviceCount(r: ggml.backend.ggml_backend_reg_t) callconv(.c) usize {
     _ = r;
     return @intCast(getDeviceCount());
 }
 
 /// `ggml_backend_vk_reg_get_device`'s function-local statics.
 const Devices = struct {
-    var list: std.ArrayList(ggml.impl.ggml_c.ggml_backend_dev_t) = .empty;
+    var list: std.ArrayList(ggml.backend.ggml_backend_dev_t) = .empty;
     var initialized = false;
     var mutex: stdlib.sync.Mutex = .{};
 };
 
 /// Ports `ggml_backend_vk_reg_get_device` (ggml-vulkan.cpp:18442 @1579b0254).
-fn regGetDevice(r: ggml.impl.ggml_c.ggml_backend_reg_t, device: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_dev_t {
+fn regGetDevice(r: ggml.backend.ggml_backend_reg_t, device: usize) callconv(.c) ggml.backend.ggml_backend_dev_t {
     {
         Devices.mutex.lock();
         defer Devices.mutex.unlock();
@@ -264,7 +264,7 @@ fn regGetDevice(r: ggml.impl.ggml_c.ggml_backend_reg_t, device: usize) callconv(
                     .pci_bus_id = std.heap.c_allocator.dupeSentinel(u8, ggml.vulkan.instance.getDevicePciId(i, &pci), 0) catch ggml.impl.abort("ggml_vulkan: out of memory"),
                     .op_offload_min_batch_size = min_batch_size,
                 };
-                const dev = std.heap.c_allocator.create(ggml.impl.ggml_c.struct_ggml_backend_device) catch ggml.impl.abort("ggml_vulkan: out of memory");
+                const dev = std.heap.c_allocator.create(ggml.backend.ggml_backend_device) catch ggml.impl.abort("ggml_vulkan: out of memory");
                 dev.* = .{ .iface = device_iface, .reg = r, .context = ctx };
                 Devices.list.append(std.heap.c_allocator, dev) catch ggml.impl.abort("ggml_vulkan: out of memory");
             }
@@ -277,14 +277,14 @@ fn regGetDevice(r: ggml.impl.ggml_c.ggml_backend_reg_t, device: usize) callconv(
 
 /// Ports `ggml_backend_vk_fusion_get` (ggml-vulkan-debug.cpp:23 @1579b0254):
 /// the device a backend device's fusion stats live on.
-fn fusionGet(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ?*anyopaque {
+fn fusionGet(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ?*anyopaque {
     return @ptrCast(ggml.vulkan.device.getDevice(deviceCtx(dev).device));
 }
 
 /// Ports `ggml_backend_vk_reg_get_proc_address` (ggml-vulkan.cpp:18476 @1579b0254):
 /// the all-reduce of `comm.zig`, everywhere but Windows, and the
 /// test-fusion interface.
-fn regGetProcAddress(r: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
+fn regGetProcAddress(r: ggml.backend.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
     _ = r;
     if (ggml.vulkan.comm.supported) {
         const n = std.mem.span(name);
@@ -302,15 +302,15 @@ fn regGetProcAddress(r: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u8)
 }
 
 /// Ports `ggml_backend_vk_reg_i` (ggml-vulkan.cpp:18507 @1579b0254).
-const reg_iface: ggml.impl.ggml_c.struct_ggml_backend_reg_i = .{
+const reg_iface: ggml.backend.ggml_backend_reg_i = .{
     .get_name = regGetName,
     .get_device_count = regGetDeviceCount,
     .get_device = regGetDevice,
     .get_proc_address = regGetProcAddress,
 };
 
-var the_reg: ggml.impl.ggml_c.struct_ggml_backend_reg = .{
-    .api_version = ggml.impl.ggml_c.GGML_BACKEND_API_VERSION,
+var the_reg: ggml.backend.ggml_backend_reg = .{
+    .api_version = ggml.backend.GGML_BACKEND_API_VERSION,
     .iface = reg_iface,
     .context = null,
 };
@@ -320,7 +320,7 @@ var the_reg: ggml.impl.ggml_c.struct_ggml_backend_reg = .{
 /// The C++ catches every exception from `ggml_vk_instance_init` and returns
 /// null. Its messages go through `VK_LOG_DEBUG` (ggml-vulkan-types.h:232 @1579b0254),
 /// which is empty without `GGML_VULKAN_DEBUG`, so nothing is printed.
-pub fn reg() callconv(.c) ggml.impl.ggml_c.ggml_backend_reg_t {
+pub fn reg() callconv(.c) ggml.backend.ggml_backend_reg_t {
     ggml.vulkan.instance.instanceInit() catch return null;
     return &the_reg;
 }

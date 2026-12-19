@@ -88,7 +88,7 @@ pub fn ggml_vec_dot_q2_K_q8_K(
     const x = as(ggml.quants.blocks.Q2_K, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
 
     const m3: ggml.cpu.quants.arch.neon.u8x16 = @splat(0x3);
     const m4: ggml.cpu.quants.arch.neon.u8x16 = @splat(0xF);
@@ -121,7 +121,7 @@ pub fn ggml_vec_dot_q2_K_q8_K(
         var q2: usize = 0;
         var q8: usize = 0;
 
-        for (0..ggml.impl.ggml_c.QK_K / 128) |_| {
+        for (0..ggml.quants.blocks.QK_K / 128) |_| {
             const q2bits0 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qs[q2..].ptr);
             const q2bits1 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qs[q2 + 16 ..].ptr);
             q2 += 32;
@@ -167,7 +167,7 @@ pub fn ggml_vec_dot_q3_K_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
@@ -177,7 +177,7 @@ pub fn ggml_vec_dot_q3_K_q8_K(
     const x = as(ggml.quants.blocks.Q3_K, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
 
     const m3b: ggml.cpu.quants.arch.neon.u8x16 = @splat(0x3);
     const m0: ggml.cpu.quants.arch.neon.u8x16 = @splat(1);
@@ -213,7 +213,7 @@ pub fn ggml_vec_dot_q3_K_q8_K(
         var q8: usize = 0;
         var sc: usize = 0;
 
-        for (0..ggml.impl.ggml_c.QK_K / 128) |j| {
+        for (0..ggml.quants.blocks.QK_K / 128) |j| {
             const q3bits0 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qs[q3..].ptr);
             const q3bits1 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qs[q3 + 16 ..].ptr);
             q3 += 32;
@@ -318,7 +318,7 @@ pub fn ggml_vec_dot_q4_K_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     // With i8mm, `mul_mat` asks for two rows per call; see `mmla.zig`.
     if (comptime ggml.cpu.quants.arch.neon.has_i8mm) {
         if (nrc == 2) return ggml.cpu.quants.arch.mmla.q4_K(n, s, bs, vx, bx, vy, by);
@@ -333,7 +333,7 @@ pub fn ggml_vec_dot_q4_K_q8_K(
     const x = as(ggml.quants.blocks.Q4_K, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
     const m4b: ggml.cpu.quants.arch.neon.u8x16 = @splat(0xf);
 
     var sumf: f32 = 0;
@@ -375,7 +375,7 @@ pub fn ggml_vec_dot_q4_K_q8_K(
         var q4: usize = 0;
         var q8: usize = 0;
 
-        for (0..ggml.impl.ggml_c.QK_K / 64) |j| {
+        for (0..ggml.quants.blocks.QK_K / 64) |j| {
             const q4bits0 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qs[q4..].ptr);
             const q4bits1 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qs[q4 + 16 ..].ptr);
             q4 += 32;
@@ -429,14 +429,14 @@ pub fn ggml_vec_dot_q5_K_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.Q5_K, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
 
     const m4b: ggml.cpu.quants.arch.neon.u8x16 = @splat(0xf);
     const mone: ggml.cpu.quants.arch.neon.u8x16 = @splat(1);
@@ -471,7 +471,7 @@ pub fn ggml_vec_dot_q5_K_q8_K(
         var q8: usize = 0;
         var sc: usize = 0;
 
-        for (0..ggml.impl.ggml_c.QK_K / 64) |_| {
+        for (0..ggml.quants.blocks.QK_K / 64) |_| {
             const q5bits0 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qs[q5..].ptr);
             const q5bits1 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qs[q5 + 16 ..].ptr);
             q5 += 32;
@@ -527,7 +527,7 @@ pub fn ggml_vec_dot_q6_K_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     // With i8mm, `mul_mat` asks for two rows per call; see `mmla.zig`.
     if (comptime ggml.cpu.quants.arch.neon.has_i8mm) {
         if (nrc == 2) return ggml.cpu.quants.arch.mmla.q6_K(n, s, bs, vx, bx, vy, by);
@@ -538,7 +538,7 @@ pub fn ggml_vec_dot_q6_K_q8_K(
     const x = as(ggml.quants.blocks.Q6_K, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
 
     const m4b: ggml.cpu.quants.arch.neon.u8x16 = @splat(0xF);
     // Named `mone` in the C and holding 3, which is the two-bit mask.
@@ -568,7 +568,7 @@ pub fn ggml_vec_dot_q6_K_q8_K(
         var q8: usize = 0;
         var sc: usize = 0;
 
-        for (0..ggml.impl.ggml_c.QK_K / 128) |_| {
+        for (0..ggml.quants.blocks.QK_K / 128) |_| {
             const qhbits0 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qh[qh..].ptr);
             const qhbits1 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[i].qh[qh + 16 ..].ptr);
             qh += 32;

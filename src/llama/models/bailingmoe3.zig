@@ -14,6 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_bailingmoe3`'s `load_arch_hparams` (models/bailingmoe3.cpp:6 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -193,33 +194,33 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 /// conv state in front of the input, and the conv history of the ubatch's
 /// cells stored through `build_conv_state_store`; under `rs_replay`,
 /// `build_conv_state_replay`'s.
-fn buildCausalConv1d(b: *const llama.graph.Builder, inp_rs: *const llama.graph.InpRs, conv_states_all: *llama.impl.llama_c.ggml_tensor, conv_state_all: *llama.impl.llama_c.ggml_tensor, qkv: i64, x: *llama.impl.llama_c.ggml_tensor, proj_w: ?*llama.impl.llama_c.ggml_tensor, conv_w: ?*llama.impl.llama_c.ggml_tensor, d_conv: i64, head_dim: i64, n_head: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *llama.impl.llama_c.ggml_tensor {
+fn buildCausalConv1d(b: *const llama.graph.Builder, inp_rs: *const llama.graph.InpRs, conv_states_all: *ggml.types.ggml_tensor, conv_state_all: *ggml.types.ggml_tensor, qkv: i64, x: *ggml.types.ggml_tensor, proj_w: ?*ggml.types.ggml_tensor, conv_w: ?*ggml.types.ggml_tensor, d_conv: i64, head_dim: i64, n_head: i64, n_seq_tokens: i64, n_seqs: i64, il: c_int) *ggml.types.ggml_tensor {
     const ctx = b.ctx0;
     const d_inner = head_dim * n_head;
     const conv_state_size = (d_conv - 1) * d_inner;
     const total_state_size = 3 * conv_state_size;
 
-    var x_proj: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(proj_w.?, x);
-    x_proj = llama.impl.llama_c.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
+    var x_proj: *ggml.types.ggml_tensor = b.buildLoraMm(proj_w.?, x);
+    x_proj = ggml.ops.ggml_reshape_3d(ctx, x_proj, d_inner, n_seq_tokens, n_seqs);
 
-    var conv_x: *llama.impl.llama_c.ggml_tensor = undefined;
+    var conv_x: *ggml.types.ggml_tensor = undefined;
     if (b.cparams.rs_replay) {
         // The row holds the q, k and v conv histories one after the other.
         conv_x = llama.models.delta_net.buildConvStateReplay(b, inp_rs, conv_states_all, x_proj, d_conv - 1, d_inner, il, conv_state_all, qkv);
     } else {
-        const es_state: usize = llama.impl.llama_c.ggml_element_size(conv_state_all);
-        const conv_state = llama.impl.llama_c.ggml_view_3d(ctx, conv_state_all, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es_state, @as(usize, @intCast(total_state_size)) * es_state, @as(usize, @intCast(qkv * conv_state_size)) * es_state);
+        const es_state: usize = ggml.types.ggml_element_size(conv_state_all);
+        const conv_state = ggml.ops.ggml_view_3d(ctx, conv_state_all, d_conv - 1, d_inner, n_seqs, @as(usize, @intCast(d_conv - 1)) * es_state, @as(usize, @intCast(total_state_size)) * es_state, @as(usize, @intCast(qkv * conv_state_size)) * es_state);
 
-        conv_x = llama.impl.llama_c.ggml_concat(ctx, conv_state, llama.impl.llama_c.ggml_transpose(ctx, x_proj), 0);
+        conv_x = ggml.ops.ggml_concat(ctx, conv_state, ggml.ops.ggml_transpose(ctx, x_proj), 0);
 
-        b.buildConvStateStore(inp_rs, conv_states_all, conv_x, d_conv - 1, llama.impl.llama_c.ggml_row_size(conv_states_all.type, qkv * conv_state_size));
+        b.buildConvStateStore(inp_rs, conv_states_all, conv_x, d_conv - 1, ggml.types.ggml_row_size(conv_states_all.type, qkv * conv_state_size));
     }
 
-    const conv_weight = llama.impl.llama_c.ggml_reshape_2d(ctx, conv_w, d_conv, d_inner);
-    var out = llama.impl.llama_c.ggml_ssm_conv(ctx, conv_x, conv_weight);
-    out = llama.impl.llama_c.ggml_silu(ctx, out);
-    out = llama.impl.llama_c.ggml_reshape_2d(ctx, out, d_inner, b.n_tokens);
-    return llama.impl.llama_c.ggml_reshape_4d(ctx, out, head_dim, n_head, n_seq_tokens, n_seqs);
+    const conv_weight = ggml.ops.ggml_reshape_2d(ctx, conv_w.?, d_conv, d_inner);
+    var out = ggml.ops.ggml_ssm_conv(ctx, conv_x, conv_weight);
+    out = ggml.ops.ggml_silu(ctx, out);
+    out = ggml.ops.ggml_reshape_2d(ctx, out, d_inner, b.n_tokens);
+    return ggml.ops.ggml_reshape_4d(ctx, out, head_dim, n_head, n_seq_tokens, n_seqs);
 }
 
 /// The dimensions of the MLA attention, shared by `graph` and `graph_mtp`.
@@ -253,13 +254,13 @@ const MlaDims = struct {
 /// Q through the optional low-rank pair, the latent and its RoPE key, Q
 /// absorbing `wk_b`, MQA over the K-only cache with `wv_b` decompressing
 /// its output, then the per-head sigmoid gate and the output projection.
-fn buildMlaAttn(b: *const llama.graph.Builder, layer: *const llama.model.Layer, inp_attn: *llama.graph.InpAttnK, cur: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, d: *const MlaDims, mtp: bool, il: c_int) *llama.impl.llama_c.ggml_tensor {
+fn buildMlaAttn(b: *const llama.graph.Builder, layer: *const llama.model.Layer, inp_attn: *llama.graph.InpAttnK, cur: *ggml.types.ggml_tensor, inp_pos: *ggml.types.ggml_tensor, d: *const MlaDims, mtp: bool, il: c_int) *ggml.types.ggml_tensor {
     const ctx = b.ctx0;
     const n_tokens = b.n_tokens;
     const n_head = d.n_head;
 
     const attn_input = cur;
-    var q_all: *llama.impl.llama_c.ggml_tensor = undefined;
+    var q_all: *ggml.types.ggml_tensor = undefined;
     if (layer.wq_a != null) {
         q_all = b.buildLoraMm(layer.wq_a.?, cur);
         b.cb(q_all, "q_a", il);
@@ -270,33 +271,33 @@ fn buildMlaAttn(b: *const llama.graph.Builder, layer: *const llama.model.Layer, 
     } else {
         q_all = b.buildLoraMm(layer.wq.?, cur);
     }
-    var q_nope: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q_all, d.qk_nope_head_dim, n_head, n_tokens, llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_head_dim), llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_head_dim) * @as(usize, @intCast(n_head)), 0);
-    var q_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, q_all, d.qk_rope_head_dim, n_head, n_tokens, llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_head_dim), llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_head_dim) * @as(usize, @intCast(n_head)), llama.impl.llama_c.ggml_row_size(q_all.type, d.qk_nope_head_dim));
+    var q_nope: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, q_all, d.qk_nope_head_dim, n_head, n_tokens, ggml.types.ggml_row_size(q_all.type, d.qk_head_dim), ggml.types.ggml_row_size(q_all.type, d.qk_head_dim) * @as(usize, @intCast(n_head)), 0);
+    var q_pe: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, q_all, d.qk_rope_head_dim, n_head, n_tokens, ggml.types.ggml_row_size(q_all.type, d.qk_head_dim), ggml.types.ggml_row_size(q_all.type, d.qk_head_dim) * @as(usize, @intCast(n_head)), ggml.types.ggml_row_size(q_all.type, d.qk_nope_head_dim));
 
-    const kv_all: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
-    var kv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, kv_all, d.kv_lora_rank, n_tokens, llama.impl.llama_c.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), 0);
-    var k_pe: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, kv_all, d.qk_rope_head_dim, 1, n_tokens, llama.impl.llama_c.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), llama.impl.llama_c.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), llama.impl.llama_c.ggml_row_size(kv_all.type, d.kv_lora_rank));
+    const kv_all: *ggml.types.ggml_tensor = b.buildLoraMm(layer.wkv_a_mqa.?, cur);
+    var kv: *ggml.types.ggml_tensor = ggml.ops.ggml_view_2d(ctx, kv_all, d.kv_lora_rank, n_tokens, ggml.types.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), 0);
+    var k_pe: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, kv_all, d.qk_rope_head_dim, 1, n_tokens, ggml.types.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), ggml.types.ggml_row_size(kv_all.type, d.kv_lora_rank + d.qk_rope_head_dim), ggml.types.ggml_row_size(kv_all.type, d.kv_lora_rank));
 
     q_pe = b.buildRope(q_pe, inp_pos, il);
     k_pe = b.buildRope(k_pe, inp_pos, il);
     kv = b.buildNorm(kv, layer.attn_kv_a_norm, null, .rms, il);
 
-    q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
+    q_nope = ggml.ops.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
     q_nope = b.buildLoraMm(layer.wk_b.?, q_nope);
-    q_nope = llama.impl.llama_c.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
+    q_nope = ggml.ops.ggml_permute(ctx, q_nope, 0, 2, 1, 3);
 
-    const q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, q_nope, q_pe, 0);
-    kv = llama.impl.llama_c.ggml_reshape_3d(ctx, kv, d.kv_lora_rank, 1, n_tokens);
-    const k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, kv, k_pe, 0);
+    const q: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, q_nope, q_pe, 0);
+    kv = ggml.ops.ggml_reshape_3d(ctx, kv, d.kv_lora_rank, 1, n_tokens);
+    const k: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, kv, k_pe, 0);
 
     var out = b.buildAttn(inp_attn, null, null, q, k, kv, null, null, layer.wv_b, d.kq_scale, il);
 
-    var attn_gate: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, attn_input);
-    attn_gate = llama.impl.llama_c.ggml_sigmoid(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, attn_gate, 1, n_head, n_tokens));
-    out = llama.impl.llama_c.ggml_reshape_3d(ctx, out, d.v_head_dim, n_head, n_tokens);
-    out = llama.impl.llama_c.ggml_mul(ctx, out, attn_gate);
+    var attn_gate: *ggml.types.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, attn_input);
+    attn_gate = ggml.ops.ggml_sigmoid(ctx, ggml.ops.ggml_reshape_3d(ctx, attn_gate, 1, n_head, n_tokens));
+    out = ggml.ops.ggml_reshape_3d(ctx, out, d.v_head_dim, n_head, n_tokens);
+    out = ggml.ops.ggml_mul(ctx, out, attn_gate);
     // the trunk reshapes the gated output in place, the MTP block still copies it
-    const out_2d = if (mtp) llama.impl.llama_c.ggml_cont_2d(ctx, out, d.v_head_dim * n_head, n_tokens) else llama.impl.llama_c.ggml_reshape_2d(ctx, out, d.v_head_dim * n_head, n_tokens);
+    const out_2d = if (mtp) ggml.ops.ggml_cont_2d(ctx, out, d.v_head_dim * n_head, n_tokens) else ggml.ops.ggml_reshape_2d(ctx, out, d.v_head_dim * n_head, n_tokens);
     out = b.buildLoraMm(layer.wo.?, out_2d);
     return out;
 }
@@ -304,7 +305,7 @@ fn buildMlaAttn(b: *const llama.graph.Builder, layer: *const llama.model.Layer, 
 /// The routed experts plus the shared experts, of the trunk's MoE layers in
 /// `graph` (models/bailingmoe3.cpp:197 @1579b0254) and of the MTP block in
 /// `graph_mtp` (models/bailingmoe3.cpp:387 @1579b0254).
-fn buildMoe(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+fn buildMoe(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
     const hp = b.hparams;
     const moe = b.buildMoeFfn(cur, .{
         .gate_inp = layer.ffn_gate_inp,
@@ -320,7 +321,7 @@ fn buildMoe(b: *const llama.graph.Builder, layer: *const llama.model.Layer, cur:
         .gating_op = @fromBackingInt(@intCast(hp.expert_gating_func)),
     }, il);
     const shared = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
-    return llama.impl.llama_c.ggml_add(b.ctx0, moe, shared);
+    return ggml.ops.ggml_add(b.ctx0, moe, shared);
 }
 
 /// Ports the constructor of `llama_model_bailingmoe3`'s `graph` (models/bailingmoe3.cpp:197 @1579b0254).
@@ -370,31 +371,31 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const v = buildCausalConv1d(b, inp_rs, conv_states_all, conv_state_all, 2, cur, layer.wv, layer.ssm_v_conv, d_conv, head_dim, n_head, n_seq_tokens, n_seqs, il);
 
             var gate = b.buildLoraMm(layer.ssm_f_a.?, cur);
-            gate = llama.impl.llama_c.ggml_add(ctx, gate, layer.ssm_dt_b);
-            gate = llama.impl.llama_c.ggml_reshape_3d(ctx, gate, head_dim, n_head, n_tokens);
-            const a = llama.impl.llama_c.ggml_reshape_3d(ctx, layer.ssm_a, 1, n_head, 1);
-            gate = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_sigmoid(ctx, llama.impl.llama_c.ggml_mul(ctx, gate, a)), hp.kda_gate_lower_bound);
-            gate = llama.impl.llama_c.ggml_reshape_4d(ctx, gate, head_dim, n_head, n_seq_tokens, n_seqs);
+            gate = ggml.ops.ggml_add(ctx, gate, layer.ssm_dt_b.?);
+            gate = ggml.ops.ggml_reshape_3d(ctx, gate, head_dim, n_head, n_tokens);
+            const a = ggml.ops.ggml_reshape_3d(ctx, layer.ssm_a.?, 1, n_head, 1);
+            gate = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_sigmoid(ctx, ggml.ops.ggml_mul(ctx, gate, a)), hp.kda_gate_lower_bound);
+            gate = ggml.ops.ggml_reshape_4d(ctx, gate, head_dim, n_head, n_seq_tokens, n_seqs);
             b.cb(gate, "kda_gate", il);
 
             var beta = b.buildLoraMm(layer.ssm_beta.?, cur);
-            beta = llama.impl.llama_c.ggml_sigmoid(ctx, llama.impl.llama_c.ggml_reshape_4d(ctx, beta, 1, n_head, n_seq_tokens, n_seqs));
+            beta = ggml.ops.ggml_sigmoid(ctx, ggml.ops.ggml_reshape_4d(ctx, beta, 1, n_head, n_seq_tokens, n_seqs));
 
             q = llama.models.delta_net.buildGdnL2Norm(ctx, q, hp.f_norm_rms_eps);
             k = llama.models.delta_net.buildGdnL2Norm(ctx, k, hp.f_norm_rms_eps);
 
             const states_all = mctx_cur.getSL(il);
             var state = b.buildRs(inp_rs, states_all, @intCast(hp.nEmbdS()), @intCast(n_seqs), null);
-            state = llama.impl.llama_c.ggml_reshape_4d(ctx, state, head_dim, head_dim, n_head, n_seqs);
+            state = ggml.ops.ggml_reshape_4d(ctx, state, head_dim, head_dim, n_head, n_seqs);
 
             var out = llama.models.delta_net.buildRecurrentAttn(b, inp_rs, states_all, q, k, v, gate, beta, state, il);
 
             var out_gate = b.buildLoraMm(layer.ssm_g_a.?, cur);
-            out_gate = llama.impl.llama_c.ggml_reshape_3d(ctx, out_gate, head_dim, n_head, n_tokens);
-            out = llama.impl.llama_c.ggml_reshape_3d(ctx, out, head_dim, n_head, n_tokens);
+            out_gate = ggml.ops.ggml_reshape_3d(ctx, out_gate, head_dim, n_head, n_tokens);
+            out = ggml.ops.ggml_reshape_3d(ctx, out, head_dim, n_head, n_tokens);
             out = b.buildNorm(out, layer.ssm_o_norm, null, .rms, il);
-            out = llama.impl.llama_c.ggml_mul(ctx, out, llama.impl.llama_c.ggml_sigmoid(ctx, out_gate));
-            cur = b.buildLoraMm(layer.wo.?, llama.impl.llama_c.ggml_reshape_2d(ctx, out, d_inner, n_tokens));
+            out = ggml.ops.ggml_mul(ctx, out, ggml.ops.ggml_sigmoid(ctx, out_gate));
+            cur = b.buildLoraMm(layer.wo.?, ggml.ops.ggml_reshape_2d(ctx, out, d_inner, n_tokens));
             b.cb(cur, "kda_out", il);
         } else {
             cur = buildMlaAttn(b, layer, inp_attn, cur, inp_pos, &d, false, il);
@@ -402,11 +403,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }
 
         if (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids)) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
 
         if (@as(u32, @intCast(il)) < hp.n_layer_dense_lead) {
@@ -415,7 +416,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = buildMoe(b, layer, cur, il);
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
         inpL = cur;
@@ -425,7 +426,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.cb(cur, "h_nextn", -1);
     b.res.t_h_nextn = cur;
 
-    if (b.cropAfterNextn(inp_out_ids)) cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+    if (b.cropAfterNextn(inp_out_ids)) cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
 
     b.cb(cur, "result_norm", -1);
     b.res.t_embd = cur;
@@ -455,16 +456,16 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 
     const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/bailingmoe3.cpp", 410, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.n_embd };
-    inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
-    llama.impl.llama_c.ggml_set_input(inp.tokens);
-    inp.embd = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, hp.nEmbdInp(), b.n_tokens);
-    llama.impl.llama_c.ggml_set_input(inp.embd);
+    inp.tokens = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, b.n_tokens);
+    ggml.ops.ggml_set_input(inp.tokens.?);
+    inp.embd = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, hp.nEmbdInp(), b.n_tokens);
+    ggml.ops.ggml_set_input(inp.embd.?);
     inp.h = b.buildInpEmbdState(inp, hp.n_embd);
 
-    const tok_embd: *llama.impl.llama_c.ggml_tensor = if (b.ubatch.token != null) llama.impl.llama_c.ggml_get_rows(ctx, model.tok_embd, inp.tokens) else inp.embd.?;
+    const tok_embd: *ggml.types.ggml_tensor = if (b.ubatch.token != null) ggml.ops.ggml_get_rows(ctx, model.tok_embd.?, inp.tokens.?) else inp.embd.?;
     const h_norm = b.buildNorm(inp.h.?, layer.nextn.hnorm, null, .rms, il);
     const e_norm = b.buildNorm(tok_embd, layer.nextn.enorm, null, .rms, il);
-    var cur: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.nextn.eh_proj.?, llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0));
+    var cur: *ggml.types.ggml_tensor = b.buildLoraMm(layer.nextn.eh_proj.?, ggml.ops.ggml_concat(ctx, e_norm, h_norm, 0));
     b.cb(cur, "mtp_eh_proj", il);
 
     _ = b.res.addInput(llama.graph.InpEmbdH, inp);
@@ -478,17 +479,17 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
 
     cur = buildMlaAttn(b, layer, inp_attn, cur, inp_pos, &d, true, il);
 
-    const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+    const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
     cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
 
     cur = buildMoe(b, layer, cur, il);
-    cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+    cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
     cur = b.buildNorm(cur, layer.nextn.shared_head_norm, null, .rms, -1);
 
     b.cb(cur, "h_nextn", -1);
     b.res.t_h_nextn = cur;
 
-    cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+    cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
     cur = b.buildLoraMm(model.output.?, cur);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

@@ -29,143 +29,143 @@ const stdlib = @import("stdlib");
 
 /// Ports `ggml_cuda_compute_forward` (ggml-cuda.cu:2584 @1579b0254). ggml has no
 /// `GGML_OP_ADD1` or `GGML_OP_DIAG_MASK_INF`.
-fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) bool {
+fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) bool {
     switch (dst.op) {
-        ggml.impl.ggml_c.GGML_OP_REPEAT => ggml.cuda.binbcast.opRepeat(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_REPEAT_BACK => ggml.cuda.binbcast.opRepeatBack(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_ADD => ggml.cuda.binbcast.opBinary(.add, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SUB => ggml.cuda.binbcast.opBinary(.sub, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_MUL => ggml.cuda.binbcast.opBinary(.mul, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_DIV => ggml.cuda.binbcast.opBinary(.div, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT => {
-            const scale_folded = ggml.cuda.mulmat.mulMat(ctx, ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]), ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]), dst);
+        ggml.types.GGML_OP_REPEAT => ggml.cuda.binbcast.opRepeat(ctx, dst),
+        ggml.types.GGML_OP_REPEAT_BACK => ggml.cuda.binbcast.opRepeatBack(ctx, dst),
+        ggml.types.GGML_OP_ADD => ggml.cuda.binbcast.opBinary(.add, ctx, dst),
+        ggml.types.GGML_OP_SUB => ggml.cuda.binbcast.opBinary(.sub, ctx, dst),
+        ggml.types.GGML_OP_MUL => ggml.cuda.binbcast.opBinary(.mul, ctx, dst),
+        ggml.types.GGML_OP_DIV => ggml.cuda.binbcast.opBinary(.div, ctx, dst),
+        ggml.types.GGML_OP_MUL_MAT => {
+            const scale_folded = ggml.cuda.mulmat.mulMat(ctx, ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]), ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]), dst);
             if (ggml.impl.getSrcScale(dst, 0) != null and !scale_folded) {
                 ggml.cuda.mulmat.opMulMatScale(ctx, dst);
             }
         },
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID => {
+        ggml.types.GGML_OP_MUL_MAT_ID => {
             const scale_folded = ggml.cuda.mulmat.mulMatId(ctx, dst);
             if (ggml.impl.getSrcScale(dst, 0) != null and !scale_folded) {
                 ggml.cuda.mulmat.opMulMatScale(ctx, dst);
             }
         },
-        ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER => ggml.cuda.lightning_indexer.opLightningIndexer(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_TOP_K_MASK => ggml.cuda.top_k_mask.opTopKMask(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CUSTOM => {
+        ggml.types.GGML_OP_LIGHTNING_INDEXER => ggml.cuda.lightning_indexer.opLightningIndexer(ctx, dst),
+        ggml.types.GGML_OP_TOP_K_MASK => ggml.cuda.top_k_mask.opTopKMask(ctx, dst),
+        ggml.types.GGML_OP_CUSTOM => {
             if (!ggml.cuda.internal_ops.opInternal(ctx, dst)) return false;
         },
-        ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT => ggml.cuda.fattn.flashAttnExt(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SCALE => ggml.cuda.scale.opScale(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_NONE, ggml.impl.ggml_c.GGML_OP_RESHAPE, ggml.impl.ggml_c.GGML_OP_VIEW, ggml.impl.ggml_c.GGML_OP_PERMUTE, ggml.impl.ggml_c.GGML_OP_TRANSPOSE => {},
+        ggml.types.GGML_OP_FLASH_ATTN_EXT => ggml.cuda.fattn.flashAttnExt(ctx, dst),
+        ggml.types.GGML_OP_SCALE => ggml.cuda.scale.opScale(ctx, dst),
+        ggml.types.GGML_OP_NONE, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_PERMUTE, ggml.types.GGML_OP_TRANSPOSE => {},
         // Elementwise and small reductions, in the C's switch order.
-        ggml.impl.ggml_c.GGML_OP_ARGMAX => ggml.cuda.argmax.opArgmax(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL => ggml.cuda.count_equal.opCountEqual(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_ADD_ID => ggml.cuda.add_id.opAddId(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_ACC => ggml.cuda.acc.opAcc(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_UNARY => switch (ggml.types.ggml_get_unary_op(dst)) {
-            ggml.impl.ggml_c.GGML_UNARY_OP_ABS => ggml.cuda.unary.opUnary(.abs, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_SGN => ggml.cuda.unary.opUnary(.sgn, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_NEG => ggml.cuda.unary.opUnary(.neg, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_STEP => ggml.cuda.unary.opUnary(.step, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_GELU => ggml.cuda.unary.opUnary(.gelu, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_SILU => ggml.cuda.unary.opUnary(.silu, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_GELU_ERF => ggml.cuda.unary.opUnary(.gelu_erf, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_GELU_QUICK => ggml.cuda.unary.opUnary(.gelu_quick, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_TANH => ggml.cuda.unary.opUnary(.tanh, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_RELU => ggml.cuda.unary.opUnary(.relu, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID => ggml.cuda.unary.opUnary(.sigmoid, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_HARDSIGMOID => ggml.cuda.unary.opUnary(.hardsigmoid, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_HARDSWISH => ggml.cuda.unary.opUnary(.hardswish, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_EXP => ggml.cuda.unary.opUnary(.exp, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_ELU => ggml.cuda.unary.opUnary(.elu, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_XIELU => ggml.cuda.unary.opXielu(ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_FLOOR => ggml.cuda.unary.opUnary(.floor, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_CEIL => ggml.cuda.unary.opUnary(.ceil, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_ROUND => ggml.cuda.unary.opUnary(.round, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_TRUNC => ggml.cuda.unary.opUnary(.trunc, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_EXPM1 => ggml.cuda.unary.opUnary(.expm1, ctx, dst),
-            ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS => ggml.cuda.unary.opUnary(.softplus, ctx, dst),
+        ggml.types.GGML_OP_ARGMAX => ggml.cuda.argmax.opArgmax(ctx, dst),
+        ggml.types.GGML_OP_COUNT_EQUAL => ggml.cuda.count_equal.opCountEqual(ctx, dst),
+        ggml.types.GGML_OP_ADD_ID => ggml.cuda.add_id.opAddId(ctx, dst),
+        ggml.types.GGML_OP_ACC => ggml.cuda.acc.opAcc(ctx, dst),
+        ggml.types.GGML_OP_UNARY => switch (ggml.types.ggml_get_unary_op(dst)) {
+            ggml.types.GGML_UNARY_OP_ABS => ggml.cuda.unary.opUnary(.abs, ctx, dst),
+            ggml.types.GGML_UNARY_OP_SGN => ggml.cuda.unary.opUnary(.sgn, ctx, dst),
+            ggml.types.GGML_UNARY_OP_NEG => ggml.cuda.unary.opUnary(.neg, ctx, dst),
+            ggml.types.GGML_UNARY_OP_STEP => ggml.cuda.unary.opUnary(.step, ctx, dst),
+            ggml.types.GGML_UNARY_OP_GELU => ggml.cuda.unary.opUnary(.gelu, ctx, dst),
+            ggml.types.GGML_UNARY_OP_SILU => ggml.cuda.unary.opUnary(.silu, ctx, dst),
+            ggml.types.GGML_UNARY_OP_GELU_ERF => ggml.cuda.unary.opUnary(.gelu_erf, ctx, dst),
+            ggml.types.GGML_UNARY_OP_GELU_QUICK => ggml.cuda.unary.opUnary(.gelu_quick, ctx, dst),
+            ggml.types.GGML_UNARY_OP_TANH => ggml.cuda.unary.opUnary(.tanh, ctx, dst),
+            ggml.types.GGML_UNARY_OP_RELU => ggml.cuda.unary.opUnary(.relu, ctx, dst),
+            ggml.types.GGML_UNARY_OP_SIGMOID => ggml.cuda.unary.opUnary(.sigmoid, ctx, dst),
+            ggml.types.GGML_UNARY_OP_HARDSIGMOID => ggml.cuda.unary.opUnary(.hardsigmoid, ctx, dst),
+            ggml.types.GGML_UNARY_OP_HARDSWISH => ggml.cuda.unary.opUnary(.hardswish, ctx, dst),
+            ggml.types.GGML_UNARY_OP_EXP => ggml.cuda.unary.opUnary(.exp, ctx, dst),
+            ggml.types.GGML_UNARY_OP_ELU => ggml.cuda.unary.opUnary(.elu, ctx, dst),
+            ggml.types.GGML_UNARY_OP_XIELU => ggml.cuda.unary.opXielu(ctx, dst),
+            ggml.types.GGML_UNARY_OP_FLOOR => ggml.cuda.unary.opUnary(.floor, ctx, dst),
+            ggml.types.GGML_UNARY_OP_CEIL => ggml.cuda.unary.opUnary(.ceil, ctx, dst),
+            ggml.types.GGML_UNARY_OP_ROUND => ggml.cuda.unary.opUnary(.round, ctx, dst),
+            ggml.types.GGML_UNARY_OP_TRUNC => ggml.cuda.unary.opUnary(.trunc, ctx, dst),
+            ggml.types.GGML_UNARY_OP_EXPM1 => ggml.cuda.unary.opUnary(.expm1, ctx, dst),
+            ggml.types.GGML_UNARY_OP_SOFTPLUS => ggml.cuda.unary.opUnary(.softplus, ctx, dst),
             else => return false,
         },
-        ggml.impl.ggml_c.GGML_OP_GLU => switch (ggml.types.ggml_get_glu_op(dst)) {
-            ggml.impl.ggml_c.GGML_GLU_OP_REGLU => ggml.cuda.unary.opGated(.relu, ctx, dst),
-            ggml.impl.ggml_c.GGML_GLU_OP_GEGLU => ggml.cuda.unary.opGated(.gelu, ctx, dst),
-            ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU => ggml.cuda.unary.opGated(.silu, ctx, dst),
-            ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_OAI => ggml.cuda.unary.opSwigluOai(ctx, dst),
-            ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_ERF => ggml.cuda.unary.opGated(.gelu_erf, ctx, dst),
-            ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_QUICK => ggml.cuda.unary.opGated(.gelu_quick, ctx, dst),
-            ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_CLAMP => ggml.cuda.unary.opSwigluClamp(ctx, dst),
+        ggml.types.GGML_OP_GLU => switch (ggml.types.ggml_get_glu_op(dst)) {
+            ggml.types.GGML_GLU_OP_REGLU => ggml.cuda.unary.opGated(.relu, ctx, dst),
+            ggml.types.GGML_GLU_OP_GEGLU => ggml.cuda.unary.opGated(.gelu, ctx, dst),
+            ggml.types.GGML_GLU_OP_SWIGLU => ggml.cuda.unary.opGated(.silu, ctx, dst),
+            ggml.types.GGML_GLU_OP_SWIGLU_OAI => ggml.cuda.unary.opSwigluOai(ctx, dst),
+            ggml.types.GGML_GLU_OP_GEGLU_ERF => ggml.cuda.unary.opGated(.gelu_erf, ctx, dst),
+            ggml.types.GGML_GLU_OP_GEGLU_QUICK => ggml.cuda.unary.opGated(.gelu_quick, ctx, dst),
+            ggml.types.GGML_GLU_OP_SWIGLU_CLAMP => ggml.cuda.unary.opSwigluClamp(ctx, dst),
             else => return false,
         },
-        ggml.impl.ggml_c.GGML_OP_UPSCALE => ggml.cuda.upscale.opUpscale(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_PAD => ggml.cuda.pad.opPad(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D => ggml.cuda.pad_reflect_1d.opPadReflect1d(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_ARANGE => ggml.cuda.arange.opArange(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING => ggml.cuda.tsembd.opTimestepEmbedding(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_LEAKY_RELU => ggml.cuda.unary.opLeakyRelu(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SILU_BACK => ggml.cuda.unary.opSiluBack(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SQR => ggml.cuda.unary.opUnary(.sqr, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SQRT => ggml.cuda.unary.opUnary(.sqrt, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SIN => ggml.cuda.unary.opUnary(.sin, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_COS => ggml.cuda.unary.opUnary(.cos, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CLAMP => ggml.cuda.clamp.opClamp(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_LOG => ggml.cuda.unary.opUnary(.log, ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_DIAG => ggml.cuda.diag.opDiag(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_ROLL => ggml.cuda.roll.opRoll(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SUM_ROWS => ggml.cuda.sumrows.opSumRows(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_MEAN => ggml.cuda.mean.opMean(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SUM => ggml.cuda.sum.opSum(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_TRI => ggml.cuda.tri.opTri(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_FILL => ggml.cuda.fill.opFill(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SLEEP => ggml.cuda.sleep.opSleep(ctx, dst),
+        ggml.types.GGML_OP_UPSCALE => ggml.cuda.upscale.opUpscale(ctx, dst),
+        ggml.types.GGML_OP_PAD => ggml.cuda.pad.opPad(ctx, dst),
+        ggml.types.GGML_OP_PAD_REFLECT_1D => ggml.cuda.pad_reflect_1d.opPadReflect1d(ctx, dst),
+        ggml.types.GGML_OP_ARANGE => ggml.cuda.arange.opArange(ctx, dst),
+        ggml.types.GGML_OP_TIMESTEP_EMBEDDING => ggml.cuda.tsembd.opTimestepEmbedding(ctx, dst),
+        ggml.types.GGML_OP_LEAKY_RELU => ggml.cuda.unary.opLeakyRelu(ctx, dst),
+        ggml.types.GGML_OP_SILU_BACK => ggml.cuda.unary.opSiluBack(ctx, dst),
+        ggml.types.GGML_OP_SQR => ggml.cuda.unary.opUnary(.sqr, ctx, dst),
+        ggml.types.GGML_OP_SQRT => ggml.cuda.unary.opUnary(.sqrt, ctx, dst),
+        ggml.types.GGML_OP_SIN => ggml.cuda.unary.opUnary(.sin, ctx, dst),
+        ggml.types.GGML_OP_COS => ggml.cuda.unary.opUnary(.cos, ctx, dst),
+        ggml.types.GGML_OP_CLAMP => ggml.cuda.clamp.opClamp(ctx, dst),
+        ggml.types.GGML_OP_LOG => ggml.cuda.unary.opUnary(.log, ctx, dst),
+        ggml.types.GGML_OP_DIAG => ggml.cuda.diag.opDiag(ctx, dst),
+        ggml.types.GGML_OP_ROLL => ggml.cuda.roll.opRoll(ctx, dst),
+        ggml.types.GGML_OP_SUM_ROWS => ggml.cuda.sumrows.opSumRows(ctx, dst),
+        ggml.types.GGML_OP_MEAN => ggml.cuda.mean.opMean(ctx, dst),
+        ggml.types.GGML_OP_SUM => ggml.cuda.sum.opSum(ctx, dst),
+        ggml.types.GGML_OP_TRI => ggml.cuda.tri.opTri(ctx, dst),
+        ggml.types.GGML_OP_FILL => ggml.cuda.fill.opFill(ctx, dst),
+        ggml.types.GGML_OP_SLEEP => ggml.cuda.sleep.opSleep(ctx, dst),
         // Normalisation, softmax, rope and the training ops.
-        ggml.impl.ggml_c.GGML_OP_NORM => ggml.cuda.norm.opNorm(ctx, dst, null, null),
-        ggml.impl.ggml_c.GGML_OP_GROUP_NORM => ggml.cuda.norm.opGroupNorm(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_L2_NORM => ggml.cuda.norm.opL2Norm(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_RMS_NORM => ggml.cuda.norm.opRmsNorm(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK => ggml.cuda.norm.opRmsNormBack(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SOFT_MAX => ggml.cuda.softmax.opSoftMax(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK => ggml.cuda.softmax.opSoftMaxBack(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_ROPE => ggml.cuda.rope.opRope(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_ROPE_BACK => ggml.cuda.rope.opRopeBack(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS => ggml.cuda.cross_entropy_loss.opCrossEntropyLoss(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS_BACK => ggml.cuda.cross_entropy_loss.opCrossEntropyLossBack(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW => ggml.cuda.opt_step_adamw.opOptStepAdamw(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD => ggml.cuda.opt_step_sgd.opOptStepSgd(ctx, dst),
+        ggml.types.GGML_OP_NORM => ggml.cuda.norm.opNorm(ctx, dst, null, null),
+        ggml.types.GGML_OP_GROUP_NORM => ggml.cuda.norm.opGroupNorm(ctx, dst),
+        ggml.types.GGML_OP_L2_NORM => ggml.cuda.norm.opL2Norm(ctx, dst),
+        ggml.types.GGML_OP_RMS_NORM => ggml.cuda.norm.opRmsNorm(ctx, dst),
+        ggml.types.GGML_OP_RMS_NORM_BACK => ggml.cuda.norm.opRmsNormBack(ctx, dst),
+        ggml.types.GGML_OP_SOFT_MAX => ggml.cuda.softmax.opSoftMax(ctx, dst),
+        ggml.types.GGML_OP_SOFT_MAX_BACK => ggml.cuda.softmax.opSoftMaxBack(ctx, dst),
+        ggml.types.GGML_OP_ROPE => ggml.cuda.rope.opRope(ctx, dst),
+        ggml.types.GGML_OP_ROPE_BACK => ggml.cuda.rope.opRopeBack(ctx, dst),
+        ggml.types.GGML_OP_CROSS_ENTROPY_LOSS => ggml.cuda.cross_entropy_loss.opCrossEntropyLoss(ctx, dst),
+        ggml.types.GGML_OP_CROSS_ENTROPY_LOSS_BACK => ggml.cuda.cross_entropy_loss.opCrossEntropyLossBack(ctx, dst),
+        ggml.types.GGML_OP_OPT_STEP_ADAMW => ggml.cuda.opt_step_adamw.opOptStepAdamw(ctx, dst),
+        ggml.types.GGML_OP_OPT_STEP_SGD => ggml.cuda.opt_step_sgd.opOptStepSgd(ctx, dst),
         // Recurrent-state ops and convolutions.
-        ggml.impl.ggml_c.GGML_OP_OUT_PROD => ggml.cuda.out_prod.outProd(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_IM2COL => ggml.cuda.im2col.opIm2col(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_IM2COL_3D => ggml.cuda.im2col.opIm2col3d(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CONV_2D => ggml.cuda.conv2d.opConv2d(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CONV_3D => ggml.cuda.conv3d.opConv3d(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CONV_2D_DW => ggml.cuda.conv2d_dw.opConv2dDw(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D => ggml.cuda.conv2d_transpose.conv2dTransposeP0(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D => ggml.cuda.conv_transpose_1d.opConvTranspose1d(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_COL2IM_1D => ggml.cuda.col2im_1d.opCol2im1d(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_POOL_2D => ggml.cuda.pool2d.opPool2d(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_POOL_1D => ggml.cuda.pool1d.opPool1d(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SSM_CONV => ggml.cuda.ssm_conv.opSsmConv(ctx, dst, null, null),
-        ggml.impl.ggml_c.GGML_OP_SSM_SCAN => ggml.cuda.ssm_scan.opSsmScan(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_RWKV_WKV6 => ggml.cuda.wkv.opRwkvWkv6(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_GATED_LINEAR_ATTN => ggml.cuda.gla.opGatedLinearAttn(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET => ggml.cuda.gated_delta_net.opGatedDeltaNet(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_COMB => ggml.cuda.dsv4_hc.opDsv4HcComb(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_PRE => ggml.cuda.dsv4_hc.opDsv4HcPre(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST => ggml.cuda.dsv4_hc.opDsv4HcPost(ctx, dst, null, null),
-        ggml.impl.ggml_c.GGML_OP_RWKV_WKV7 => ggml.cuda.wkv.opRwkvWkv7(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SOLVE_TRI => ggml.cuda.solve_tri.opSolveTri(ctx, dst),
+        ggml.types.GGML_OP_OUT_PROD => ggml.cuda.out_prod.outProd(ctx, dst),
+        ggml.types.GGML_OP_IM2COL => ggml.cuda.im2col.opIm2col(ctx, dst),
+        ggml.types.GGML_OP_IM2COL_3D => ggml.cuda.im2col.opIm2col3d(ctx, dst),
+        ggml.types.GGML_OP_CONV_2D => ggml.cuda.conv2d.opConv2d(ctx, dst),
+        ggml.types.GGML_OP_CONV_3D => ggml.cuda.conv3d.opConv3d(ctx, dst),
+        ggml.types.GGML_OP_CONV_2D_DW => ggml.cuda.conv2d_dw.opConv2dDw(ctx, dst),
+        ggml.types.GGML_OP_CONV_TRANSPOSE_2D => ggml.cuda.conv2d_transpose.conv2dTransposeP0(ctx, dst),
+        ggml.types.GGML_OP_CONV_TRANSPOSE_1D => ggml.cuda.conv_transpose_1d.opConvTranspose1d(ctx, dst),
+        ggml.types.GGML_OP_COL2IM_1D => ggml.cuda.col2im_1d.opCol2im1d(ctx, dst),
+        ggml.types.GGML_OP_POOL_2D => ggml.cuda.pool2d.opPool2d(ctx, dst),
+        ggml.types.GGML_OP_POOL_1D => ggml.cuda.pool1d.opPool1d(ctx, dst),
+        ggml.types.GGML_OP_SSM_CONV => ggml.cuda.ssm_conv.opSsmConv(ctx, dst, null, null),
+        ggml.types.GGML_OP_SSM_SCAN => ggml.cuda.ssm_scan.opSsmScan(ctx, dst),
+        ggml.types.GGML_OP_RWKV_WKV6 => ggml.cuda.wkv.opRwkvWkv6(ctx, dst),
+        ggml.types.GGML_OP_GATED_LINEAR_ATTN => ggml.cuda.gla.opGatedLinearAttn(ctx, dst),
+        ggml.types.GGML_OP_GATED_DELTA_NET => ggml.cuda.gated_delta_net.opGatedDeltaNet(ctx, dst),
+        ggml.types.GGML_OP_DSV4_HC_COMB => ggml.cuda.dsv4_hc.opDsv4HcComb(ctx, dst),
+        ggml.types.GGML_OP_DSV4_HC_PRE => ggml.cuda.dsv4_hc.opDsv4HcPre(ctx, dst),
+        ggml.types.GGML_OP_DSV4_HC_POST => ggml.cuda.dsv4_hc.opDsv4HcPost(ctx, dst, null, null),
+        ggml.types.GGML_OP_RWKV_WKV7 => ggml.cuda.wkv.opRwkvWkv7(ctx, dst),
+        ggml.types.GGML_OP_SOLVE_TRI => ggml.cuda.solve_tri.opSolveTri(ctx, dst),
         // Data movement, indexing and sorting.
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS => ggml.cuda.getrows.opGetRows(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS_BACK => ggml.cuda.getrows.opGetRowsBack(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SET_ROWS => ggml.cuda.set_rows.opSetRows(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_SET => ggml.cuda.set.opSet(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_DUP => ggml.cuda.cpy.dup(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CPY => ggml.cuda.cpy.cpy(ctx, ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]), ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1])),
-        ggml.impl.ggml_c.GGML_OP_CONT => ggml.cuda.cpy.dup(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CONCAT => ggml.cuda.concat.opConcat(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_CUMSUM => ggml.cuda.cumsum.opCumsum(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_TOP_K => ggml.cuda.top_k.opTopK(ctx, dst),
-        ggml.impl.ggml_c.GGML_OP_ARGSORT => ggml.cuda.argsort.opArgsort(ctx, dst),
+        ggml.types.GGML_OP_GET_ROWS => ggml.cuda.getrows.opGetRows(ctx, dst),
+        ggml.types.GGML_OP_GET_ROWS_BACK => ggml.cuda.getrows.opGetRowsBack(ctx, dst),
+        ggml.types.GGML_OP_SET_ROWS => ggml.cuda.set_rows.opSetRows(ctx, dst),
+        ggml.types.GGML_OP_SET => ggml.cuda.set.opSet(ctx, dst),
+        ggml.types.GGML_OP_DUP => ggml.cuda.cpy.dup(ctx, dst),
+        ggml.types.GGML_OP_CPY => ggml.cuda.cpy.cpy(ctx, ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]), ggml.impl.one(ggml.types.ggml_tensor, dst.src[1])),
+        ggml.types.GGML_OP_CONT => ggml.cuda.cpy.dup(ctx, dst),
+        ggml.types.GGML_OP_CONCAT => ggml.cuda.concat.opConcat(ctx, dst),
+        ggml.types.GGML_OP_CUMSUM => ggml.cuda.cumsum.opCumsum(ctx, dst),
+        ggml.types.GGML_OP_TOP_K => ggml.cuda.top_k.opTopK(ctx, dst),
+        ggml.types.GGML_OP_ARGSORT => ggml.cuda.argsort.opArgsort(ctx, dst),
         else => return false,
     }
 
@@ -183,7 +183,7 @@ fn computeForward(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_te
 // -----------------------------------------------------------------------------
 // CUDA graphs
 
-fn nodes(cgraph: *ggml.impl.CGraph) []*ggml.impl.ggml_c.ggml_tensor {
+fn nodes(cgraph: *ggml.impl.CGraph) []*ggml.types.ggml_tensor {
     return @ptrCast(cgraph.nodes[0..@intCast(cgraph.n_nodes)]);
 }
 
@@ -195,7 +195,7 @@ fn graphCheckCompatibility(cgraph: *ggml.impl.CGraph) bool {
         if (ggml.cuda.common.isViewOrNoop(node)) continue;
 
         // [TAG_MUL_MAT_ID_CUDA_GRAPHS]
-        if (node.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) {
+        if (node.op == ggml.types.GGML_OP_MUL_MAT_ID) {
             const x = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
             if (ggml.cuda.mulmat.mulMatIdNeedsSync(node, x)) {
                 // the mul_mat_id fallback path synchronizes the stream, so
@@ -247,7 +247,7 @@ fn graphUpdateRequired(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.C
         var prop: ggml.cuda.common.NodeProperties = std.mem.zeroes(ggml.cuda.common.NodeProperties);
         prop.node = node.*;
 
-        for (0..ggml.impl.ggml_c.GGML_MAX_SRC) |j| {
+        for (0..ggml.types.GGML_MAX_SRC) |j| {
             if (node.src[j]) |s| {
                 prop.node_src_data_ptrs[j] = s.*.data;
                 prop.node_src_ne[j] = s.*.ne;
@@ -408,7 +408,7 @@ const Concurrency = struct {
     is_active: bool = false,
     event: ?*ggml.cuda.common.ConcurrentEvent = null,
 
-    fn tryLaunch(self: *Concurrency, node: *const ggml.impl.ggml_c.ggml_tensor) void {
+    fn tryLaunch(self: *Concurrency, node: *const ggml.types.ggml_tensor) void {
         const stream_ctx = &self.cuda_ctx.concurrent_stream_context;
         const ev = stream_ctx.concurrent_events.getPtr(node) orelse return;
         self.event = ev;
@@ -508,7 +508,7 @@ fn graphEvaluateAndCapture(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.im
                 prev_i = i;
 
                 if (ggml.cuda.common.isViewOrNoop(node)) continue;
-                if ((node.flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE) == 0) continue;
+                if ((node.flags & ggml.types.GGML_TENSOR_FLAG_COMPUTE) == 0) continue;
 
                 const nodes_to_skip = if (ggml.cuda.common.fusionDisabled()) 0 else ggml.cuda.fusion.tryFuse(cuda_ctx, cgraph, @intCast(i));
                 if (nodes_to_skip != 0) {
@@ -557,7 +557,7 @@ fn graphEvaluateAndCapture(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.im
 /// The C's "restore original node order within each concurrent region"
 /// block in `ggml_cuda_graph_evaluate_and_capture` (ggml-cuda.cu:3283 @1579b0254).
 fn restoreOriginalOrder(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.CGraph) void {
-    var node_to_idx: std.AutoHashMapUnmanaged(*const ggml.impl.ggml_c.ggml_tensor, usize) = .empty;
+    var node_to_idx: std.AutoHashMapUnmanaged(*const ggml.types.ggml_tensor, usize) = .empty;
     defer node_to_idx.deinit(std.heap.c_allocator);
     const ns = nodes(cgraph);
     for (ns, 0..) |node, i| node_to_idx.put(std.heap.c_allocator, node, i) catch ggml.impl.abort("ggml-cuda: out of memory");
@@ -596,7 +596,7 @@ fn restoreOriginalOrder(cuda_ctx: *ggml.cuda.common.Context, cgraph: *ggml.impl.
 /// Ports `ggml_backend_cuda_graph_compute` (ggml-cuda.cu:3529 @1579b0254).
 /// A graph reused under the same `uid` skips the compatibility
 /// check: `graph->uid` is set only for a compatible graph.
-pub fn graphCompute(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.impl.ggml_c.struct_ggml_cgraph) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
+pub fn graphCompute(backend_c: ggml.backend.ggml_backend_t, cgraph_c: ?*ggml.types.ggml_cgraph) callconv(.c) ggml.types.ggml_status {
     const cuda_ctx = ggml.cuda.backend.backendCtx(backend_c);
     const cgraph: *ggml.impl.CGraph = @ptrCast(@alignCast(cgraph_c));
 
@@ -651,28 +651,28 @@ pub fn graphCompute(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml
 
     graphEvaluateAndCapture(cuda_ctx, cgraph, use_cuda_graph, cuda_graph_update_required, graph_key);
 
-    return ggml.impl.ggml_c.GGML_STATUS_SUCCESS;
+    return ggml.types.GGML_STATUS_SUCCESS;
 }
 
 // -----------------------------------------------------------------------------
 // Graph optimisation
 
-fn isNoop(node: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    return ggml.types.ggml_is_empty(node) or node.op == ggml.impl.ggml_c.GGML_OP_NONE or node.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or
-        node.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or node.op == ggml.impl.ggml_c.GGML_OP_VIEW or node.op == ggml.impl.ggml_c.GGML_OP_PERMUTE;
+fn isNoop(node: *const ggml.types.ggml_tensor) bool {
+    return ggml.types.ggml_is_empty(node) or node.op == ggml.types.GGML_OP_NONE or node.op == ggml.types.GGML_OP_RESHAPE or
+        node.op == ggml.types.GGML_OP_TRANSPOSE or node.op == ggml.types.GGML_OP_VIEW or node.op == ggml.types.GGML_OP_PERMUTE;
 }
 
-fn dependsOn(dst: *const ggml.impl.ggml_c.ggml_tensor, src: *const ggml.impl.ggml_c.ggml_tensor) bool {
+fn dependsOn(dst: *const ggml.types.ggml_tensor, src: *const ggml.types.ggml_tensor) bool {
     for (dst.src) |s| {
         if (s == src) return true;
     }
     // implicit dependency if they view the same tensor
-    const dst2: *const ggml.impl.ggml_c.ggml_tensor = if (dst.view_src) |v| v else dst;
-    const src2: *const ggml.impl.ggml_c.ggml_tensor = if (src.view_src) |v| v else src;
+    const dst2: *const ggml.types.ggml_tensor = if (dst.view_src) |v| v else dst;
+    const src2: *const ggml.types.ggml_tensor = if (src.view_src) |v| v else src;
     return dst2 == src2;
 }
 
-fn belongsToBranch(node: *const ggml.impl.ggml_c.ggml_tensor, branch: []const *const ggml.impl.ggml_c.ggml_tensor) bool {
+fn belongsToBranch(node: *const ggml.types.ggml_tensor, branch: []const *const ggml.types.ggml_tensor) bool {
     for (branch) |n| {
         if (dependsOn(node, n)) return true;
     }
@@ -699,14 +699,14 @@ const GraphOpt = struct {
 /// order affects only which region a skipped overlap would have kept --
 /// and overlapping ranges cannot occur, since each fork's range ends at its
 /// own join.
-pub fn graphOptimize(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggml.impl.ggml_c.struct_ggml_cgraph, params_c: ?*ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params) callconv(.c) void {
+pub fn graphOptimize(backend_c: ggml.backend.ggml_backend_t, cgraph_c: ?*ggml.types.ggml_cgraph, params_c: ?*ggml.backend.ggml_backend_graph_optimize_params) callconv(.c) void {
     const cuda_ctx = ggml.cuda.backend.backendCtx(backend_c);
     const cgraph: *ggml.impl.CGraph = @ptrCast(@alignCast(cgraph_c));
 
     if (!ggml.cuda.common.fusionDisabled()) {
         // add alloc deps for performance positive fusions. This may increase the overall compute buffer size.
         // TODO: consolidate fusion paths in graph_optimize and graph_compute
-        ggml.cuda.fusion.fusionAddAllocDeps(cuda_ctx, cgraph, ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params, params_c));
+        ggml.cuda.fusion.fusionAddAllocDeps(cuda_ctx, cgraph, ggml.impl.one(ggml.backend.ggml_backend_graph_optimize_params, params_c));
     }
 
     const graph_key = graphGetKey(cgraph);
@@ -723,10 +723,10 @@ pub fn graphOptimize(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggm
     ggml.cuda.common.setDevice(cuda_ctx.device);
 
     // number of out-degrees for a particular node
-    var fan_out: std.AutoArrayHashMapUnmanaged(?*const ggml.impl.ggml_c.ggml_tensor, c_int) = .empty;
+    var fan_out: std.AutoArrayHashMapUnmanaged(?*const ggml.types.ggml_tensor, c_int) = .empty;
     defer fan_out.deinit(std.heap.c_allocator);
     // reverse mapping of node to index in the cgraph
-    var node_indices: std.AutoHashMapUnmanaged(*const ggml.impl.ggml_c.ggml_tensor, usize) = .empty;
+    var node_indices: std.AutoHashMapUnmanaged(*const ggml.types.ggml_tensor, usize) = .empty;
     defer node_indices.deinit(std.heap.c_allocator);
 
     const ns = nodes(cgraph);
@@ -766,14 +766,14 @@ pub fn graphOptimize(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggm
         }
         if (is_part_of_event) continue;
 
-        var nodes_per_branch: std.ArrayList(std.ArrayList(*const ggml.impl.ggml_c.ggml_tensor)) = .empty;
+        var nodes_per_branch: std.ArrayList(std.ArrayList(*const ggml.types.ggml_tensor)) = .empty;
         defer {
             for (nodes_per_branch.items) |*b| b.deinit(std.heap.c_allocator);
             nodes_per_branch.deinit(std.heap.c_allocator);
         }
         for (ns[root_node_idx + 1 ..]) |node| {
             if (!isNoop(node) and dependsOn(node, root_node)) {
-                var branch: std.ArrayList(*const ggml.impl.ggml_c.ggml_tensor) = .empty;
+                var branch: std.ArrayList(*const ggml.types.ggml_tensor) = .empty;
                 branch.append(std.heap.c_allocator, node) catch ggml.impl.abort("ggml-cuda: out of memory");
                 nodes_per_branch.append(std.heap.c_allocator, branch) catch ggml.impl.abort("ggml-cuda: out of memory");
             }
@@ -782,7 +782,7 @@ pub fn graphOptimize(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggm
         ggml.impl.assert(nodes_per_branch.items.len == @as(usize, @intCast(count)), "nodes_per_branch.size() == (size_t) count");
 
         //find the join point
-        var join_node: ?*const ggml.impl.ggml_c.ggml_tensor = null;
+        var join_node: ?*const ggml.types.ggml_tensor = null;
         for (ns[root_node_idx + 1 ..]) |curr_node| {
             var num_joins: usize = 0;
             for (nodes_per_branch.items) |b| {
@@ -797,7 +797,7 @@ pub fn graphOptimize(backend_c: ggml.impl.ggml_c.ggml_backend_t, cgraph_c: ?*ggm
             for (nodes_per_branch.items) |*b| {
                 if (belongsToBranch(curr_node, b.items)) {
                     //continue accumulating
-                    if (std.mem.indexOfScalar(*const ggml.impl.ggml_c.ggml_tensor, b.items, curr_node) == null) {
+                    if (std.mem.indexOfScalar(*const ggml.types.ggml_tensor, b.items, curr_node) == null) {
                         b.append(std.heap.c_allocator, curr_node) catch ggml.impl.abort("ggml-cuda: out of memory");
                     }
                     found_branch = true;

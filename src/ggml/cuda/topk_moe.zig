@@ -73,10 +73,10 @@ fn launchTopkMoe(comptime has_bias: bool, ctx: *ggml.cuda.common.Context, logits
 /// Ports `ggml_cuda_op_topk_moe` (topk-moe.cu:438 @1579b0254). `denom` is the
 /// CLAMP or, since v1.1.1, the SCALE (scale 1, an additive bias) applied to
 /// the weight sum before the division; null without normalisation.
-pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c.ggml_tensor, weights: *ggml.impl.ggml_c.ggml_tensor, ids: *ggml.impl.ggml_c.ggml_tensor, denom: ?*const ggml.impl.ggml_c.ggml_tensor, scale: ?*const ggml.impl.ggml_c.ggml_tensor, bias: ?*const ggml.impl.ggml_c.ggml_tensor, args: *const Args) void {
-    ggml.impl.assert(logits.type == ggml.impl.ggml_c.GGML_TYPE_F32, "logits->type == GGML_TYPE_F32");
-    ggml.impl.assert(weights.type == ggml.impl.ggml_c.GGML_TYPE_F32, "weights->type == GGML_TYPE_F32");
-    ggml.impl.assert(ids.type == ggml.impl.ggml_c.GGML_TYPE_I32, "ids->type == GGML_TYPE_I32");
+pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.types.ggml_tensor, weights: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor, denom: ?*const ggml.types.ggml_tensor, scale: ?*const ggml.types.ggml_tensor, bias: ?*const ggml.types.ggml_tensor, args: *const Args) void {
+    ggml.impl.assert(logits.type == ggml.types.GGML_TYPE_F32, "logits->type == GGML_TYPE_F32");
+    ggml.impl.assert(weights.type == ggml.types.GGML_TYPE_F32, "weights->type == GGML_TYPE_F32");
+    ggml.impl.assert(ids.type == ggml.types.GGML_TYPE_I32, "ids->type == GGML_TYPE_I32");
 
     const n_experts: c_int = @truncate(logits.ne[0]);
     const n_rows: c_int = @truncate(logits.ne[1]);
@@ -98,7 +98,7 @@ pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c
     var clamp_val: f32 = -std.math.inf(f32);
     var norm_bias: f32 = 0.0;
     if (denom) |d| {
-        if (d.op == ggml.impl.ggml_c.GGML_OP_SCALE) {
+        if (d.op == ggml.types.GGML_OP_SCALE) {
             norm_bias = ggml.impl.getOpParamsF32(d, 1);
         } else {
             clamp_val = ggml.impl.getOpParamsF32(d, 0);
@@ -123,7 +123,7 @@ pub fn opTopkMoe(ctx: *ggml.cuda.common.Context, logits: *const ggml.impl.ggml_c
 }
 
 /// Ports `ggml_cuda_should_use_topk_moe` (topk-moe.cu:493 @1579b0254).
-pub fn shouldUseTopkMoe(gating_op: *const ggml.impl.ggml_c.ggml_tensor, weights: *const ggml.impl.ggml_c.ggml_tensor, logits: *const ggml.impl.ggml_c.ggml_tensor, ids: *const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn shouldUseTopkMoe(gating_op: *const ggml.types.ggml_tensor, weights: *const ggml.types.ggml_tensor, logits: *const ggml.types.ggml_tensor, ids: *const ggml.types.ggml_tensor) bool {
     // must match an instantiation of launch_topk_moe_cuda: a power of 2 up
     // to 512, or one of the non-power-of-2 expert counts of supported models
     const n_expert: c_int = @intCast(ids.nb[1] / ids.nb[0]);
@@ -132,20 +132,20 @@ pub fn shouldUseTopkMoe(gating_op: *const ggml.impl.ggml_c.ggml_tensor, weights:
     if (!ggml.types.ggml_is_contiguous(weights) or !ggml.types.ggml_is_contiguous(logits)) return false;
 
     // the fused kernel reads and writes F32 only
-    if (weights.type != ggml.impl.ggml_c.GGML_TYPE_F32 or logits.type != ggml.impl.ggml_c.GGML_TYPE_F32) return false;
+    if (weights.type != ggml.types.GGML_TYPE_F32 or logits.type != ggml.types.GGML_TYPE_F32) return false;
 
-    if (gating_op.op == ggml.impl.ggml_c.GGML_OP_SOFT_MAX) {
+    if (gating_op.op == ggml.types.GGML_OP_SOFT_MAX) {
         const softmax = gating_op;
         const scale = ggml.impl.getOpParamsF32(softmax, 0);
         const max_bias = ggml.impl.getOpParamsF32(softmax, 1);
 
-        if (!ggml.types.ggml_is_contiguous(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, softmax.src[0]))) return false;
+        if (!ggml.types.ggml_is_contiguous(ggml.impl.one(ggml.types.ggml_tensor, softmax.src[0]))) return false;
         if (scale != 1.0 or max_bias != 0.0) return false;
         // don't fuse when masks or sinks are present
         if (softmax.src[1] != null or softmax.src[2] != null) return false;
-    } else if (gating_op.op == ggml.impl.ggml_c.GGML_OP_UNARY) {
+    } else if (gating_op.op == ggml.types.GGML_OP_UNARY) {
         const op = ggml.types.ggml_get_unary_op(gating_op);
-        if (op != ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID and op != ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS) return false;
+        if (op != ggml.types.GGML_UNARY_OP_SIGMOID and op != ggml.types.GGML_UNARY_OP_SOFTPLUS) return false;
     }
 
     return true;

@@ -27,20 +27,20 @@
 # testing/scripts/gate-cpu.
 #
 # Usage: [GATE_CPU=<cpu>] testing/scripts/repack-diff
-#   Requires: zig build reference --release=fast [-Dcpu=<cpu>]
+#   Requires: testing/scripts/sync-build reference --release=fast [-Dcpu=<cpu>]
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
 . "$ROOT/testing/scripts/gate-cpu"
 
-LIB=zig-out/lib/libggml.a
-[ -f "$LIB" ] || { echo "missing $LIB -- run 'zig build reference --release=fast'" >&2; exit 2; }
-
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 platform_libs exe   # testing/scripts/platform-libs, through testing/scripts/gate-cpu
+# The port: the `ggml` module, compiled into the harness from source with
+# its C API exported (testing/harness/ggml_api.zig).
+ggml_module
 # The reference build's per-OS defines: Accelerate on Darwin, `_GNU_SOURCE`
 # on Linux, as llama.cpp.zmake's build.zig sets them.
 case "$(uname -s)" in
@@ -90,8 +90,9 @@ OBJS+=("$tmp/stub.o")
 zig translate-c -lc -I llama.cpp/ggml/include testing/harness/repack_diff.h >"$tmp/ggml_h.zig" 2>"$tmp/terr" \
     || { echo "FAIL: cannot translate the ggml headers" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 zig build-exe -mcpu "$GATE_CPU" -femit-bin="$tmp/repack_diff" -Ofast -lc \
-    --dep ggml_h -Mroot=testing/harness/repack_diff.zig -Mggml_h="$tmp/ggml_h.zig" \
-    "${OBJS[@]}" "$LIB" \
+    --dep ggml_h --dep ggml -Mroot=testing/harness/repack_diff.zig -Mggml_h="$tmp/ggml_h.zig" \
+    "${GGML_MODULE[@]}" -Mstdlib=stdlib/module.zig \
+    "${OBJS[@]}" \
     -lc++ \
     ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -30 "$tmp/berr" >&2; exit 1; }

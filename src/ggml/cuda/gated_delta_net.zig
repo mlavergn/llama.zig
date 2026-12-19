@@ -148,13 +148,13 @@ fn launchGatedDeltaNet(
 /// Ports `ggml_cuda_gdn_mma_args_from_tensor` (gated_delta_net.cu:337
 /// @1579b0254): the chunked kernel's arguments; `state_out` is the
 /// caller's.
-fn gdnMmaArgsFromTensor(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.cuda.gated_delta_net_mma.Args {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const g = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[3]);
-    const beta = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[4]);
-    const state = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[5]);
+fn gdnMmaArgsFromTensor(dst: *const ggml.types.ggml_tensor) ggml.cuda.gated_delta_net_mma.Args {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const g = ggml.impl.one(ggml.types.ggml_tensor, dst.src[3]);
+    const beta = ggml.impl.one(ggml.types.ggml_tensor, dst.src[4]);
+    const state = ggml.impl.one(ggml.types.ggml_tensor, dst.src[5]);
 
     const S_v = v.ne[0];
     const H = v.ne[1];
@@ -190,13 +190,13 @@ fn gdnMmaArgsFromTensor(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.cuda.gate
 /// Ports `ggml_cuda_op_gated_delta_net_impl` (gated_delta_net.cu:375
 /// @1579b0254): with `src[6..9]` set (`ggml_gated_delta_net_ext`), the
 /// pending tokens are replayed into the state before the new ones.
-fn opGatedDeltaNetImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cache: ?*const FusedCache) void {
-    const src_q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src_k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const src_v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const src_g = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[3]);
-    const src_beta = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[4]);
-    const src_state = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[5]);
+fn opGatedDeltaNetImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor, cache: ?*const FusedCache) void {
+    const src_q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src_k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const src_v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const src_g = ggml.impl.one(ggml.types.ggml_tensor, dst.src[3]);
+    const src_beta = ggml.impl.one(ggml.types.ggml_tensor, dst.src[4]);
+    const src_state = ggml.impl.one(ggml.types.ggml_tensor, dst.src[5]);
 
     const neq1 = src_q.ne[1];
     const neq3 = src_q.ne[3];
@@ -275,18 +275,18 @@ fn opGatedDeltaNetImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.gg
         state_slot_stride = fc.slot_stride;
     }
 
-    const src_pend: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[6];
+    const src_pend: ?*const ggml.types.ggml_tensor = dst.src[6];
 
     var rep: ReplayArgs = .{};
     if (src_pend) |pend| {
-        const src_pv = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[7]);
-        const src_pgb = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[8]);
+        const src_pv = ggml.impl.one(ggml.types.ggml_tensor, dst.src[7]);
+        const src_pgb = ggml.impl.one(ggml.types.ggml_tensor, dst.src[8]);
 
         ggml.impl.assert(K == 1, "K == 1");
         rep.pk = @ptrCast(@alignCast(pend.data));
         rep.pv = @ptrCast(@alignCast(src_pv.data));
         rep.pgb = @ptrCast(@alignCast(src_pgb.data));
-        rep.n_rep = @ptrCast(@alignCast(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[9]).data));
+        rep.n_rep = @ptrCast(@alignCast(ggml.impl.one(ggml.types.ggml_tensor, dst.src[9]).data));
         rep.sk1 = @intCast(pend.nb[1] / @sizeOf(f32));
         rep.sk2 = @intCast(pend.nb[2] / @sizeOf(f32));
         rep.sk3 = @intCast(pend.nb[3] / @sizeOf(f32));
@@ -384,13 +384,13 @@ fn opGatedDeltaNetImpl(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.gg
 }
 
 /// Ports `ggml_cuda_op_gated_delta_net` (gated_delta_net.cu:532 @1579b0254).
-pub fn opGatedDeltaNet(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opGatedDeltaNet(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     opGatedDeltaNetImpl(ctx, dst, null);
 }
 
 /// Ports `ggml_cuda_op_gated_delta_net_fused_cache` (gated_delta_net.cu:536
 /// @1579b0254): the same op, writing the snapshot(s) into the cache
 /// instead of `dst`.
-pub fn opGatedDeltaNetFusedCache(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cache: FusedCache) void {
+pub fn opGatedDeltaNetFusedCache(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor, cache: FusedCache) void {
     opGatedDeltaNetImpl(ctx, dst, &cache);
 }

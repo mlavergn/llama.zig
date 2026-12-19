@@ -46,7 +46,7 @@ const sizeof_half = 2;
 /// group is partial.
 /// It is in this translation unit whichever instance file's `launch_fattn`
 /// asks for it, since the C's function is not a template.
-pub fn compactMask(mask: *const ggml.impl.ggml_c.ggml_tensor, indices: ?[*]i32, counts: ?[*]i32, n_queries: i32, ncols1: i32, n_kv_max: i32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+pub fn compactMask(mask: *const ggml.types.ggml_tensor, indices: ?[*]i32, counts: ?[*]i32, n_queries: i32, ncols1: i32, n_kv_max: i32, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const s31: i64 = @bitCast(mask.nb[1] / sizeof_half);
     const s33: i64 = @bitCast(mask.nb[3] / sizeof_half);
     // `dim3`'s members are `unsigned int`.
@@ -81,11 +81,11 @@ pub fn compactMask(mask: *const ggml.impl.ggml_c.ggml_tensor, indices: ?[*]i32, 
 /// handles up to `64/ncols2` queries per K/V pass. Never with
 /// `kv_rows` (`src[5]`), and CDNA takes it for DKQ 576; the CDNA arms are
 /// false on a CUDA device.
-pub fn mmaF16ShallUseSparse(cc: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor, ncols1: c_int, ncols2: c_int) bool {
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const mask_opt: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
+pub fn mmaF16ShallUseSparse(cc: c_int, dst: *const ggml.types.ggml_tensor, ncols1: c_int, ncols2: c_int) bool {
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const mask_opt: ?*const ggml.types.ggml_tensor = dst.src[3];
 
     const max_bias = ggml.impl.getOpParamsF32(dst, 1);
     const logit_softcap = ggml.impl.getOpParamsF32(dst, 2);
@@ -111,9 +111,9 @@ pub fn mmaF16ShallUseSparse(cc: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor,
 
 /// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_ncols1` (fattn.cu:228 @1579b0254).
 /// The sparse arm is under `!GGML_USE_MUSA` (HIP too).
-fn mmaF16SwitchNcols1(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn mmaF16SwitchNcols1(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const cc = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     if (comptime ggml.cuda.fattn_mma.mayUseSparse(DKQ, DV, 1, ncols2)) {
         // a sparse variant at the full tile width gathers the union of its queries once, prefer it for large batches
@@ -153,14 +153,14 @@ fn mmaF16SwitchNcols1(comptime DKQ: comptime_int, comptime DV: comptime_int, com
 /// for a node with no mask, a mask with a head dimension, ALiBi, an
 /// unpadded K/V, or a non-quantized
 /// operand with a row stride not a multiple of 16 bytes.
-fn gqaOpt(base: bool, Q: *const ggml.impl.ggml_c.ggml_tensor, K: *const ggml.impl.ggml_c.ggml_tensor, V: *const ggml.impl.ggml_c.ggml_tensor, mask: ?*const ggml.impl.ggml_c.ggml_tensor) bool {
+fn gqaOpt(base: bool, Q: *const ggml.types.ggml_tensor, K: *const ggml.types.ggml_tensor, V: *const ggml.types.ggml_tensor, mask: ?*const ggml.types.ggml_tensor) bool {
     var use_gqa_opt = base;
-    for ([_]?*const ggml.impl.ggml_c.ggml_tensor{ Q, K, V, mask }) |t_opt| {
+    for ([_]?*const ggml.types.ggml_tensor{ Q, K, V, mask }) |t_opt| {
         const t = t_opt orelse continue;
         if (ggml.types.ggml_is_quantized(t.type)) {
             continue;
         }
-        for (1..ggml.impl.ggml_c.GGML_MAX_DIMS) |i| {
+        for (1..ggml.types.GGML_MAX_DIMS) |i| {
             if (t.nb[i] % 16 != 0) {
                 use_gqa_opt = false;
                 break;
@@ -174,13 +174,13 @@ fn gqaOpt(base: bool, Q: *const ggml.impl.ggml_c.ggml_tensor, K: *const ggml.imp
 /// the `ncols2` the MMA kernel takes for a node, which
 /// `ggml_cuda_get_best_fattn_kernel` also sizes its batch by. Under
 /// `kv_rows` the K/V length is the mask's column count.
-fn mmaF16GetNcols2(cc: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) c_int {
+fn mmaF16GetNcols2(cc: c_int, dst: *const ggml.types.ggml_tensor) c_int {
     const KQV = dst;
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const mask: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
-    const kv_rows: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[5];
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const mask: ?*const ggml.types.ggml_tensor = dst.src[3];
+    const kv_rows: ?*const ggml.types.ggml_tensor = dst.src[5];
 
     // with kv_rows the kernel iterates over the mask columns
     const n_kv: i64 = if (kv_rows) |r| r.ne[0] else K.ne[1];
@@ -218,7 +218,7 @@ fn mmaF16GetNcols2(cc: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) c_int {
 }
 
 /// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_ncols2` (fattn.cu:322 @1579b0254).
-fn mmaF16SwitchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn mmaF16SwitchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const cc = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
 
     const ncols2 = mmaF16GetNcols2(cc, dst);
@@ -240,13 +240,13 @@ fn mmaF16SwitchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, com
 
 /// Ports `ggml_cuda_flash_attn_ext_mma_f16_switch_head_size` (fattn.cu:350 @1579b0254).
 /// Head sizes 40 and 72 are taken (#30285).
-fn mmaF16SwitchHeadSize(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn mmaF16SwitchHeadSize(comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const cc = ggml.cuda.common.info().devices[@intCast(ggml.cuda.common.getDevice())].cc;
     const KQV = dst;
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const mask: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const mask: ?*const ggml.types.ggml_tensor = dst.src[3];
 
     switch (Q.ne[0]) {
         40 => {
@@ -380,32 +380,32 @@ fn mmaF16SwitchHeadSize(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, compti
 /// F16-F16 kernels when they were compiled (`GGML_CUDA_FA_F16_F16`, always:
 /// the build adds `f16-f16` to every `GGML_CUDA_FA_QUANTS`), else the same
 /// kernels with K and V converted to F16. Both arms take one instantiation.
-fn mmaF16(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn mmaF16(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
-    if (comptime faCompiled(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16)) {
-        if (K.type == ggml.impl.ggml_c.GGML_TYPE_F16 and V.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
-            mmaF16SwitchHeadSize(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, ctx, dst);
+    if (comptime faCompiled(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16)) {
+        if (K.type == ggml.types.GGML_TYPE_F16 and V.type == ggml.types.GGML_TYPE_F16) {
+            mmaF16SwitchHeadSize(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, ctx, dst);
             return;
         }
     }
 
     // Fallback: convert K and V to F16.
-    mmaF16SwitchHeadSize(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, ctx, dst);
+    mmaF16SwitchHeadSize(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, ctx, dst);
 }
 
 /// The K/V types `ggml_cuda_get_fattn_vec_case` tries, in its order:
 /// every V type outermost, every K type within.
-const vec_types = [_]ggml.impl.ggml_c.enum_ggml_type{
-    ggml.impl.ggml_c.GGML_TYPE_F16,
-    ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-    ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-    ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-    ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-    ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-    ggml.impl.ggml_c.GGML_TYPE_BF16,
-    ggml.impl.ggml_c.GGML_TYPE_F8_E4M3,
+const vec_types = [_]ggml.types.ggml_type{
+    ggml.types.GGML_TYPE_F16,
+    ggml.types.GGML_TYPE_Q4_0,
+    ggml.types.GGML_TYPE_Q4_1,
+    ggml.types.GGML_TYPE_Q5_0,
+    ggml.types.GGML_TYPE_Q5_1,
+    ggml.types.GGML_TYPE_Q8_0,
+    ggml.types.GGML_TYPE_BF16,
+    ggml.types.GGML_TYPE_F8_E4M3,
 };
 
 /// The spelling `GGML_CUDA_FA_QUANTS` and the instance files give a K or V
@@ -415,16 +415,16 @@ const vec_types = [_]ggml.impl.ggml_c.enum_ggml_type{
 /// - `t`: a K or V type with a FlashAttention instance.
 ///
 /// Return: the name, static.
-pub fn faTypeName(comptime t: ggml.impl.ggml_c.enum_ggml_type) []const u8 {
+pub fn faTypeName(comptime t: ggml.types.ggml_type) []const u8 {
     return switch (t) {
-        ggml.impl.ggml_c.GGML_TYPE_F16 => "f16",
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0 => "q4_0",
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1 => "q4_1",
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0 => "q5_0",
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1 => "q5_1",
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0 => "q8_0",
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => "bf16",
-        ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => "f8_e4m3",
+        ggml.types.GGML_TYPE_F16 => "f16",
+        ggml.types.GGML_TYPE_Q4_0 => "q4_0",
+        ggml.types.GGML_TYPE_Q4_1 => "q4_1",
+        ggml.types.GGML_TYPE_Q5_0 => "q5_0",
+        ggml.types.GGML_TYPE_Q5_1 => "q5_1",
+        ggml.types.GGML_TYPE_Q8_0 => "q8_0",
+        ggml.types.GGML_TYPE_BF16 => "bf16",
+        ggml.types.GGML_TYPE_F8_E4M3 => "f8_e4m3",
         else => @compileError("not a FlashAttention vector-kernel type"),
     };
 }
@@ -440,7 +440,7 @@ pub fn faTypeName(comptime t: ggml.impl.ggml_c.enum_ggml_type) []const u8 {
 /// - `type_K`, `type_V`: the K and V types.
 ///
 /// Return: whether the pair's instances were compiled.
-pub fn faCompiled(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type) bool {
+pub fn faCompiled(comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type) bool {
     @setEvalBranchQuota(100_000);
     const name = faTypeName(type_K) ++ "-" ++ faTypeName(type_V);
     for (config.cuda_fa_combinations) |combination| {
@@ -450,13 +450,13 @@ pub fn faCompiled(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime typ
 }
 
 /// Ports `fattn_vec_case_t` (fattn.cu:517 @1579b0254).
-const VecCase = *const fn (ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void;
+const VecCase = *const fn (ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void;
 
 /// `ggml_cuda_flash_attn_ext_vec_case<D, type_K, type_V>` as a function
 /// pointer, which the C takes by naming the template.
-fn vecCaseFn(comptime D: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type) VecCase {
+fn vecCaseFn(comptime D: comptime_int, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type) VecCase {
     return &struct {
-        fn f(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+        fn f(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
             ggml.cuda.fattn_vec.vecCase(D, type_K, type_V, ctx, dst);
         }
     }.f;
@@ -469,9 +469,9 @@ fn vecCaseFn(comptime D: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_gg
 /// F32 K or V takes the F16 kernel; that is said once, here.
 /// The `F8_E4M3` pairs are included; the C lists the pairs in a different
 /// order, and at most one matches.
-fn getFattnVecCase(head_size: i64, type_K_in: ggml.impl.ggml_c.enum_ggml_type, type_V_in: ggml.impl.ggml_c.enum_ggml_type) ?VecCase {
-    const type_K: ggml.impl.ggml_c.enum_ggml_type = if (type_K_in == ggml.impl.ggml_c.GGML_TYPE_F32) ggml.impl.ggml_c.GGML_TYPE_F16 else type_K_in;
-    const type_V: ggml.impl.ggml_c.enum_ggml_type = if (type_V_in == ggml.impl.ggml_c.GGML_TYPE_F32) ggml.impl.ggml_c.GGML_TYPE_F16 else type_V_in;
+fn getFattnVecCase(head_size: i64, type_K_in: ggml.types.ggml_type, type_V_in: ggml.types.ggml_type) ?VecCase {
+    const type_K: ggml.types.ggml_type = if (type_K_in == ggml.types.GGML_TYPE_F32) ggml.types.GGML_TYPE_F16 else type_K_in;
+    const type_V: ggml.types.ggml_type = if (type_V_in == ggml.types.GGML_TYPE_F32) ggml.types.GGML_TYPE_F16 else type_V_in;
     inline for (vec_types) |type_V_case| {
         inline for (vec_types) |type_K_case| {
             if (comptime faCompiled(type_K_case, type_V_case)) {
@@ -491,10 +491,10 @@ fn getFattnVecCase(head_size: i64, type_K_in: ggml.impl.ggml_c.enum_ggml_type, t
 var vec_warned = false;
 
 /// Ports `ggml_cuda_flash_attn_ext_vec` (fattn.cu:598 @1579b0254).
-fn vec(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn vec(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     var vec_case = getFattnVecCase(Q.ne[0], K.type, V.type);
     if (vec_case == null) {
@@ -503,7 +503,7 @@ fn vec(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void 
                 "Add \"%s-%s\" to GGML_CUDA_FA_QUANTS to compile it.\n", .{ "ggml_cuda_flash_attn_ext_vec", ggml.types.ggml_type_name(K.type), ggml.types.ggml_type_name(V.type), ggml.types.ggml_type_name(K.type), ggml.types.ggml_type_name(V.type) });
             vec_warned = true;
         }
-        vec_case = getFattnVecCase(Q.ne[0], ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16);
+        vec_case = getFattnVecCase(Q.ne[0], ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16);
     }
     ggml.impl.assert(vec_case != null, "vec_case != nullptr");
     vec_case.?(ctx, dst);
@@ -521,17 +521,17 @@ const BestKernel = enum(c_int) {
 /// Ports `ggml_cuda_fattn_kv_type_supported` (fattn.cu:627 @1579b0254):
 /// the K/V types for which there is a vector kernel template instance;
 /// other kernels convert these to f16.
-fn kvTypeSupported(t: ggml.impl.ggml_c.enum_ggml_type) bool {
+fn kvTypeSupported(t: ggml.types.ggml_type) bool {
     return switch (t) {
-        ggml.impl.ggml_c.GGML_TYPE_F32,
-        ggml.impl.ggml_c.GGML_TYPE_F16,
-        ggml.impl.ggml_c.GGML_TYPE_BF16,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_F8_E4M3,
+        ggml.types.GGML_TYPE_F32,
+        ggml.types.GGML_TYPE_F16,
+        ggml.types.GGML_TYPE_BF16,
+        ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_1,
+        ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q8_0,
+        ggml.types.GGML_TYPE_F8_E4M3,
         => true,
         else => false,
     };
@@ -541,13 +541,13 @@ fn kvTypeSupported(t: ggml.impl.ggml_c.enum_ggml_type) bool {
 /// with `kv_rows` (`src[5]`, `ggml_flash_attn_ext_rows`) takes the vector
 /// or MMA kernel, or none; one with an indexed bias the tile or vector
 /// kernel, for head size 128 (or 64 without softcap); any other bias none.
-fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKernel {
+fn getBestKernel(device: c_int, dst: *const ggml.types.ggml_tensor) BestKernel {
     const KQV = dst;
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const mask: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
-    const kv_rows: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[5];
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const mask: ?*const ggml.types.ggml_tensor = dst.src[3];
+    const kv_rows: ?*const ggml.types.ggml_tensor = dst.src[5];
 
     if (ggml.impl.flashAttnExtHasBias(dst) and !ggml.impl.flashAttnExtBiasIsIndexed(dst)) {
         return .none;
@@ -649,7 +649,7 @@ fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKe
         // the vec kernel reads quantized/bf16/f8 K/V in place, the MMA kernel would convert the whole cache to f16
         // only for K/V pairs with a compiled vec kernel, the f16 fallback of the vec kernel also converts the whole cache
         const vec_rows = @rem(n_kv, ggml.cuda.fattn_common.kq_stride) == 0 and
-            (K.type != ggml.impl.ggml_c.GGML_TYPE_F16 or V.type != ggml.impl.ggml_c.GGML_TYPE_F16) and K.type != ggml.impl.ggml_c.GGML_TYPE_F32 and V.type != ggml.impl.ggml_c.GGML_TYPE_F32 and
+            (K.type != ggml.types.GGML_TYPE_F16 or V.type != ggml.types.GGML_TYPE_F16) and K.type != ggml.types.GGML_TYPE_F32 and V.type != ggml.types.GGML_TYPE_F32 and
             Q.ne[1] == 1 and logit_softcap == 0.0 and getFattnVecCase(Q.ne[0], K.type, V.type) != null;
         if (vec_rows) {
             return .vec;
@@ -767,12 +767,12 @@ fn getBestKernel(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) BestKe
 /// - `dst`: a `GGML_OP_FLASH_ATTN_EXT` node.
 ///
 /// Return: the allocation size in bytes.
-pub fn getAllocSize(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) usize {
-    ggml.impl.assert(dst.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "dst->op == GGML_OP_FLASH_ATTN_EXT");
+pub fn getAllocSize(device: c_int, dst: *const ggml.types.ggml_tensor) usize {
+    ggml.impl.assert(dst.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "dst->op == GGML_OP_FLASH_ATTN_EXT");
 
-    const Q: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[0];
-    const K: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
-    const V: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[2];
+    const Q: ?*const ggml.types.ggml_tensor = dst.src[0];
+    const K: ?*const ggml.types.ggml_tensor = dst.src[1];
+    const V: ?*const ggml.types.ggml_tensor = dst.src[2];
 
     ggml.impl.assert(K != null, "K != nullptr");
     ggml.impl.assert(V != null, "V != nullptr");
@@ -789,8 +789,8 @@ pub fn getAllocSize(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) usi
         },
         .vec => {
             const f16_fallback = getFattnVecCase(Q.?.ne[0], K.?.type, V.?.type) == null;
-            need_f16_K = K.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 or f16_fallback;
-            need_f16_V = V.?.type == ggml.impl.ggml_c.GGML_TYPE_F32 or f16_fallback;
+            need_f16_K = K.?.type == ggml.types.GGML_TYPE_F32 or f16_fallback;
+            need_f16_V = V.?.type == ggml.types.GGML_TYPE_F32 or f16_fallback;
         },
         .none => {},
     }
@@ -801,7 +801,7 @@ pub fn getAllocSize(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) usi
 }
 
 /// Ports `ggml_cuda_flash_attn_ext` (fattn.cu:922 @1579b0254).
-pub fn flashAttnExt(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn flashAttnExt(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     ggml.cuda.common.setDevice(ctx.device);
     switch (getBestKernel(ggml.cuda.common.getDevice(), dst)) {
         .none => ggml.impl.abort("fatal error"),
@@ -812,6 +812,6 @@ pub fn flashAttnExt(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_
 }
 
 /// Ports `ggml_cuda_flash_attn_ext_supported` (fattn.cu:939 @1579b0254).
-pub fn supported(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn supported(device: c_int, dst: *const ggml.types.ggml_tensor) bool {
     return getBestKernel(device, dst) != .none;
 }

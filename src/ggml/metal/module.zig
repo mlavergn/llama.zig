@@ -3,17 +3,16 @@
 //! **Not a port.** It re-exports the pieces so siblings reach each other
 //! through one import, per the project's barrel convention.
 //!
-//! # What stays Objective-C
-//!
-//! `ggml-metal-device.m` and `ggml-metal-context.m` (3,091 lines) are
-//! never ported. The boundary between them and this
-//! directory is a pure C ABI, measured: the `.m` files need 9 symbols
-//! from the C++ group and provide 57 to it, none of them C++-linkage.
+//! `device.zig` and `context.zig` port the two Objective-C files
+//! (`ggml-metal-device.m`, `ggml-metal-context.m`) over the Objective-C
+//! runtime; `device_c.zig` is the C surface between them and the rest.
 
 const std = @import("std");
 
 pub const backend = @import("backend.zig");
 pub const common = @import("common.zig");
+pub const context = @import("context.zig");
+pub const device = @import("device.zig");
 pub const device_c = @import("device_c.zig");
 pub const fusion = @import("fusion.zig");
 pub const impl_c = @import("impl_c.zig");

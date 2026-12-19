@@ -25,7 +25,7 @@ LINT_FILES := $(filter-out $(LINT_EXCLUDE),build.zig $(shell find $(LINT_DIRS) -
 
 .DEFAULT_GOAL := build
 
-.PHONY: test distclean build cli llama.cpp graph-diff sched-diff ops-diff repack-diff sampler-diff host-arms-diff vk-toolchain vk-repro vk-builds vk-backend-diff vk-node-diff vk-ops-diff vk-push-layout vk-parity-cli blas-builds blas-diff blas-node-diff x86-quants-diff x86-repack-diff x86-ops-diff x86-node-diff x86-gates win-host-diffs libcxx-diff regex-diff json-diff schema-diff peg-diff chat-msg-diff chat-parse-diff spec-diff server-diff server-task-diff server-core-consumer http-diff unicode-diff vocab-diff arch-diff loader-diff batch-diff chat-diff jinja-diff context-diff moe-slru-diff arch-fixtures arch-model-diff mtp-diff gemma4-assistant-diff adapter-diff api-diff abi-check tuning-diff struct-layout metal-diff metal-ops-diff backend-ops parity-cli cnv-diff fit-diff tools-diff parity-port parity-port-cpu node-diff cuda-ops-diff cuda-node-diff cuda-backend-diff cuda-parity-cli cuda-require-linux port oneshot chat ref ref-chat web ui validate xcframework xcframework-check perf perf-cpu
+.PHONY: test distclean build cli llama.cpp graph-diff sched-diff ops-diff repack-diff sampler-diff host-arms-diff vk-toolchain vk-gen-diff vk-repro vk-builds vk-backend-diff vk-node-diff vk-ops-diff vk-push-layout vk-parity-cli blas-builds blas-diff blas-node-diff x86-quants-diff x86-repack-diff x86-ops-diff x86-node-diff x86-gates win-host-diffs libcxx-diff regex-diff json-diff schema-diff peg-diff chat-msg-diff chat-parse-diff spec-diff server-diff server-task-diff server-core-consumer http-diff unicode-diff vocab-diff arch-diff loader-diff batch-diff chat-diff jinja-diff context-diff moe-slru-diff arch-fixtures arch-model-diff mtp-diff gemma4-assistant-diff adapter-diff api-diff abi-check tuning-diff struct-layout metal-diff metal-ops-diff backend-ops parity-cli cnv-diff fit-diff tools-diff parity-port parity-port-cpu node-diff cuda-ops-diff cuda-node-diff cuda-backend-diff cuda-parity-cli cuda-require-linux port oneshot chat ref ref-chat web check-carried validate xcframework xcframework-check perf perf-cpu
 
 MODEL   ?= Qwen3.5-2B-Q4_K_M.gguf
 # `make oneshot` / `make chat` models: the zigtrain base and SFT models
@@ -93,13 +93,9 @@ dist:
 # Checks
 #
 
-# The web UI bundle both llama-servers embed (-Dui; build/ui.zig): upstream's
-# ui/apps/chat, built with npm by llama.cpp.zmake's `make ui` into its .ui/dist,
-# once. Delete that directory to rebuild it. `npm run build` is not
-# reproducible, so both sides of a gate always embed this one bundle.
-UI_DIST ?= llama.cpp.zmake/.ui/dist
-ui:
-	@test -f $(UI_DIST)/index.html || $(MAKE) -C llama.cpp.zmake ui
+# The web UI (-Dui, default off; build/ui.zig): upstream's ui/ sources,
+# carried in tools/server/ui, built with npm into the build cache and
+# embedded in both llama-servers. Needs Node and npm.
 
 # The CUDA gates. Linux with nvcc and an NVIDIA
 # GPU only: the Mac has neither, and Metal's gates cannot run on the CUDA
@@ -143,8 +139,8 @@ chat: cli
 PORT ?= 8080
 OPEN ?= $(if $(filter Darwin,$(shell uname -s)),open,xdg-open)
 
-web: ui
-	zig build tools --release=fast -Dui=$(UI_DIST)
+web:
+	zig build tools --release=fast -Dui
 	@( for i in $$(seq 1 600); do \
 	     curl -sf -o /dev/null http://127.0.0.1:$(PORT)/health && { $(OPEN) http://127.0.0.1:$(PORT)/; exit 0; }; \
 	     kill -0 $$$$ 2>/dev/null || exit 0; sleep 0.5; \

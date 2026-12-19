@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_gemma3`'s `load_arch_hparams` (models/gemma3.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -112,7 +113,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
 
     // Important: do not scale raw embeddings input (encoded image embeddings):
     // `build_inp_embd` scales the token rows only.
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbdScaled(model.tok_embd.?, stdlib.libm.sqrtfInt(b.n_embd));
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbdScaled(model.tok_embd.?, stdlib.libm.sqrtfInt(b.n_embd));
     b.cb(inpL, "inp_scaled", -1);
 
     // The positions.
@@ -153,18 +154,18 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
             b.cb(Vcur, "Vcur", il);
 
             // https://github.com/google/gemma_pytorch/blob/014acb7ac4563a5f77c76d7ff98f31b568c16508/gemma/model.py#L315
-            Qcur = llama.impl.llama_c.ggml_scale(ctx, Qcur, hp.f_attention_scale);
+            Qcur = ggml.ops.ggml_scale(ctx, Qcur, hp.f_attention_scale);
 
             cur = b.buildAttn(inp_attn, layer.wo, null, Qcur, Kcur, Vcur, null, null, null, 1.0, il);
         }
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
         }
         cur = b.buildNorm(cur, layer.attn_post_norm, null, .rms, il);
         b.cb(cur, "attn_post_norm", il);
 
-        const sa_out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        const sa_out: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
         b.cb(sa_out, "sa_out", il);
 
         cur = b.buildNorm(sa_out, layer.ffn_norm, null, .rms, il);
@@ -178,7 +179,7 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, -1);
         b.cb(cur, "ffn_post_norm", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, sa_out);
+        cur = ggml.ops.ggml_add(ctx, cur, sa_out);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
@@ -197,9 +198,9 @@ fn buildGraph(comptime iswa: bool, model: *const llama.model.Model, b: *const ll
     cur = b.buildLoraMm(model.output.?, cur);
 
     if (hp.f_final_logit_softcapping != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
-        cur = llama.impl.llama_c.ggml_tanh(ctx, cur);
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
+        cur = ggml.ops.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
+        cur = ggml.ops.ggml_tanh(ctx, cur);
+        cur = ggml.ops.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
     }
 
     b.cb(cur, "result_output", -1);

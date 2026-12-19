@@ -15,16 +15,17 @@
 # -D set, so its declarations match.
 #
 # Usage: testing/scripts/tuning-diff
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast (ggml's module graph)
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-LIB="${METAL_DIFF_LIB:-zig-out/lib/libggml.a}"
-[ -f "$LIB" ] || { echo "missing $LIB -- run 'zig build reference --release=fast'" >&2; exit 2; }
-
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+
+# The port is compiled into each driver from source (testing/scripts/platform-libs,
+# `port_exe`).
+. testing/scripts/platform-libs
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 CXX=(zig c++ -mcpu=baseline -std=c++17 -w -O2
@@ -54,9 +55,8 @@ echo "reference: $n entry points renamed to ref_*"
 # its declarations of *our* names too, so both sides of every comparison
 # call the reference and the gate passes unconditionally. That is exactly
 # what happened first time: four injected faults all passed.
-"${CXX[@]}" testing/harness/tuning_diff.cpp "$tmp/ref_tuning.o" "$LIB" \
-    -o "$tmp/tuning_diff" \
-    -lc++ \
+port_exe "$tmp/tuning_diff" ggml -mcpu baseline -OReleaseFast \
+    -cflags "${CXX[@]:3}" -- testing/harness/tuning_diff.cpp "$tmp/ref_tuning.o" \
     -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
     -F "$SDK/System/Library/Frameworks" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -30 "$tmp/berr" >&2; exit 1; }

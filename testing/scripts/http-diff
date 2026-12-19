@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
 if [ -z "${HTTP_DIFF_NO_BUILD:-}" ]; then
-    zig build http-diff-bins --release=fast || { echo "FAIL: could not build the harnesses" >&2; exit 1; }
+    testing/scripts/sync-build http-diff-bins --release=fast || { echo "FAIL: could not build the harnesses" >&2; exit 1; }
 fi
 for b in http_ref http_port; do
     [ -x "zig-out/http-diff/$b" ] || { echo "FAIL: zig-out/http-diff/$b is missing" >&2; exit 1; }

@@ -181,10 +181,10 @@ inline fn hsum(v: VF) f32 {
 // against `vec.o`. 65,536 entries each, one per `f16` bit pattern.
 
 /// Ports `ggml_table_gelu_f16` (vec.cpp:6 @1579b0254).
-pub export var ggml_table_gelu_f16: [1 << 16]ggml.impl.ggml_c.ggml_fp16_t = undefined;
+pub export var ggml_table_gelu_f16: [1 << 16]ggml.types.ggml_fp16_t = undefined;
 
 /// Ports `ggml_table_gelu_quick_f16` (vec.cpp:9 @1579b0254).
-pub export var ggml_table_gelu_quick_f16: [1 << 16]ggml.impl.ggml_c.ggml_fp16_t = undefined;
+pub export var ggml_table_gelu_quick_f16: [1 << 16]ggml.types.ggml_fp16_t = undefined;
 
 // -----------------------------------------------------------------------------
 // Dot products
@@ -259,9 +259,9 @@ pub fn ggml_vec_dot_bf16(
     n: c_int,
     s: *f32,
     bs: usize,
-    x: [*]ggml.impl.ggml_c.ggml_bf16_t,
+    x: [*]ggml.types.ggml_bf16_t,
     bx: usize,
-    y: [*]ggml.impl.ggml_c.ggml_bf16_t,
+    y: [*]ggml.types.ggml_bf16_t,
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
@@ -277,7 +277,7 @@ pub fn ggml_vec_dot_bf16(
         const V16 = @Vector(16, f32);
         // `LOAD`: widen sixteen `bf16` by a 16-bit shift, exactly.
         const load = struct {
-            inline fn f(p: [*]ggml.impl.ggml_c.ggml_bf16_t) V16 {
+            inline fn f(p: [*]ggml.types.ggml_bf16_t) V16 {
                 const p16: [*]const u16 = @ptrCast(p);
                 const h: @Vector(16, u16) = p16[0..16].*;
                 return @bitCast(@as(@Vector(16, u32), h) << @splat(16));
@@ -296,7 +296,7 @@ pub fn ggml_vec_dot_bf16(
         const V8 = @Vector(8, f32);
         // `LOAD`: widen eight `bf16` by a 16-bit shift, exactly.
         const load = struct {
-            inline fn f(p: [*]ggml.impl.ggml_c.ggml_bf16_t) V8 {
+            inline fn f(p: [*]ggml.types.ggml_bf16_t) V8 {
                 const p16: [*]const u16 = @ptrCast(p);
                 const h: @Vector(8, u16) = p16[0..8].*;
                 return @bitCast(@as(@Vector(8, u32), h) << @splat(16));
@@ -339,9 +339,9 @@ pub fn ggml_vec_dot_f16(
     n: c_int,
     s: *f32,
     bs: usize,
-    x: [*]ggml.impl.ggml_c.ggml_fp16_t,
+    x: [*]ggml.types.ggml_fp16_t,
     bx: usize,
-    y: [*]ggml.impl.ggml_c.ggml_fp16_t,
+    y: [*]ggml.types.ggml_fp16_t,
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
@@ -401,7 +401,7 @@ pub fn ggml_vec_dot_f16_f32(
     n: c_int,
     s: *f32,
     bs: usize,
-    x: [*]const ggml.impl.ggml_c.ggml_fp16_t,
+    x: [*]const ggml.types.ggml_fp16_t,
     bx: usize,
     y: [*]const f32,
     by: usize,
@@ -421,7 +421,7 @@ pub fn ggml_vec_dot_f16_f32(
         const L = if (x86_arm == .avx512) 16 else 8;
         const V = @Vector(L, f32);
         const load = struct {
-            inline fn h(p: [*]const ggml.impl.ggml_c.ggml_fp16_t) V {
+            inline fn h(p: [*]const ggml.types.ggml_fp16_t) V {
                 var r: V = undefined;
                 inline for (0..L) |k| r[k] = ggml.impl.fp16ToFp32(p[k]);
                 return r;

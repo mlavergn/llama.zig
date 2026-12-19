@@ -17,24 +17,24 @@
 # sizeof, alignof, every offsetof, and every field's width.
 #
 # Usage: testing/scripts/struct-layout
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast (ggml's module graph)
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-LIB="${METAL_DIFF_LIB:-zig-out/lib/libggml.a}"
-[ -f "$LIB" ] || { echo "missing $LIB -- run 'zig build reference --release=fast'" >&2; exit 2; }
-
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+
+# The port is compiled into each driver from source (testing/scripts/platform-libs,
+# `port_exe`).
+. testing/scripts/platform-libs
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 
 build_harness() {
-    zig c++ -mcpu=baseline "$1" "$LIB" -o "$2" \
-        -std=c++17 -w -O2 \
+    port_exe "$2" ggml -mcpu baseline -OReleaseFast \
         -I llama.cpp/ggml/include -I llama.cpp/ggml/src -I llama.cpp/ggml/src/ggml-metal \
-        -lc++ \
+        -cflags -std=c++17 -w -O2 -- "$1" \
         -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
         -F "$SDK/System/Library/Frameworks" 2>"$tmp/err" \
         || { echo "FAIL: could not build $1" >&2; head -20 "$tmp/err" >&2; exit 1; }
@@ -44,10 +44,9 @@ build_harness testing/harness/kargs_layout.cpp "$tmp/kargs"
 "$tmp/kargs" || exit 1
 echo
 
-zig c++ -mcpu=baseline testing/harness/struct_layout.cpp "$LIB" -o "$tmp/layout" \
-    -std=c++17 -w -O2 \
+port_exe "$tmp/layout" ggml -mcpu baseline -OReleaseFast \
     -I llama.cpp/ggml/include -I llama.cpp/ggml/src -I llama.cpp/ggml/src/ggml-metal \
-    -lc++ \
+    -cflags -std=c++17 -w -O2 -- testing/harness/struct_layout.cpp \
     -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
     -F "$SDK/System/Library/Frameworks" 2>"$tmp/err" \
     || { echo "FAIL: could not build the layout harness" >&2; head -20 "$tmp/err" >&2; exit 1; }

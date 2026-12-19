@@ -39,8 +39,15 @@ const std = @import("std");
 const stdlib = @import("stdlib");
 const input_tensor_order = @import("input_tensor_order.zig");
 const llama = @import("llama");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
 
-extern fn _Z18llama_log_internal14ggml_log_levelPKcz(level: llama.impl.llama_c.enum_ggml_log_level, format: [*:0]const u8, ...) void;
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
+extern fn _Z18llama_log_internal14ggml_log_levelPKcz(level: ggml.types.ggml_log_level, format: [*:0]const u8, ...) void;
 
 /// The scratch directory `main` was given.
 var tmp_dir: []const u8 = "";
@@ -69,7 +76,7 @@ fn embedCopy(path: [:0]const u8, offset: usize) [:0]const u8 {
 
 /// `llama_model_load_from_file_ptr` on both sides, each reading its own
 /// handle positioned `offset` bytes in.
-fn filePtrLoad(label: []const u8, path: [:0]const u8, offset: c_long, mp: llama.impl.llama_c.struct_llama_model_params) void {
+fn filePtrLoad(label: []const u8, path: [:0]const u8, offset: c_long, mp: llama.api.types.llama_model_params) void {
     var la: std.ArrayList(u8) = .empty;
     defer la.deinit(std.heap.c_allocator);
     var lb: std.ArrayList(u8) = .empty;
@@ -81,7 +88,7 @@ fn filePtrLoad(label: []const u8, path: [:0]const u8, offset: c_long, mp: llama.
     _ = stdlib.libc.fseek(fa, offset, 0);
     _ = stdlib.libc.fseek(fb, offset, 0);
     rec = &la;
-    const rm = llama.impl.llama_c.llama_model_load_from_file_ptr(@ptrCast(@alignCast(fa)), mp);
+    const rm = reference.c("llama_model_load_from_file_ptr")(@ptrCast(@alignCast(fa)), mp);
     rec = &lb;
     const pm = F(.port, "llama_model_load_from_file_ptr")(@ptrCast(@alignCast(fb)), mp);
     rec = null;
@@ -115,8 +122,8 @@ const port_mods = .{ llama.api.llama, llama.api.model, llama.api.vocab, llama.ap
 
 /// The function `name` on side `s`: `llama.h`'s, or the port's, which must
 /// have exactly the translated type.
-fn F(comptime s: Side, comptime name: []const u8) *const @TypeOf(@field(llama.impl.llama_c, name)) {
-    if (s == .ref) return &@field(llama.impl.llama_c, name);
+fn F(comptime s: Side, comptime name: []const u8) *const reference.Fn(name) {
+    if (s == .ref) return reference.c(name);
     inline for (port_mods) |m| {
         if (@hasDecl(m, name)) return &@field(m, name);
     }
@@ -128,7 +135,7 @@ fn F(comptime s: Side, comptime name: []const u8) *const @TypeOf(@field(llama.im
 
 var rec: ?*std.ArrayList(u8) = null;
 
-fn logCb(_: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(_: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     const r = rec orelse return;
     r.appendSlice(std.heap.c_allocator, std.mem.span(@as([*:0]const u8, @ptrCast(text)))) catch unreachable;
 }
@@ -303,17 +310,17 @@ fn sameDeath(name: []const u8, ref: *const fn (usize) void, port: *const fn (usi
 
 fn staticScript(comptime s: Side, out: *std.ArrayList(u8)) void {
     // Names.
-    for ([_]llama.impl.llama_c.enum_llama_flash_attn_type{ llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO, llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_DISABLED, llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_ENABLED }) |t| {
+    for ([_]llama.api.types.llama_flash_attn_type{ llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO, llama.api.types.LLAMA_FLASH_ATTN_TYPE_DISABLED, llama.api.types.LLAMA_FLASH_ATTN_TYPE_ENABLED }) |t| {
         w(out, "flash_attn_type_name {d} {s}", .{ t, str(F(s, "llama_flash_attn_type_name")(t)) });
     }
-    var lm: llama.impl.llama_c.enum_llama_load_mode = 0;
-    while (lm <= llama.impl.llama_c.LLAMA_LOAD_MODE_DIRECT_IO) : (lm += 1) {
+    var lm: llama.api.types.llama_load_mode = 0;
+    while (lm <= llama.api.types.LLAMA_LOAD_MODE_DIRECT_IO) : (lm += 1) {
         const n = F(s, "llama_load_mode_name")(lm);
         w(out, "load_mode_name {d} {s} -> {d}", .{ lm, str(n), F(s, "llama_load_mode_from_str")(n) });
     }
     var ft: c_uint = 0;
     while (ft < 64) : (ft += 1) {
-        w(out, "ftype_name {d} {s} | {s}", .{ ft, str(F(s, "llama_ftype_name")(ft)), str(F(s, "llama_ftype_name")(ft | llama.impl.llama_c.LLAMA_FTYPE_GUESSED)) });
+        w(out, "ftype_name {d} {s} | {s}", .{ ft, str(F(s, "llama_ftype_name")(ft)), str(F(s, "llama_ftype_name")(ft | llama.api.types.LLAMA_FTYPE_GUESSED)) });
     }
     for ([_]c_uint{ 999, 1023, 2048, 0xffffffff, 0xfffffbff }) |v| w(out, "ftype_name {d} {s}", .{ v, str(F(s, "llama_ftype_name")(v)) });
     var mk: c_uint = 0;
@@ -343,7 +350,7 @@ fn staticScript(comptime s: Side, out: *std.ArrayList(u8)) void {
     splitScript(s, out);
     batchScript(s, out);
 
-    F(s, "llama_numa_init")(llama.impl.llama_c.GGML_NUMA_STRATEGY_DISABLED);
+    F(s, "llama_numa_init")(ggml.cpu.defs.GGML_NUMA_STRATEGY_DISABLED);
     F(s, "llama_backend_free")();
     F(s, "llama_backend_init")();
     w(out, "time_us positive {}", .{F(s, "llama_time_us")() > 0});
@@ -366,7 +373,7 @@ fn splitScript(comptime s: Side, out: *std.ArrayList(u8)) void {
     // Prefixes: a real split name for each (no, count), and near misses.
     var path_buf: [512]u8 = undefined;
     for (prefixes) |p| for (nos) |no| for (counts) |cnt| {
-        const n = llama.impl.llama_c.snprintf(&path_buf, path_buf.len, "%s-%05d-of-%05d.gguf", p.ptr, no +% 1, cnt);
+        const n = stdlib.libc.snprintf(&path_buf, path_buf.len, "%s-%05d-of-%05d.gguf", p.ptr, no +% 1, cnt);
         if (n <= 0 or n >= path_buf.len) continue;
         const real = path_buf[0..@intCast(n) :0];
         for ([_]i32{ no, no +% 1 }) |ask| for (lens) |len| {
@@ -387,10 +394,10 @@ fn splitScript(comptime s: Side, out: *std.ArrayList(u8)) void {
 }
 
 fn batchScript(comptime s: Side, out: *std.ArrayList(u8)) void {
-    var toks = [_]llama.impl.llama_c.llama_token{ 1, 2, 3 };
+    var toks = [_]llama.api.types.llama_token{ 1, 2, 3 };
     const one = F(s, "llama_batch_get_one")(&toks, 3);
     w(out, "get_one n {d} token {} embd {} pos {} n_seq_id {} seq_id {} logits {}", .{
-        one.n_tokens, one.token == @as([*c]llama.impl.llama_c.llama_token, &toks), one.embd == null, one.pos == null, one.n_seq_id == null, one.seq_id == null, one.logits == null,
+        one.n_tokens, one.token == @as([*c]llama.api.types.llama_token, &toks), one.embd == null, one.pos == null, one.n_seq_id == null, one.seq_id == null, one.logits == null,
     });
     const shapes = [_][3]i32{ .{ 0, 0, 1 }, .{ 1, 0, 1 }, .{ 5, 0, 2 }, .{ 3, 8, 1 }, .{ 512, 0, 4 }, .{ 2, 4, 0 } };
     for (shapes) |sh| {
@@ -407,13 +414,13 @@ fn batchScript(comptime s: Side, out: *std.ArrayList(u8)) void {
         // Each side frees what the other allocated: both are malloc.
         F(if (s == .ref) .port else .ref, "llama_batch_free")(b);
     }
-    F(s, "llama_batch_free")(std.mem.zeroes(llama.impl.llama_c.llama_batch));
+    F(s, "llama_batch_free")(std.mem.zeroes(llama.api.types.llama_batch));
 }
 
 // -----------------------------------------------------------------------------
 // Chat templates
 
-const conversation = [_]llama.impl.llama_c.llama_chat_message{
+const conversation = [_]llama.api.types.llama_chat_message{
     .{ .role = "system", .content = "You are a helpful assistant. Réponds en français." },
     .{ .role = "user", .content = "Hello! What is 2+2?\n" },
     .{ .role = "assistant", .content = "  It is 4.  " },
@@ -425,7 +432,7 @@ fn chatScript(comptime s: Side, out: *std.ArrayList(u8), tmpls: []const ?[:0]con
     for (tmpls) |t| {
         const tp: [*c]const u8 = if (t) |x| x.ptr else null;
         for ([_]usize{ 0, 1, 2, 4 }) |n_msg| for ([_]bool{ false, true }) |add_ass| {
-            const msgs: [*c]const llama.impl.llama_c.llama_chat_message = if (n_msg == 0) null else &conversation;
+            const msgs: [*c]const llama.api.types.llama_chat_message = if (n_msg == 0) null else &conversation;
             const r = apply(tp, msgs, n_msg, add_ass, null, 0);
             w(out, "apply '{s}' n {d} ass {} -> {d}", .{ if (t) |x| x[0..@min(x.len, 40)] else "(null)", n_msg, add_ass, r });
             if (r < 0) continue;
@@ -448,9 +455,9 @@ fn chatScript(comptime s: Side, out: *std.ArrayList(u8), tmpls: []const ?[:0]con
 // -----------------------------------------------------------------------------
 // Logging
 
-var cap_level: llama.impl.llama_c.enum_ggml_log_level = 0;
+var cap_level: ggml.types.ggml_log_level = 0;
 
-fn capLevel(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, ud: ?*anyopaque) callconv(.c) void {
+fn capLevel(level: ggml.types.ggml_log_level, text: [*c]const u8, ud: ?*anyopaque) callconv(.c) void {
     cap_level = level;
     logCb(level, text, ud);
 }
@@ -464,17 +471,17 @@ fn logScript(comptime s: Side, out: *std.ArrayList(u8)) void {
 
     var tag: u8 = 1;
     F(s, "llama_log_set")(capLevel, &tag);
-    var cb: llama.impl.llama_c.ggml_log_callback = null;
+    var cb: ggml.types.ggml_log_callback = null;
     var ud: ?*anyopaque = null;
     F(s, "llama_log_get")(&cb, &ud);
-    w(out, "get after set: cb {} ud {}", .{ cb == @as(llama.impl.llama_c.ggml_log_callback, capLevel), ud == @as(?*anyopaque, &tag) });
+    w(out, "get after set: cb {} ud {}", .{ cb == @as(ggml.types.ggml_log_callback, capLevel), ud == @as(?*anyopaque, &tag) });
     // Through the other side's getter: both read ggml's.
     F(if (s == .ref) .port else .ref, "llama_log_get")(&cb, &ud);
-    w(out, "other get: cb {} ud {}", .{ cb == @as(llama.impl.llama_c.ggml_log_callback, capLevel), ud == @as(?*anyopaque, &tag) });
+    w(out, "other get: cb {} ud {}", .{ cb == @as(ggml.types.ggml_log_callback, capLevel), ud == @as(?*anyopaque, &tag) });
 
     const long = rep('y', 300);
     const msgs = [_][:0]const u8{ "", "x", rep('a', 126), rep('a', 127), rep('a', 128), rep('a', 129), long };
-    for (msgs) |m| for ([_]c_uint{ llama.impl.llama_c.GGML_LOG_LEVEL_NONE, llama.impl.llama_c.GGML_LOG_LEVEL_DEBUG, llama.impl.llama_c.GGML_LOG_LEVEL_INFO, llama.impl.llama_c.GGML_LOG_LEVEL_WARN, llama.impl.llama_c.GGML_LOG_LEVEL_ERROR, llama.impl.llama_c.GGML_LOG_LEVEL_CONT }) |lvl| {
+    for (msgs) |m| for ([_]c_uint{ ggml.types.GGML_LOG_LEVEL_NONE, ggml.types.GGML_LOG_LEVEL_DEBUG, ggml.types.GGML_LOG_LEVEL_INFO, ggml.types.GGML_LOG_LEVEL_WARN, ggml.types.GGML_LOG_LEVEL_ERROR, ggml.types.GGML_LOG_LEVEL_CONT }) |lvl| {
         mine.clearRetainingCapacity();
         cap_level = 99;
         if (s == .ref) {
@@ -488,34 +495,34 @@ fn logScript(comptime s: Side, out: *std.ArrayList(u8)) void {
     F(s, "llama_log_set")(null, null);
     F(s, "llama_log_get")(&cb, &ud);
     w(out, "get after null: cb null {} ud null {}", .{ cb == null, ud == null });
-    if (s == .port) w(out, "default restored {}", .{llama.log.g_logger_state.log_callback == @as(llama.impl.llama_c.ggml_log_callback, llama.log.callbackDefault)}) else w(out, "default restored true", .{});
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    if (s == .port) w(out, "default restored {}", .{llama.log.g_logger_state.log_callback == @as(ggml.types.ggml_log_callback, llama.log.callbackDefault)}) else w(out, "default restored true", .{});
+    reference.c("llama_log_set")(logCb, null);
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.ggml_log_set(logCb, null);
+    reference.c("ggml_log_set")(logCb, null);
 }
 
 fn refDefaultLog(_: usize) void {
-    llama.impl.llama_c.llama_log_set(null, null);
-    _Z18llama_log_internal14ggml_log_levelPKcz(llama.impl.llama_c.GGML_LOG_LEVEL_INFO, "x:1: to stderr %d\n", @as(c_int, 7));
-    llama.impl.llama_c.ggml_abort("x", 1, "done");
+    reference.c("llama_log_set")(null, null);
+    _Z18llama_log_internal14ggml_log_levelPKcz(ggml.types.GGML_LOG_LEVEL_INFO, "x:1: to stderr %d\n", @as(c_int, 7));
+    reference.c("ggml_abort")("x", 1, "done");
 }
 
 fn portDefaultLog(_: usize) void {
     llama.api.impl.llama_log_set(null, null);
-    llama.log.logInternal(llama.impl.llama_c.GGML_LOG_LEVEL_INFO, "x:1: to stderr %d\n", .{@as(c_int, 7)});
-    llama.impl.llama_c.ggml_abort("x", 1, "done");
+    llama.log.logInternal(ggml.types.GGML_LOG_LEVEL_INFO, "x:1: to stderr %d\n", .{@as(c_int, 7)});
+    reference.c("ggml_abort")("x", 1, "done");
 }
 
 // -----------------------------------------------------------------------------
 // Models
 
-extern fn _Z24llama_model_get_tok_embdPK11llama_modelPf(model: ?*const llama.impl.llama_c.struct_llama_model, out: ?[*]f32) u32;
-extern fn _Z29llama_model_get_tok_embd_rowsPK11llama_modelPKijPf(model: ?*const llama.impl.llama_c.struct_llama_model, tokens: ?[*]const llama.impl.llama_c.llama_token, n_tokens: u32, out: ?[*]f32) u32;
-extern fn _Z26llama_model_n_tokens_delayPK11llama_model(model: ?*const llama.impl.llama_c.struct_llama_model) u32;
+extern fn _Z24llama_model_get_tok_embdPK11llama_modelPf(model: ?*const llama.api.types.llama_model, out: ?[*]f32) u32;
+extern fn _Z29llama_model_get_tok_embd_rowsPK11llama_modelPKijPf(model: ?*const llama.api.types.llama_model, tokens: ?[*]const llama.api.types.llama_token, n_tokens: u32, out: ?[*]f32) u32;
+extern fn _Z26llama_model_n_tokens_delayPK11llama_model(model: ?*const llama.api.types.llama_model) u32;
 
 /// `llama-ext.h`'s token-embedding reads and `llama_model_n_tokens_delay`,
 /// which have C++ linkage in the reference.
-fn extScript(comptime s: Side, out: *std.ArrayList(u8), mc: ?*const llama.impl.llama_c.struct_llama_model) void {
+fn extScript(comptime s: Side, out: *std.ArrayList(u8), mc: ?*const llama.api.types.llama_model) void {
     const tok_embd = if (s == .ref) _Z24llama_model_get_tok_embdPK11llama_modelPf else llama.api.model.llama_model_get_tok_embd;
     const rows = if (s == .ref) _Z29llama_model_get_tok_embd_rowsPK11llama_modelPKijPf else llama.api.model.llama_model_get_tok_embd_rows;
     const delay = if (s == .ref) _Z26llama_model_n_tokens_delayPK11llama_model else llama.api.model.llama_model_n_tokens_delay;
@@ -528,7 +535,7 @@ fn extScript(comptime s: Side, out: *std.ArrayList(u8), mc: ?*const llama.impl.l
     const n_vocab = F(s, "llama_vocab_n_tokens")(F(s, "llama_model_get_vocab")(mc));
     const n_embd: usize = @intCast(@max(F(s, "llama_model_n_embd")(mc), 1));
     var dst: [8 * 8192]f32 = undefined;
-    const lists = [_][]const llama.impl.llama_c.llama_token{
+    const lists = [_][]const llama.api.types.llama_token{
         &.{0},
         &.{ 1, 0, 1 },
         &.{ n_vocab - 1, 3 },
@@ -546,8 +553,8 @@ fn extScript(comptime s: Side, out: *std.ArrayList(u8), mc: ?*const llama.impl.l
     w(out, "tok_embd_rows null out {d}", .{rows(mc, lists[0].ptr, 1, null)});
 }
 
-fn modelScript(comptime s: Side, out: *std.ArrayList(u8), m: ?*llama.impl.llama_c.struct_llama_model) void {
-    const mc: ?*const llama.impl.llama_c.struct_llama_model = m;
+fn modelScript(comptime s: Side, out: *std.ArrayList(u8), m: ?*llama.api.types.llama_model) void {
+    const mc: ?*const llama.api.types.llama_model = m;
     extScript(s, out, mc);
     w(out, "vocab non-null {}", .{F(s, "llama_model_get_vocab")(mc) != null});
     {
@@ -635,7 +642,7 @@ fn modelScript(comptime s: Side, out: *std.ArrayList(u8), m: ?*llama.impl.llama_
 // -----------------------------------------------------------------------------
 // Vocabularies
 
-fn vocabScalars(comptime s: Side, out: *std.ArrayList(u8), v: ?*const llama.impl.llama_c.struct_llama_vocab) void {
+fn vocabScalars(comptime s: Side, out: *std.ArrayList(u8), v: ?*const llama.api.types.llama_vocab) void {
     const names = .{
         "llama_vocab_bos",     "llama_vocab_eos",      "llama_vocab_eot",     "llama_vocab_sep",
         "llama_vocab_nl",      "llama_vocab_pad",      "llama_vocab_mask",    "llama_vocab_fim_pre",
@@ -654,30 +661,30 @@ fn vocabScalars(comptime s: Side, out: *std.ArrayList(u8), v: ?*const llama.impl
     w(out, "suppress null-count null {}", .{F(s, "llama_vocab_get_suppress_tokens")(v, null) == null});
 }
 
-fn tokenToPiece(comptime s: Side, v: ?*const llama.impl.llama_c.struct_llama_vocab, tok: llama.impl.llama_c.llama_token, b: []u8, len: i32, lstrip: i32, special: bool) i32 {
+fn tokenToPiece(comptime s: Side, v: ?*const llama.api.types.llama_vocab, tok: llama.api.types.llama_token, b: []u8, len: i32, lstrip: i32, special: bool) i32 {
     return F(s, "llama_token_to_piece")(v, tok, if (len == 0) null else b.ptr, len, lstrip, special);
 }
 
 /// Every token, both sides at once.
-fn checkTokens(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_vocab, pv: ?*const llama.impl.llama_c.struct_llama_vocab) void {
-    const n: i32 = llama.impl.llama_c.llama_vocab_n_tokens(rv);
-    const is_rwkv = llama.impl.llama_c.llama_vocab_type(rv) == llama.impl.llama_c.LLAMA_VOCAB_TYPE_RWKV;
+fn checkTokens(name: []const u8, rv: ?*const llama.api.types.llama_vocab, pv: ?*const llama.api.types.llama_vocab) void {
+    const n: i32 = reference.c("llama_vocab_n_tokens")(rv);
+    const is_rwkv = reference.c("llama_vocab_type")(rv) == llama.api.types.LLAMA_VOCAB_TYPE_RWKV;
     var ba: [512]u8 = undefined;
     var bb: [512]u8 = undefined;
     var t: i32 = 0;
     while (t < n) : (t += 1) {
         checks += 1;
-        const ta = str(llama.impl.llama_c.llama_vocab_get_text(rv, t));
+        const ta = str(reference.c("llama_vocab_get_text")(rv, t));
         const tb = str(F(.port, "llama_vocab_get_text")(pv, t));
         if (!std.mem.eql(u8, ta, tb)) fail("{s}: token {d} text differs", .{ name, t });
-        const sa: u32 = @bitCast(llama.impl.llama_c.llama_vocab_get_score(rv, t));
+        const sa: u32 = @bitCast(reference.c("llama_vocab_get_score")(rv, t));
         if (sa != @as(u32, @bitCast(F(.port, "llama_vocab_get_score")(pv, t))))
             fail("{s}: token {d} score differs", .{ name, t });
-        const aa = llama.impl.llama_c.llama_vocab_get_attr(rv, t);
+        const aa = reference.c("llama_vocab_get_attr")(rv, t);
         if (aa != F(.port, "llama_vocab_get_attr")(pv, t)) fail("{s}: token {d} attr differs", .{ name, t });
-        const ea = llama.impl.llama_c.llama_vocab_is_eog(rv, t);
+        const ea = reference.c("llama_vocab_is_eog")(rv, t);
         if (ea != F(.port, "llama_vocab_is_eog")(pv, t)) fail("{s}: token {d} eog differs", .{ name, t });
-        const ca = llama.impl.llama_c.llama_vocab_is_control(rv, t);
+        const ca = reference.c("llama_vocab_is_control")(rv, t);
         if (ca != F(.port, "llama_vocab_is_control")(pv, t)) fail("{s}: token {d} control differs", .{ name, t });
 
         for ([_]bool{ false, true }) |special| for ([_]i32{ 0, 1, 3 }) |lstrip| {
@@ -703,21 +710,21 @@ fn checkTokens(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_voc
         };
     }
     // Ids past the vocabulary that do not throw.
-    for ([_]llama.impl.llama_c.llama_token{ n, n + 5, -1, std.math.minInt(llama.impl.llama_c.llama_token) }) |x| {
+    for ([_]llama.api.types.llama_token{ n, n + 5, -1, std.math.minInt(llama.api.types.llama_token) }) |x| {
         checks += 1;
-        if (llama.impl.llama_c.llama_vocab_is_eog(rv, x) != F(.port, "llama_vocab_is_eog")(pv, x)) fail("{s}: is_eog({d}) differs", .{ name, x });
+        if (reference.c("llama_vocab_is_eog")(rv, x) != F(.port, "llama_vocab_is_eog")(pv, x)) fail("{s}: is_eog({d}) differs", .{ name, x });
     }
 }
 
-fn tokenizeOn(comptime s: Side, v: ?*const llama.impl.llama_c.struct_llama_vocab, text: []const u8, buf: []llama.impl.llama_c.llama_token, n_max: i32, add: bool, parse: bool) i32 {
+fn tokenizeOn(comptime s: Side, v: ?*const llama.api.types.llama_vocab, text: []const u8, buf: []llama.api.types.llama_token, n_max: i32, add: bool, parse: bool) i32 {
     return F(s, "llama_tokenize")(v, if (text.len == 0) null else text.ptr, @intCast(text.len), if (n_max <= 0) null else buf.ptr, n_max, add, parse);
 }
 
-fn detokenizeOn(comptime s: Side, v: ?*const llama.impl.llama_c.struct_llama_vocab, toks: []const llama.impl.llama_c.llama_token, n: i32, buf: []u8, len: i32, rm: bool, unparse: bool) i32 {
+fn detokenizeOn(comptime s: Side, v: ?*const llama.api.types.llama_vocab, toks: []const llama.api.types.llama_token, n: i32, buf: []u8, len: i32, rm: bool, unparse: bool) i32 {
     return F(s, "llama_detokenize")(v, if (toks.len == 0) null else toks.ptr, n, if (len <= 0) null else buf.ptr, len, rm, unparse);
 }
 
-fn checkDetokenize(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_vocab, pv: ?*const llama.impl.llama_c.struct_llama_vocab, toks: []const llama.impl.llama_c.llama_token) void {
+fn checkDetokenize(name: []const u8, rv: ?*const llama.api.types.llama_vocab, pv: ?*const llama.api.types.llama_vocab, toks: []const llama.api.types.llama_token) void {
     var ba: [8192]u8 = undefined;
     var bb: [8192]u8 = undefined;
     for ([_]bool{ false, true }) |rm| for ([_]bool{ false, true }) |unparse| {
@@ -748,9 +755,9 @@ fn checkDetokenize(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama
     };
 }
 
-fn checkText(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_vocab, pv: ?*const llama.impl.llama_c.struct_llama_vocab, text: []const u8) void {
-    var ta: [4096]llama.impl.llama_c.llama_token = undefined;
-    var tb: [4096]llama.impl.llama_c.llama_token = undefined;
+fn checkText(name: []const u8, rv: ?*const llama.api.types.llama_vocab, pv: ?*const llama.api.types.llama_vocab, text: []const u8) void {
+    var ta: [4096]llama.api.types.llama_token = undefined;
+    var tb: [4096]llama.api.types.llama_token = undefined;
     for ([_]bool{ false, true }) |add| for ([_]bool{ false, true }) |parse| {
         const need = tokenizeOn(.ref, rv, text, &ta, 0, add, parse);
         const needu: i32 = if (need < 0) -need else need;
@@ -762,7 +769,7 @@ fn checkText(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_vocab
             const ra = tokenizeOn(.ref, rv, text, &ta, n_max, add, parse);
             const rb = tokenizeOn(.port, pv, text, &tb, n_max, add, parse);
             checks += 1;
-            if (ra != rb or !std.mem.eql(llama.impl.llama_c.llama_token, &ta, &tb)) {
+            if (ra != rb or !std.mem.eql(llama.api.types.llama_token, &ta, &tb)) {
                 fail("{s}: tokenize \"{f}\" (add {}, parse {}, max {d}) -> {d} vs {d}", .{ name, std.zig.fmtString(text[0..@min(text.len, 60)]), add, parse, n_max, ra, rb });
                 return;
             }
@@ -772,16 +779,16 @@ fn checkText(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_vocab
     };
 }
 
-fn buildCorpus(rng: std.Random, rv: ?*const llama.impl.llama_c.struct_llama_vocab, base: []const []const u8, out: *std.ArrayList([]u8)) void {
+fn buildCorpus(rng: std.Random, rv: ?*const llama.api.types.llama_vocab, base: []const []const u8, out: *std.ArrayList([]u8)) void {
     for (base) |s| out.append(std.heap.c_allocator, std.heap.c_allocator.dupe(u8, s) catch unreachable) catch unreachable;
-    const n: i32 = llama.impl.llama_c.llama_vocab_n_tokens(rv);
+    const n: i32 = reference.c("llama_vocab_n_tokens")(rv);
     // Special and user-defined token texts, spliced into random text.
     var specials: std.ArrayList([]const u8) = .empty;
     defer specials.deinit(std.heap.c_allocator);
     var t: i32 = 0;
     while (t < n) : (t += 1) {
-        const a = llama.impl.llama_c.llama_vocab_get_attr(rv, t);
-        if (a & (llama.impl.llama_c.LLAMA_TOKEN_ATTR_CONTROL | llama.impl.llama_c.LLAMA_TOKEN_ATTR_USER_DEFINED) != 0) specials.append(std.heap.c_allocator, str(llama.impl.llama_c.llama_vocab_get_text(rv, t))) catch unreachable;
+        const a = reference.c("llama_vocab_get_attr")(rv, t);
+        if (a & (llama.api.types.LLAMA_TOKEN_ATTR_CONTROL | llama.api.types.LLAMA_TOKEN_ATTR_USER_DEFINED) != 0) specials.append(std.heap.c_allocator, str(reference.c("llama_vocab_get_text")(rv, t))) catch unreachable;
     }
     const alphabet = " \t\nabcxyzABCXYZ0123456789.,!?'\"-_()[]<>|/\\\xc3\xa9\xe2\x80\x99\xf0\x9f\x98\x80\xe4\xb8\xad";
     for (0..60) |_| {
@@ -802,7 +809,7 @@ fn buildCorpus(rng: std.Random, rv: ?*const llama.impl.llama_c.struct_llama_voca
     }
 }
 
-fn checkVocab(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_vocab, pv: ?*const llama.impl.llama_c.struct_llama_vocab, corpus: []const []const u8) void {
+fn checkVocab(name: []const u8, rv: ?*const llama.api.types.llama_vocab, pv: ?*const llama.api.types.llama_vocab, corpus: []const []const u8) void {
     {
         var a: std.ArrayList(u8) = .empty;
         defer a.deinit(std.heap.c_allocator);
@@ -825,13 +832,13 @@ fn checkVocab(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_voca
     for (texts.items) |s| checkText(name, rv, pv, s);
 
     // Random ids, every one in range.
-    const n: i32 = llama.impl.llama_c.llama_vocab_n_tokens(rv);
-    var toks: [64]llama.impl.llama_c.llama_token = undefined;
+    const n: i32 = reference.c("llama_vocab_n_tokens")(rv);
+    var toks: [64]llama.api.types.llama_token = undefined;
     for (0..40) |_| {
         const k = rng.uintLessThan(usize, toks.len);
-        for (toks[0..k]) |*t| t.* = rng.intRangeLessThan(llama.impl.llama_c.llama_token, 0, n);
-        if (k > 0 and rng.boolean()) toks[0] = llama.impl.llama_c.llama_vocab_bos(rv);
-        if (k > 1 and rng.boolean()) toks[k - 1] = llama.impl.llama_c.llama_vocab_eos(rv);
+        for (toks[0..k]) |*t| t.* = rng.intRangeLessThan(llama.api.types.llama_token, 0, n);
+        if (k > 0 and rng.boolean()) toks[0] = reference.c("llama_vocab_bos")(rv);
+        if (k > 1 and rng.boolean()) toks[k - 1] = reference.c("llama_vocab_eos")(rv);
         for (toks[0..k]) |*t| if (t.* < 0 or t.* >= n) {
             t.* = 0;
         };
@@ -840,58 +847,58 @@ fn checkVocab(name: []const u8, rv: ?*const llama.impl.llama_c.struct_llama_voca
 }
 
 // The terminations, through one vocabulary the parent set.
-var death_rv: ?*const llama.impl.llama_c.struct_llama_vocab = null;
-var death_pv: ?*const llama.impl.llama_c.struct_llama_vocab = null;
+var death_rv: ?*const llama.api.types.llama_vocab = null;
+var death_pv: ?*const llama.api.types.llama_vocab = null;
 
 fn refPieceOob(k: usize) void {
     var b: [16]u8 = undefined;
-    _ = llama.impl.llama_c.llama_token_to_piece(death_rv, @intCast(k), &b, 16, 0, true);
+    _ = reference.c("llama_token_to_piece")(death_rv, @intCast(k), &b, 16, 0, true);
 }
 fn portPieceOob(k: usize) void {
     var b: [16]u8 = undefined;
     _ = F(.port, "llama_token_to_piece")(death_pv, @intCast(k), &b, 16, 0, true);
 }
 fn refTextOob(k: usize) void {
-    _ = llama.impl.llama_c.llama_vocab_get_text(death_rv, @intCast(k));
+    _ = reference.c("llama_vocab_get_text")(death_rv, @intCast(k));
 }
 fn portTextOob(k: usize) void {
     _ = F(.port, "llama_vocab_get_text")(death_pv, @intCast(k));
 }
 fn refScoreOob(k: usize) void {
-    _ = llama.impl.llama_c.llama_vocab_get_score(death_rv, @intCast(k));
+    _ = reference.c("llama_vocab_get_score")(death_rv, @intCast(k));
 }
 fn portScoreOob(k: usize) void {
     _ = F(.port, "llama_vocab_get_score")(death_pv, @intCast(k));
 }
 fn refAttrOob(k: usize) void {
-    _ = llama.impl.llama_c.llama_vocab_get_attr(death_rv, @intCast(k));
+    _ = reference.c("llama_vocab_get_attr")(death_rv, @intCast(k));
 }
 fn portAttrOob(k: usize) void {
     _ = F(.port, "llama_vocab_get_attr")(death_pv, @intCast(k));
 }
 fn refTokNeg(_: usize) void {
-    var t: [8]llama.impl.llama_c.llama_token = undefined;
-    _ = llama.impl.llama_c.llama_tokenize(death_rv, "abc", -1, &t, 8, false, false);
+    var t: [8]llama.api.types.llama_token = undefined;
+    _ = reference.c("llama_tokenize")(death_rv, "abc", -1, &t, 8, false, false);
 }
 fn portTokNeg(_: usize) void {
-    var t: [8]llama.impl.llama_c.llama_token = undefined;
+    var t: [8]llama.api.types.llama_token = undefined;
     _ = F(.port, "llama_tokenize")(death_pv, "abc", -1, &t, 8, false, false);
 }
 fn refDetokNeg(_: usize) void {
-    const t = [_]llama.impl.llama_c.llama_token{ 5, 6 };
-    _ = llama.impl.llama_c.llama_detokenize(death_rv, &t, 2, null, -1, false, false);
+    const t = [_]llama.api.types.llama_token{ 5, 6 };
+    _ = reference.c("llama_detokenize")(death_rv, &t, 2, null, -1, false, false);
 }
 fn portDetokNeg(_: usize) void {
-    const t = [_]llama.impl.llama_c.llama_token{ 5, 6 };
+    const t = [_]llama.api.types.llama_token{ 5, 6 };
     _ = F(.port, "llama_detokenize")(death_pv, &t, 2, null, -1, false, false);
 }
 fn refDetokOob(k: usize) void {
-    const t = [_]llama.impl.llama_c.llama_token{@intCast(k)};
+    const t = [_]llama.api.types.llama_token{@intCast(k)};
     var b: [16]u8 = undefined;
-    _ = llama.impl.llama_c.llama_detokenize(death_rv, &t, 1, &b, 16, false, true);
+    _ = reference.c("llama_detokenize")(death_rv, &t, 1, &b, 16, false, true);
 }
 fn portDetokOob(k: usize) void {
-    const t = [_]llama.impl.llama_c.llama_token{@intCast(k)};
+    const t = [_]llama.api.types.llama_token{@intCast(k)};
     var b: [16]u8 = undefined;
     _ = F(.port, "llama_detokenize")(death_pv, &t, 1, &b, 16, false, true);
 }
@@ -910,34 +917,34 @@ fn checkVocabDeaths(name: []const u8, n_vocab: i32) void {
 
 // Other terminations.
 fn refBadLoadMode(_: usize) void {
-    _ = llama.impl.llama_c.llama_load_mode_from_str("mmap ");
+    _ = reference.c("llama_load_mode_from_str")("mmap ");
 }
 fn portBadLoadMode(_: usize) void {
     _ = F(.port, "llama_load_mode_from_str")("mmap ");
 }
 fn refLoadModeName(_: usize) void {
-    _ = llama.impl.llama_c.llama_load_mode_name(6);
+    _ = reference.c("llama_load_mode_name")(6);
 }
 fn portLoadModeName(_: usize) void {
     _ = F(.port, "llama_load_mode_name")(6);
 }
 fn refFaName(_: usize) void {
-    _ = llama.impl.llama_c.llama_flash_attn_type_name(2);
+    _ = reference.c("llama_flash_attn_type_name")(2);
 }
 fn portFaName(_: usize) void {
     _ = F(.port, "llama_flash_attn_type_name")(2);
 }
 fn refUserNull(_: usize) void {
-    _ = llama.impl.llama_c.llama_model_init_from_user(null, null, null, llama.impl.llama_c.llama_model_default_params());
+    _ = reference.c("llama_model_init_from_user")(null, null, null, reference.c("llama_model_default_params")());
 }
 fn portUserNull(_: usize) void {
-    _ = F(.port, "llama_model_init_from_user")(null, null, null, llama.impl.llama_c.llama_model_default_params());
+    _ = F(.port, "llama_model_init_from_user")(null, null, null, reference.c("llama_model_default_params")());
 }
 
 // -----------------------------------------------------------------------------
 // Loading
 
-const Loaded = struct { rm: ?*llama.impl.llama_c.struct_llama_model, pm: ?*llama.impl.llama_c.struct_llama_model };
+const Loaded = struct { rm: ?*llama.api.types.llama_model, pm: ?*llama.api.types.llama_model };
 
 /// Loads through `name` on both sides with the same arguments, and compares
 /// what each logged and whether each loaded.
@@ -962,11 +969,11 @@ fn loadBoth(label: []const u8, comptime name: []const u8, args: anytype) Loaded 
 }
 
 fn freeBoth(l: Loaded) void {
-    if (l.rm) |m| llama.impl.llama_c.llama_model_free(m);
+    if (l.rm) |m| reference.c("llama_model_free")(m);
     if (l.pm) |m| F(.port, "llama_model_free")(m);
 }
 
-fn compareModels(label: []const u8, rm: *llama.impl.llama_c.struct_llama_model, pm: *llama.impl.llama_c.struct_llama_model) void {
+fn compareModels(label: []const u8, rm: *llama.api.types.llama_model, pm: *llama.api.types.llama_model) void {
     var a: std.ArrayList(u8) = .empty;
     defer a.deinit(std.heap.c_allocator);
     var b: std.ArrayList(u8) = .empty;
@@ -977,7 +984,7 @@ fn compareModels(label: []const u8, rm: *llama.impl.llama_c.struct_llama_model, 
 }
 
 fn checkLoadVariants(path: [:0]const u8) void {
-    var mp = llama.impl.llama_c.llama_model_default_params();
+    var mp = reference.c("llama_model_default_params")();
     mp.vocab_only = true;
     var paths = [_][*c]const u8{ path.ptr, "/nonexistent-split.gguf" };
     var l = loadBoth("load_from_splits [path]", "llama_model_load_from_splits", .{ @as([*c][*c]const u8, &paths), @as(usize, 1), mp });
@@ -991,7 +998,7 @@ fn checkLoadVariants(path: [:0]const u8) void {
     freeBoth(loadBoth("load_from_file \"\"", "llama_model_load_from_file", .{ "", mp }));
     freeBoth(loadBoth("load_from_file missing", "llama_model_load_from_file", .{ "/nonexistent/model.gguf", mp }));
     freeBoth(loadBoth("load_from_file a corpus file", "llama_model_load_from_file", .{ "llama.cpp/models/ggml-vocab-llama-spm.gguf.inp", mp }));
-    freeBoth(loadBoth("load_from_file_ptr null", "llama_model_load_from_file_ptr", .{ @as([*c]llama.impl.llama_c.FILE, null), mp }));
+    freeBoth(loadBoth("load_from_file_ptr null", "llama_model_load_from_file_ptr", .{ @as(?*anyopaque, null), mp }));
 
     // Each side reads its own handle from the start.
     filePtrLoad("load_from_file_ptr", path, 0, mp);
@@ -1003,7 +1010,7 @@ fn checkLoadVariants(path: [:0]const u8) void {
         for ([_]usize{ 37, 64 }) |off| {
             const p = embedCopy(path, off);
             var m2 = mp;
-            for ([_]llama.impl.llama_c.enum_llama_load_mode{ llama.impl.llama_c.LLAMA_LOAD_MODE_AUTO, llama.impl.llama_c.LLAMA_LOAD_MODE_MMAP, llama.impl.llama_c.LLAMA_LOAD_MODE_NONE }) |lm| {
+            for ([_]llama.api.types.llama_load_mode{ llama.api.types.LLAMA_LOAD_MODE_AUTO, llama.api.types.LLAMA_LOAD_MODE_MMAP, llama.api.types.LLAMA_LOAD_MODE_NONE }) |lm| {
                 m2.load_mode = lm;
                 var lb_buf: [64]u8 = undefined;
                 const label = std.fmt.bufPrint(&lb_buf, "load_from_file_ptr +{d} mode {d}", .{ off, lm }) catch unreachable;
@@ -1012,9 +1019,9 @@ fn checkLoadVariants(path: [:0]const u8) void {
         }
     }
     {
-        const meta = llama.impl.llama_c.gguf_init_from_file(path.ptr, .{ .no_alloc = true, .ctx = null }).?;
-        defer llama.impl.llama_c.gguf_free(meta);
-        l = loadBoth("init_from_user", "llama_model_init_from_user", .{ meta, @as(llama.impl.llama_c.llama_model_set_tensor_data_t, null), @as(?*anyopaque, null), mp });
+        const meta = reference.c("gguf_init_from_file")(path.ptr, .{ .no_alloc = true, .ctx = null }).?;
+        defer reference.c("gguf_free")(meta);
+        l = loadBoth("init_from_user", "llama_model_init_from_user", .{ meta, @as(llama.api.types.llama_model_set_tensor_data_t, null), @as(?*anyopaque, null), mp });
         if (l.rm != null and l.pm != null) compareModels("init_from_user", l.rm.?, l.pm.?);
         freeBoth(l);
     }
@@ -1022,12 +1029,12 @@ fn checkLoadVariants(path: [:0]const u8) void {
         // A whole model from edited metadata, its tensors zeroed by the
         // caller: what a vocabulary-only load never reads -- classifier
         // labels, named templates, the sampling keys -- on the full path.
-        const meta = llama.impl.llama_c.gguf_init_from_file(path.ptr, .{ .no_alloc = true, .ctx = null }).?;
-        defer llama.impl.llama_c.gguf_free(meta);
+        const meta = reference.c("gguf_init_from_file")(path.ptr, .{ .no_alloc = true, .ctx = null }).?;
+        defer reference.c("gguf_free")(meta);
         addMeta(meta, "qwen35");
-        var fp = llama.impl.llama_c.llama_model_default_params();
+        var fp = reference.c("llama_model_default_params")();
         fp.n_gpu_layers = 0;
-        l = loadBoth("init_from_user, edited, full", "llama_model_init_from_user", .{ meta, @as(llama.impl.llama_c.llama_model_set_tensor_data_t, zeroTensor), @as(?*anyopaque, null), fp });
+        l = loadBoth("init_from_user, edited, full", "llama_model_init_from_user", .{ meta, @as(llama.api.types.llama_model_set_tensor_data_t, zeroTensor), @as(?*anyopaque, null), fp });
         if (l.rm != null and l.pm != null) {
             compareModels("init_from_user, edited, full", l.rm.?, l.pm.?);
         } else {
@@ -1038,54 +1045,54 @@ fn checkLoadVariants(path: [:0]const u8) void {
     F(.port, "llama_model_free")(null);
 }
 
-fn zeroTensor(t: [*c]llama.impl.llama_c.ggml_tensor, _: ?*anyopaque) callconv(.c) void {
-    llama.impl.llama_c.ggml_backend_tensor_memset(t, 0, 0, llama.impl.llama_c.ggml_nbytes(t));
+fn zeroTensor(t: [*c]ggml.types.ggml_tensor, _: ?*anyopaque) callconv(.c) void {
+    reference.c("ggml_backend_tensor_memset")(t, 0, 0, reference.c("ggml_nbytes")(t));
 }
 
 // -----------------------------------------------------------------------------
 // Synthesized files
 
-fn setStrs(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, strs: []const [:0]const u8) void {
+fn setStrs(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, strs: []const [:0]const u8) void {
     var ptrs: std.ArrayList([*c]const u8) = .empty;
     defer ptrs.deinit(std.heap.c_allocator);
     for (strs) |x| ptrs.append(std.heap.c_allocator, x.ptr) catch unreachable;
-    llama.impl.llama_c.gguf_set_arr_str(ctx, key.ptr, @ptrCast(ptrs.items.ptr), ptrs.items.len);
+    reference.c("gguf_set_arr_str")(ctx, key.ptr, @ptrCast(ptrs.items.ptr), ptrs.items.len);
 }
 
 /// The metadata no shipped file has, for an architecture named `arch`.
-fn addMeta(ctx: *llama.impl.llama_c.gguf_context, comptime arch: []const u8) void {
+fn addMeta(ctx: *ggml.gguf.gguf_context, comptime arch: []const u8) void {
     const labels_key = arch ++ ".classifier.output_labels";
     setStrs(ctx, labels_key, &.{ "negative", "positive", "", "n\xc3\xa9utre \"q\"" });
-    llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.chat_template", "{% for m in messages %}<|im_start|>{{ m.role }}{% endfor %}");
-    llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.chat_template.tool_use", "[INST] tools [/INST]");
-    llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.chat_template.rag", "");
-    llama.impl.llama_c.gguf_set_val_str(ctx, "general.sampling.sequence", "top_k;top_p;temp");
-    llama.impl.llama_c.gguf_set_val_i32(ctx, "general.sampling.top_k", 40);
-    llama.impl.llama_c.gguf_set_val_f32(ctx, "general.sampling.top_p", 0.95);
-    llama.impl.llama_c.gguf_set_val_f32(ctx, "general.sampling.temp", 0.7);
-    llama.impl.llama_c.gguf_set_val_i32(ctx, "general.sampling.mirostat", 2);
-    llama.impl.llama_c.gguf_set_val_f32(ctx, "general.sampling.mirostat_eta", 1.0e-7);
-    llama.impl.llama_c.gguf_set_val_bool(ctx, "test.bool", true);
-    llama.impl.llama_c.gguf_set_val_u64(ctx, "test.u64", std.math.maxInt(u64));
-    llama.impl.llama_c.gguf_set_val_i64(ctx, "test.i64", std.math.minInt(i64));
-    llama.impl.llama_c.gguf_set_val_f64(ctx, "test.f64", -1.0e300);
-    llama.impl.llama_c.gguf_set_val_i8(ctx, "test.i8", -128);
-    llama.impl.llama_c.gguf_set_val_u16(ctx, "test.u16", 65535);
-    llama.impl.llama_c.gguf_set_val_str(ctx, "test.quoted", "a \"b\" \\c\nd\te");
-    llama.impl.llama_c.gguf_set_val_str(ctx, "test.empty", "");
+    reference.c("gguf_set_val_str")(ctx, "tokenizer.chat_template", "{% for m in messages %}<|im_start|>{{ m.role }}{% endfor %}");
+    reference.c("gguf_set_val_str")(ctx, "tokenizer.chat_template.tool_use", "[INST] tools [/INST]");
+    reference.c("gguf_set_val_str")(ctx, "tokenizer.chat_template.rag", "");
+    reference.c("gguf_set_val_str")(ctx, "general.sampling.sequence", "top_k;top_p;temp");
+    reference.c("gguf_set_val_i32")(ctx, "general.sampling.top_k", 40);
+    reference.c("gguf_set_val_f32")(ctx, "general.sampling.top_p", 0.95);
+    reference.c("gguf_set_val_f32")(ctx, "general.sampling.temp", 0.7);
+    reference.c("gguf_set_val_i32")(ctx, "general.sampling.mirostat", 2);
+    reference.c("gguf_set_val_f32")(ctx, "general.sampling.mirostat_eta", 1.0e-7);
+    reference.c("gguf_set_val_bool")(ctx, "test.bool", true);
+    reference.c("gguf_set_val_u64")(ctx, "test.u64", std.math.maxInt(u64));
+    reference.c("gguf_set_val_i64")(ctx, "test.i64", std.math.minInt(i64));
+    reference.c("gguf_set_val_f64")(ctx, "test.f64", -1.0e300);
+    reference.c("gguf_set_val_i8")(ctx, "test.i8", -128);
+    reference.c("gguf_set_val_u16")(ctx, "test.u16", 65535);
+    reference.c("gguf_set_val_str")(ctx, "test.quoted", "a \"b\" \\c\nd\te");
+    reference.c("gguf_set_val_str")(ctx, "test.empty", "");
     const long = rep('L', 9000);
-    llama.impl.llama_c.gguf_set_val_str(ctx, "test.long", long);
+    reference.c("gguf_set_val_str")(ctx, "test.long", long);
 }
 
 /// Upstream's SPM vocabulary with what no shipped file has: classifier
 /// labels, named chat templates, the sampling keys `llama_model_meta_key_str`
 /// names, and values that are long, quoted, empty or of every scalar type.
 fn synthMeta(dir: []const u8, base: [:0]const u8) [:0]const u8 {
-    const ctx = llama.impl.llama_c.gguf_init_from_file(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
-    defer llama.impl.llama_c.gguf_free(ctx);
+    const ctx = reference.c("gguf_init_from_file")(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
+    defer reference.c("gguf_free")(ctx);
     addMeta(ctx, "llama");
     const path = std.heap.c_allocator.printSentinel("{s}/meta-rich.gguf", .{dir}, 0) catch unreachable;
-    if (!llama.impl.llama_c.gguf_write_to_file(ctx, path.ptr, true)) @panic("cannot write a synthetic file");
+    if (!reference.c("gguf_write_to_file")(ctx, path.ptr, true)) @panic("cannot write a synthetic file");
     return path;
 }
 
@@ -1119,11 +1126,11 @@ pub fn main(init: std.process.Init) !void {
     }
 
     tmp_dir = args[1];
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
 
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.ggml_log_set(logCb, null);
-    llama.impl.llama_c.llama_backend_init();
+    reference.c("ggml_log_set")(logCb, null);
+    reference.c("llama_backend_init")();
 
     for (files.items) |f| {
         if (std.mem.endsWith(u8, f, "ggml-vocab-llama-spm.gguf")) {
@@ -1147,7 +1154,7 @@ pub fn main(init: std.process.Init) !void {
     var tmpls: std.ArrayList(?[:0]const u8) = .empty;
     {
         var names: [128][*c]const u8 = undefined;
-        const n: usize = @intCast(llama.impl.llama_c.llama_chat_builtin_templates(&names, names.len));
+        const n: usize = @intCast(reference.c("llama_chat_builtin_templates")(&names, names.len));
         for (names[0..n]) |p| try tmpls.append(std.heap.c_allocator, std.mem.span(@as([*:0]const u8, @ptrCast(p))));
         for ([_][:0]const u8{ "", "bogus", "chatml ", "<|im_start|>", "[INST]", "<start_of_turn>", "<|user|>", "### Instruction:", "{{ bos_token }}" }) |t| try tmpls.append(std.heap.c_allocator, t);
         try tmpls.append(std.heap.c_allocator, null);
@@ -1158,7 +1165,7 @@ pub fn main(init: std.process.Init) !void {
     for (files.items) |path| {
         case_failures = 0;
         const name = std.Io.Dir.path.basename(path);
-        var mp = llama.impl.llama_c.llama_model_default_params();
+        var mp = reference.c("llama_model_default_params")();
         mp.vocab_only = true;
         const l = loadBoth(name, "llama_model_load_from_file", .{ path.ptr, mp });
         defer freeBoth(l);
@@ -1169,21 +1176,21 @@ pub fn main(init: std.process.Init) !void {
         const rm = l.rm.?;
         const pm = l.pm.?;
         tally_loaded += 1;
-        const is_model = llama.impl.llama_c.llama_model_n_params(rm) > 0;
+        const is_model = reference.c("llama_model_n_params")(rm) > 0;
         if (variants_on == null and is_model) variants_on = path;
         compareModels(name, rm, pm);
-        checkVocab(name, llama.impl.llama_c.llama_model_get_vocab(rm), F(.port, "llama_model_get_vocab")(pm), corpus.items);
+        checkVocab(name, reference.c("llama_model_get_vocab")(rm), F(.port, "llama_model_get_vocab")(pm), corpus.items);
         // The model's own template, as raw text. Copied: the string lives in
         // the model's metadata, and the model is freed at the end of this
         // iteration, long before `chatScript` reads it.
-        if (llama.impl.llama_c.llama_model_chat_template(rm, null)) |t| try tmpls.append(std.heap.c_allocator, try std.heap.c_allocator.dupeSentinel(u8, std.mem.span(@as([*:0]const u8, @ptrCast(t))), 0));
-        death_rv = llama.impl.llama_c.llama_model_get_vocab(rm);
+        if (reference.c("llama_model_chat_template")(rm, null)) |t| try tmpls.append(std.heap.c_allocator, try std.heap.c_allocator.dupeSentinel(u8, std.mem.span(@as([*:0]const u8, @ptrCast(t))), 0));
+        death_rv = reference.c("llama_model_get_vocab")(rm);
         death_pv = F(.port, "llama_model_get_vocab")(pm);
-        checkVocabDeaths(name, llama.impl.llama_c.llama_vocab_n_tokens(death_rv));
+        checkVocabDeaths(name, reference.c("llama_vocab_n_tokens")(death_rv));
 
         // A model, loaded in full.
         if (is_model) {
-            var fp = llama.impl.llama_c.llama_model_default_params();
+            var fp = reference.c("llama_model_default_params")();
             fp.vocab_only = false;
             var label: [256]u8 = undefined;
             const lab = std.fmt.bufPrint(&label, "{s} (full)", .{name}) catch name;

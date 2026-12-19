@@ -14,7 +14,7 @@
 # so a set added upstream is a set tested.
 #
 # Usage: testing/scripts/unicode-diff
-#   Requires: zig build reference --release=fast (for libggml.a)
+#   Requires: testing/scripts/sync-build reference --release=fast (ggml's build options)
 #   WIN_X86=1   build for the Windows laptop and run there (testing/scripts/win-target);
 #               `make win-host-diffs` builds the port it links first
 set -u
@@ -23,11 +23,11 @@ cd "$ROOT" || exit 2
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-
-# The target, the port's archive, and the system libraries the harness links
-# beside it: the Metal frameworks on macOS, the CUDA libraries on Linux,
+# The target, the port's module graph, and the system libraries the harness
+# links beside it: the Metal frameworks on macOS, the CUDA libraries on Linux,
 # nothing extra for Windows. See testing/scripts/win-target.
 . testing/scripts/win-target
+gate_ggml_module "$tmp"
 CXX=(zig c++ "${GATE_CC[@]}" -std=c++17 -O2 -I llama.cpp/src)
 
 for src in llama.cpp/src/unicode.cpp llama.cpp/src/unicode-data.cpp testing/harness/unicode_ref.cpp; do
@@ -113,20 +113,13 @@ inp=(llama.cpp/models/ggml-vocab-*.inp)
     echo '};'
 } > "$tmp/inputs/inputs.zig"
 
-[ -f "$GATE_GGML" ] || { echo "missing $GATE_GGML -- run 'zig build reference --release=fast'" >&2; exit 2; }
-
-# Zig 0.17 has no `@cImport`: `impl.zig` imports llama.h as the module
-# `llama_c`, translated from `src/llama/c_import.h` as build/llamacpp.zig does.
-zig translate-c "${GATE_TC[@]}" -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 zig build-exe "${GATE_EXE[@]}" -femit-bin="$tmp/unicode_diff$GATE_SUFFIX" -Ofast -lc \
-    --dep unicode --dep inputs -Mroot=testing/harness/unicode_diff.zig \
-    --dep llama_c --dep stdlib -Municode=src/llama/unicode.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
+    --dep unicode --dep inputs --dep ggml -Mroot=testing/harness/unicode_diff.zig \
+    --dep ggml --dep stdlib -Municode=src/llama/unicode.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
     -Minputs="$tmp/inputs/inputs.zig" \
     "$tmp/unicode.o" "$tmp/unicode-data.o" "$tmp/unicode_ref.o" \
-    "$GATE_GGML" -lc++ \
+    -lc++ \
     ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -30 "$tmp/berr" >&2; exit 1; }
 

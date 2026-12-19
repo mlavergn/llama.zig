@@ -3,19 +3,23 @@
 #   make              libs, drivers, then RUNS rounds on Metal and the report
 #   make cpu          the same on the CPU device alone -- the ported CPU kernels
 #   make report       summarise the newest results file again
-#   make libs         both library sets at --release=fast, into build/
-#   make drivers      link perf_driver.c against each
+#   make libs         the reference's libraries and the port's module graph
+#                     at --release=fast, into build/
+#   make drivers      build perf_driver.c against each
 #   make PORT_REV=v   the port built from git revision v, not the working tree
 #
 # The reference is llama.cpp.zmake, the stock C built by the same Zig
 # toolchain at the same optimisation level, so the port is the only variable.
-# One C driver is linked against both, as testing/scripts/parity-port does.
+# One C driver is built against both, as testing/scripts/parity-port does: the
+# reference's archives linked, the port compiled into the driver from source
+# (`port_exe`, testing/scripts/platform-libs), as it has no archive.
 #
 # PORT_REV builds the port from `git archive <rev>` under build/, so edits in
 # flight in the working tree -- this one is shared with other sessions -- cannot
 # leak into a measurement, and a baseline can be re-measured later at the same
-# revision. llama.cpp and ../zigjinja are symlinked in; both are pinned
-# elsewhere. Without it the port is whatever the working tree builds.
+# revision; the revision's own testing/scripts build it, so it must be v1.1.1+2
+# or later (earlier ones made archives). llama.cpp is symlinked in; it is
+# pinned elsewhere. Without it the port is whatever the working tree builds.
 #
 # Both sides install into build/, never into zig-out/ or
 # llama.cpp.zmake/zig-out/: those are shared with the gates, and other
@@ -61,14 +65,14 @@ PORT_DIR  := $(B)/port-$(PORT_SHA)
 PORT_OUT  := $(B)/port-$(PORT_SHA)-$(CPU)
 PORT_DESC := $(PORT_REV) ($(PORT_SHA))
 endif
-PORT_LIBS := "$(PORT_OUT)/lib/libllama.a" "$(PORT_OUT)/lib/libggml.a"
 
 SDK      := $(shell xcrun --sdk macosx --show-sdk-path)
-LINK     := zig cc -O2 -mcpu=baseline "$(CURDIR)/perf_driver.c" -std=c11 \
-            -I "$(ROOT)/llama.cpp/include" -I "$(ROOT)/llama.cpp/ggml/include"
-SYSLIBS  := -lc++ -lIOReport -framework IOKit -framework CoreFoundation \
+INC      := -I "$(ROOT)/llama.cpp/include" -I "$(ROOT)/llama.cpp/ggml/include"
+LINK     := zig cc -O2 -mcpu=baseline "$(CURDIR)/perf_driver.c" -std=c11 $(INC)
+FWS      := -lIOReport -framework IOKit -framework CoreFoundation \
             -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
             -F $(SDK)/System/Library/Frameworks
+SYSLIBS  := -lc++ $(FWS)
 
 export MODEL PROMPT NPRED RUNS COOLDOWN IDLE_MS TAIL_MS FLAGS SUDO FORCE PORT_DESC CPU
 
@@ -97,15 +101,18 @@ ifneq ($(PORT_REV),)
 	@test -n "$(PORT_SHA)" || { echo "PORT_REV=$(PORT_REV) is not a commit" >&2; exit 2; }
 	@if [ ! -f "$(PORT_DIR)/build.zig" ]; then \
 	    mkdir -p "$(PORT_DIR)" && git -C "$(ROOT)" archive $(PORT_SHA) | tar -x -C "$(PORT_DIR)" && \
-	    rm -rf "$(PORT_DIR)/llama.cpp" && ln -s "$(ROOT)/llama.cpp" "$(PORT_DIR)/llama.cpp" && \
-	    ln -sfn "$$(cd "$(ROOT)/.." && pwd)/zigjinja" "$(B)/zigjinja"; fi
+	    rm -rf "$(PORT_DIR)/llama.cpp" && ln -s "$(ROOT)/llama.cpp" "$(PORT_DIR)/llama.cpp"; fi
+	@test -x "$(PORT_DIR)/testing/scripts/sync-build" \
+	    || { echo "PORT_REV=$(PORT_REV) predates v1.1.1+2: it builds archives this cannot link" >&2; exit 2; }
 endif
-	cd "$(PORT_DIR)" && zig build reference --release=fast -Dcpu=$(CPU) -p "$(PORT_OUT)"
+	"$(PORT_DIR)/testing/scripts/sync-build" reference --release=fast -Dcpu=$(CPU) -p "$(PORT_OUT)"
 
 drivers: libs
 	mkdir -p "$(B)"
 	$(LINK) -o "$(B)/perf-ref"  $(REF_LIBS)  $(SYSLIBS)
-	$(LINK) -o "$(B)/perf-port" $(PORT_LIBS) $(SYSLIBS)
+	cd "$(PORT_DIR)" && . testing/scripts/platform-libs && \
+	    GATE_LIBDIR="$(PORT_OUT)/lib" port_exe "$(B)/perf-port" all -mcpu $(CPU) -OReleaseFast \
+	    -cflags -std=c11 $(INC) -- "$(CURDIR)/perf_driver.c" $(FWS)
 
 clean:
 	rm -rf "$(B)"

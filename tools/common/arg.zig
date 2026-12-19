@@ -655,7 +655,7 @@ fn parseEx(argv: []const [:0]const u8, ctx: *Context) !void {
     }
 
     if (params.kv_overrides.items.len != 0) {
-        try params.kv_overrides.append(a, std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override));
+        try params.kv_overrides.append(a, std.mem.zeroes(llama.api.types.llama_model_kv_override));
     }
 
     const mcp_enabled = params.mcp_servers_config.len != 0 or params.mcp_servers_json.len != 0;
@@ -698,7 +698,7 @@ pub var verify_jinja_template: ?*const fn (a: std.mem.Allocator, tmpl: []const u
 /// `verify_jinja_template` answers.
 fn verifyChatTemplate(a: std.mem.Allocator, tmpl: []const u8, use_jinja: bool) !bool {
     if (use_jinja) return if (verify_jinja_template) |f| f(a, tmpl) else true;
-    const chat = [_]llama.impl.llama_c.llama_chat_message{.{ .role = "user", .content = "test" }};
+    const chat = [_]llama.api.types.llama_chat_message{.{ .role = "user", .content = "test" }};
     const t = try a.dupeSentinel(u8, tmpl, 0);
     const res = llama.api.llama.llama_chat_apply_template(t.ptr, &chat, 1, true, null, 0);
     return res >= 0;
@@ -850,7 +850,7 @@ pub fn parse(argv: []const [:0]const u8, params: *mod.params.Params, ex: mod.par
 /// Ports `string_parse_kv_override` (common/common.cpp:675 @1579b0254).
 ///
 /// Return: false, having logged why, for a malformed override.
-pub fn parseKvOverride(data: [:0]const u8, overrides: *std.ArrayList(llama.impl.llama_c.llama_model_kv_override), allocator: std.mem.Allocator) !bool {
+pub fn parseKvOverride(data: [:0]const u8, overrides: *std.ArrayList(llama.api.types.llama_model_kv_override), allocator: std.mem.Allocator) !bool {
     const func = "string_parse_kv_override";
     const sep_idx = std.mem.indexOfScalar(u8, data, '=') orelse {
         mod.log.comErr(func, "%s: malformed KV override '%s'\n", .{ func, data.ptr });
@@ -860,18 +860,18 @@ pub fn parseKvOverride(data: [:0]const u8, overrides: *std.ArrayList(llama.impl.
         mod.log.comErr(func, "%s: malformed KV override '%s'\n", .{ func, data.ptr });
         return false;
     }
-    var kvo: llama.impl.llama_c.llama_model_kv_override = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
+    var kvo: llama.api.types.llama_model_kv_override = std.mem.zeroes(llama.api.types.llama_model_kv_override);
     @memcpy(kvo.key[0..sep_idx], data[0..sep_idx]);
     kvo.key[sep_idx] = 0;
     const sep = data[sep_idx + 1 ..];
     if (std.mem.startsWith(u8, sep, "int:")) {
-        kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
+        kvo.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_INT;
         kvo.unnamed_0.val_i64 = stdlib.num.atol(std.mem.sliceTo(sep[4..], 0));
     } else if (std.mem.startsWith(u8, sep, "float:")) {
-        kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_FLOAT;
+        kvo.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_FLOAT;
         kvo.unnamed_0.val_f64 = stdlib.num.atof(std.mem.sliceTo(sep[6..], 0));
     } else if (std.mem.startsWith(u8, sep, "bool:")) {
-        kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_BOOL;
+        kvo.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_BOOL;
         const v = sep[5..];
         if (std.mem.eql(u8, v, "true")) {
             kvo.unnamed_0.val_bool = true;
@@ -882,7 +882,7 @@ pub fn parseKvOverride(data: [:0]const u8, overrides: *std.ArrayList(llama.impl.
             return false;
         }
     } else if (std.mem.startsWith(u8, sep, "str:")) {
-        kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_STR;
+        kvo.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_STR;
         const v = sep[4..];
         if (v.len > 127) {
             mod.log.comErr(func, "%s: malformed KV override '%s', value cannot exceed 127 chars\n", .{ func, data.ptr });

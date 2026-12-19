@@ -275,25 +275,25 @@ test "the bucket edges are half-open on the low side" {
 
 test "a short KV always takes the baseline, whatever the table says" {
     // ne11 < FA_VEC_NE11_BUCKETS[0] short-circuits before any lookup.
-    const got = pick(9, ggml.impl.ggml_c.GGML_TYPE_F16, 128, 128, 512, 1);
+    const got = pick(9, ggml.types.GGML_TYPE_F16, 128, 128, 512, 1);
     try std.testing.expectEqual(baselineCfg(128, 128), got);
 }
 
 test "the override wins over everything, and clearing restores the table" {
     defer abiClearOverride();
-    const before = pick(9, ggml.impl.ggml_c.GGML_TYPE_F16, 128, 128, 8192, 1);
+    const before = pick(9, ggml.types.GGML_TYPE_F16, 128, 128, 8192, 1);
 
     const forced: ggml.metal.tuning_table.Cfg = .{ .Q = 7, .NE = 3 };
     abiSetOverride(@bitCast(std.mem.toBytes(forced)));
-    try std.testing.expectEqual(forced, pick(9, ggml.impl.ggml_c.GGML_TYPE_F16, 128, 128, 8192, 1));
+    try std.testing.expectEqual(forced, pick(9, ggml.types.GGML_TYPE_F16, 128, 128, 8192, 1));
 
     abiClearOverride();
-    try std.testing.expectEqual(before, pick(9, ggml.impl.ggml_c.GGML_TYPE_F16, 128, 128, 8192, 1));
+    try std.testing.expectEqual(before, pick(9, ggml.types.GGML_TYPE_F16, 128, 128, 8192, 1));
 }
 
 test "an untuned family gets the baseline" {
     // Family 0 means unknown; family 6 predates the table. Neither has a
     // row, and there is no fallback to a representative.
-    try std.testing.expectEqual(baselineCfg(128, 128), pick(0, ggml.impl.ggml_c.GGML_TYPE_F16, 128, 128, 8192, 1));
-    try std.testing.expectEqual(baselineCfg(128, 128), pick(6, ggml.impl.ggml_c.GGML_TYPE_F16, 128, 128, 8192, 1));
+    try std.testing.expectEqual(baselineCfg(128, 128), pick(0, ggml.types.GGML_TYPE_F16, 128, 128, 8192, 1));
+    try std.testing.expectEqual(baselineCfg(128, 128), pick(6, ggml.types.GGML_TYPE_F16, 128, 128, 8192, 1));
 }

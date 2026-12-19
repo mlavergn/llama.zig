@@ -2,7 +2,7 @@
 //
 // The reference half of the oracle for `cli/peg/` and
 // `cli/common_chat/chat_peg.zig`: upstream's `common/peg-parser.cpp` and
-// `common/chat-peg-parser.cpp`, unmodified, from `libllama-common-ref.a`.
+// `common/chat-peg-parser.cpp`, unmodified, from `llama-common-ref.o`.
 // `ref_peg_run` interprets a program -- the same bytecode
 // `testing/harness/peg_diff.zig` runs through the port -- and returns one record per
 // result: the build's outcome, the arena's dump, its JSON form

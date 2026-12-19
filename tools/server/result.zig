@@ -35,6 +35,7 @@ const stdlib = @import("stdlib");
 const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 /// Ports `llama_build_info` (build-info.cpp.in:27 @1579b0254): `b<number>-<commit>`.
 pub const build_info = std.fmt.comptimePrint("b{d}-{s}", .{ tools_common.build_info.build_number, tools_common.build_info.commit });
@@ -95,7 +96,7 @@ pub fn chatMsgDiffToJsonOaicompat(a: std.mem.Allocator, diff: *const common_chat
 /// `content` is in the result's arena.
 pub const CmplFinal = struct {
     content: common_chat.input.Input = .{ .gpa = std.heap.c_allocator },
-    tokens: []const llama.impl.llama_c.llama_token = &.{},
+    tokens: []const llama.api.types.llama_token = &.{},
 
     stream: bool = false,
     include_usage: bool = false,
@@ -137,7 +138,7 @@ pub const CmplFinal = struct {
 /// `content` is in the result's arena.
 pub const CmplPartial = struct {
     content: common_chat.input.Input = .{ .gpa = std.heap.c_allocator },
-    tokens: []const llama.impl.llama_c.llama_token = &.{},
+    tokens: []const llama.api.types.llama_token = &.{},
 
     n_decoded: i32 = 0,
     n_prompt_tokens: i32 = 0,
@@ -282,7 +283,7 @@ pub const GetLora = struct {
     pub const Lora = struct {
         info: tools_common.params.LoraInfo,
         alora_invocation_string: []const u8 = "",
-        alora_invocation_tokens: []const llama.impl.llama_c.llama_token = &.{},
+        alora_invocation_tokens: []const llama.api.types.llama_token = &.{},
     };
     loras: []const Lora = &.{},
 };
@@ -404,7 +405,7 @@ pub const Result = struct {
                 return out;
             },
             else => {
-                _ = llama.impl.llama_c.ggml_abort("server-task.h", 384, "not implemented for this task type");
+                _ = ggml.runtime.ggml_abort("server-task.h", 384, "not implemented for this task type");
                 unreachable;
             },
         }

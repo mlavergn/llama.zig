@@ -15,6 +15,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_gemma4`'s `load_arch_hparams` (models/gemma4.cpp:4 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -187,9 +188,9 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
 /// Ports `gemma4_view_2d_slice` (models/gemma4.cpp:156 @1579b0254): the 2D
 /// slice of a 3D tensor at `idx` along its third dimension.
-fn view2dSlice(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggml_tensor, idx: c_int) *llama.impl.llama_c.ggml_tensor {
+fn view2dSlice(ctx: *ggml.types.ggml_context, x: *ggml.types.ggml_tensor, idx: c_int) *ggml.types.ggml_tensor {
     llama.impl.assert(idx < @as(c_int, @intCast(x.ne[2])), "models/gemma4.cpp", 157, "idx < (int) x->ne[2]");
-    return llama.impl.llama_c.ggml_view_2d(ctx, x, x.ne[0], x.ne[1], x.nb[1], @as(usize, @intCast(idx)) * x.nb[2]);
+    return ggml.ops.ggml_view_2d(ctx, x, x.ne[0], x.ne[1], x.nb[1], @as(usize, @intCast(idx)) * x.nb[2]);
 }
 
 /// Ports `llm_graph_input_gemma4_ple` (models/gemma4.cpp:513 @1579b0254):
@@ -197,9 +198,9 @@ fn view2dSlice(ctx: *llama.impl.llama_c.ggml_context, x: *llama.impl.llama_c.ggm
 /// select when the per-layer table may be prefetched.
 const InpPle = struct {
     /// I32 `[n_tokens]`, or null on the multimodal path.
-    tokens: ?*llama.impl.llama_c.ggml_tensor = null,
+    tokens: ?*ggml.types.ggml_tensor = null,
     /// I32 `[1]`, the padding token's id on the multimodal path, or null.
-    token0: ?*llama.impl.llama_c.ggml_tensor = null,
+    token0: ?*ggml.types.ggml_tensor = null,
 
     model: *const llama.model.Model,
 
@@ -215,14 +216,14 @@ const InpPle = struct {
             if (prefetch) {
                 llama.impl.prefetchRows(ple, ubatch.token, ubatch.n_tokens);
             }
-            llama.impl.llama_c.ggml_backend_tensor_set(self.tokens, ubatch.token, 0, ubatch.n_tokens * llama.impl.llama_c.ggml_element_size(self.tokens));
+            ggml.backend.ggml_backend_tensor_set(self.tokens, ubatch.token, 0, ubatch.n_tokens * ggml.types.ggml_element_size(self.tokens.?));
         } else {
             const padding: i32 = 0;
             if (prefetch) {
                 // [TAG_GEMMA4_IMG_PADDING]
                 llama.impl.prefetchRows(ple, @ptrCast(&padding), 1);
             }
-            llama.impl.llama_c.ggml_backend_tensor_set(self.token0, &padding, 0, llama.impl.llama_c.ggml_element_size(self.token0));
+            ggml.backend.ggml_backend_tensor_set(self.token0, &padding, 0, ggml.types.ggml_element_size(self.token0.?));
         }
     }
 
@@ -252,15 +253,15 @@ const InpPrune = struct {
 
     /// The full masks the rows are gathered from, filled by the attention
     /// input before this one.
-    full_mask: ?*llama.impl.llama_c.ggml_tensor = null,
-    full_mask_swa: ?*llama.impl.llama_c.ggml_tensor = null,
+    full_mask: ?*ggml.types.ggml_tensor = null,
+    full_mask_swa: ?*ggml.types.ggml_tensor = null,
     /// `[n_kv, n_slice_outputs, 1, n_slices]`.
-    out_mask: ?*llama.impl.llama_c.ggml_tensor = null,
-    out_mask_swa: ?*llama.impl.llama_c.ggml_tensor = null,
+    out_mask: ?*ggml.types.ggml_tensor = null,
+    out_mask_swa: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_slices * n_slice_outputs]`, the rows taken.
-    inp_prune_ids: ?*llama.impl.llama_c.ggml_tensor = null,
+    inp_prune_ids: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_outputs]`, the taken rows that are real outputs.
-    inp_prune_keep: ?*llama.impl.llama_c.ggml_tensor = null,
+    inp_prune_keep: ?*ggml.types.ggml_tensor = null,
 
     /// Ports `llm_graph_input_gemma4_prune`'s `set_input`
     /// (models/gemma4.cpp:608 @1579b0254).
@@ -299,26 +300,26 @@ const InpPrune = struct {
         const prune_ids = self.inp_prune_ids.?;
         llama.impl.assert(take.items.len == @as(usize, @intCast(prune_ids.ne[0])), "models/gemma4.cpp", 633, "take.size() == size_t(inp_prune_ids->ne[0])");
         if (take.items.len != 0) {
-            llama.impl.llama_c.ggml_backend_tensor_set(prune_ids, take.items.ptr, 0, take.items.len * @sizeOf(i32));
+            ggml.backend.ggml_backend_tensor_set(prune_ids, take.items.ptr, 0, take.items.len * @sizeOf(i32));
         }
 
         copyMask(take.items, self.full_mask.?, self.out_mask.?);
         copyMask(take.items, self.full_mask_swa.?, self.out_mask_swa.?);
 
         if (keep.items.len != 0) {
-            llama.impl.llama_c.ggml_backend_tensor_set(self.inp_prune_keep, keep.items.ptr, 0, keep.items.len * @sizeOf(i32));
+            ggml.backend.ggml_backend_tensor_set(self.inp_prune_keep, keep.items.ptr, 0, keep.items.len * @sizeOf(i32));
         }
     }
 
     /// The `copy_mask` lambda of `set_input`: the rows `take` of `full`
     /// into `out`.
-    fn copyMask(take: []const i32, full: *const llama.impl.llama_c.ggml_tensor, out: *llama.impl.llama_c.ggml_tensor) void {
+    fn copyMask(take: []const i32, full: *const ggml.types.ggml_tensor, out: *ggml.types.ggml_tensor) void {
         if (take.len == 0 or out.buffer == null) {
             return;
         }
 
-        llama.impl.assert(full.buffer != null and llama.impl.llama_c.ggml_backend_buffer_is_host(full.buffer), "models/gemma4.cpp", 644, "full->buffer && ggml_backend_buffer_is_host(full->buffer)");
-        const row_bytes: usize = @as(usize, @intCast(full.ne[0])) * llama.impl.llama_c.ggml_element_size(full);
+        llama.impl.assert(full.buffer != null and ggml.backend.ggml_backend_buffer_is_host(full.buffer), "models/gemma4.cpp", 644, "full->buffer && ggml_backend_buffer_is_host(full->buffer)");
+        const row_bytes: usize = @as(usize, @intCast(full.ne[0])) * ggml.types.ggml_element_size(full);
         const src: [*]const u8 = @ptrCast(full.data.?);
         const packed_ = std.heap.c_allocator.alloc(u8, take.len * row_bytes) catch oom();
         defer std.heap.c_allocator.free(packed_);
@@ -327,7 +328,7 @@ const InpPrune = struct {
             @memcpy(packed_[j * row_bytes ..][0..row_bytes], src[@as(usize, @intCast(row)) * row_bytes ..][0..row_bytes]);
         }
 
-        llama.impl.llama_c.ggml_backend_tensor_set(out, packed_.ptr, 0, packed_.len);
+        ggml.backend.ggml_backend_tensor_set(out, packed_.ptr, 0, packed_.len);
     }
 
     /// Ports `llm_graph_input_gemma4_prune`'s `can_reuse`
@@ -387,16 +388,16 @@ const Graph = struct {
 
         // The PLE first, to guarantee it is done in the host buffer
         // (ref: https://github.com/ggml-org/llama.cpp/pull/30160).
-        var inp_per_layer: ?*llama.impl.llama_c.ggml_tensor = null;
+        var inp_per_layer: ?*ggml.types.ggml_tensor = null;
         if (model.per_layer_tok_embd != null) {
             const ipl = self.buildInpPerLayer();
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, ipl);
+            ggml.graph.ggml_build_forward_expand(b.gf, ipl);
             inp_per_layer = ipl;
         }
 
         // Important: do not normalize weights for raw embeddings input (i.e.
         // encoded image embeddings): `build_inp_embd` scales the token rows only.
-        var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbdScaled(model.tok_embd.?, stdlib.libm.sqrtfInt(b.n_embd));
+        var inpL: *ggml.types.ggml_tensor = b.buildInpEmbdScaled(model.tok_embd.?, stdlib.libm.sqrtfInt(b.n_embd));
         b.cb(inpL, "inp_scaled", -1);
 
         // The positions.
@@ -411,8 +412,8 @@ const Graph = struct {
             // is folded into tok_embd_scale.
             const tok_embd_scale = stdlib.libm.sqrtfInt(self.n_embd_per_layer) / @sqrt(@as(f32, 2.0));
 
-            var ipl: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale(ctx, ipl_, tok_embd_scale);
-            ipl = llama.impl.llama_c.ggml_reshape_3d(ctx, ipl, self.n_embd_per_layer, b.n_layer, ipl.ne[1]);
+            var ipl: *ggml.types.ggml_tensor = ggml.ops.ggml_scale(ctx, ipl_, tok_embd_scale);
+            ipl = ggml.ops.ggml_reshape_3d(ctx, ipl, self.n_embd_per_layer, b.n_layer, ipl.ne[1]);
 
             // inp_per_layer has shape [n_embd_per_layer, n_tokens, n_layer].
             inp_per_layer = self.projectPerLayerInputs(inpL, ipl);
@@ -435,15 +436,15 @@ const Graph = struct {
 
         var n_rows: i64 = n_tokens;
 
-        var inp_prune_ids: ?*llama.impl.llama_c.ggml_tensor = null;
-        var inp_prune_keep: ?*llama.impl.llama_c.ggml_tensor = null;
-        const inp_out_ids: ?*llama.impl.llama_c.ggml_tensor = if (prune_shared) null else b.buildInpOutIds();
+        var inp_prune_ids: ?*ggml.types.ggml_tensor = null;
+        var inp_prune_keep: ?*ggml.types.ggml_tensor = null;
+        const inp_out_ids: ?*ggml.types.ggml_tensor = if (prune_shared) null else b.buildInpOutIds();
 
         var il: c_int = 0;
         while (il < b.n_layer) : (il += 1) {
             if (prune_shared and il == hp.n_layer_kv_from_start) {
-                const full: *llama.impl.llama_c.ggml_tensor = inp_attn.self_attn_mask.raw.?;
-                const full_swa: *llama.impl.llama_c.ggml_tensor = inp_attn.self_attn_mask_swa.raw.?;
+                const full: *ggml.types.ggml_tensor = inp_attn.self_attn_mask.raw.?;
+                const full_swa: *ggml.types.ggml_tensor = inp_attn.self_attn_mask_swa.raw.?;
 
                 const n_slices = full.ne[3];
                 const n_slice_tokens = full.ne[1];
@@ -455,21 +456,21 @@ const Graph = struct {
                 prune_input.* = .{ .n_slices = n_slices, .n_slice_tokens = n_slice_tokens, .n_slice_outputs = n_slice_outputs };
                 prune_input.full_mask = full;
                 prune_input.full_mask_swa = full_swa;
-                prune_input.out_mask = llama.impl.llama_c.ggml_new_tensor_4d(ctx, full.type, full.ne[0], n_slice_outputs, 1, n_slices);
-                prune_input.out_mask_swa = llama.impl.llama_c.ggml_new_tensor_4d(ctx, full_swa.type, full_swa.ne[0], n_slice_outputs, 1, n_slices);
-                prune_input.inp_prune_ids = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, n_rows);
-                prune_input.inp_prune_keep = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_outputs);
+                prune_input.out_mask = ggml.context.ggml_new_tensor_4d(ctx, full.type, full.ne[0], n_slice_outputs, 1, n_slices);
+                prune_input.out_mask_swa = ggml.context.ggml_new_tensor_4d(ctx, full_swa.type, full_swa.ne[0], n_slice_outputs, 1, n_slices);
+                prune_input.inp_prune_ids = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, n_rows);
+                prune_input.inp_prune_keep = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, b.n_outputs);
 
-                llama.impl.llama_c.ggml_set_input(prune_input.out_mask);
-                llama.impl.llama_c.ggml_set_input(prune_input.out_mask_swa);
-                llama.impl.llama_c.ggml_set_input(prune_input.inp_prune_ids);
-                llama.impl.llama_c.ggml_set_input(prune_input.inp_prune_keep);
+                ggml.ops.ggml_set_input(prune_input.out_mask.?);
+                ggml.ops.ggml_set_input(prune_input.out_mask_swa.?);
+                ggml.ops.ggml_set_input(prune_input.inp_prune_ids.?);
+                ggml.ops.ggml_set_input(prune_input.inp_prune_keep.?);
 
                 inp_prune_ids = prune_input.inp_prune_ids;
                 inp_prune_keep = prune_input.inp_prune_keep;
 
-                inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_prune_ids);
-                inp_pos = llama.impl.llama_c.ggml_reshape_1d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, llama.impl.llama_c.ggml_reshape_2d(ctx, inp_pos, 1, n_tokens), inp_prune_ids), n_rows);
+                inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_prune_ids.?);
+                inp_pos = ggml.ops.ggml_reshape_1d(ctx, ggml.ops.ggml_get_rows(ctx, ggml.ops.ggml_reshape_2d(ctx, inp_pos, 1, n_tokens), inp_prune_ids.?), n_rows);
 
                 inp_attn_prune.self_attn_mask.raw = prune_input.out_mask;
                 inp_attn_prune.self_attn_mask_swa.raw = prune_input.out_mask_swa;
@@ -494,21 +495,21 @@ const Graph = struct {
 
             // The Q projection, shared by the KV and the non-KV layers, to
             // mirror Gemma4Attention in the PyTorch code.
-            var qkv_fused: ?*llama.impl.llama_c.ggml_tensor = null;
-            var Qcur: *llama.impl.llama_c.ggml_tensor = undefined;
+            var qkv_fused: ?*ggml.types.ggml_tensor = null;
+            var Qcur: *ggml.types.ggml_tensor = undefined;
             if (layer.wqkv) |wqkv| {
                 const f = b.buildLoraMm(wqkv, cur);
                 qkv_fused = f;
                 b.cb(f, "wqkv", il);
                 const q_dim = n_embd_head * n_head;
-                Qcur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, f, q_dim, n_rows, f.nb[1], 0));
+                Qcur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_2d(ctx, f, q_dim, n_rows, f.nb[1], 0));
             } else {
                 Qcur = b.buildLoraMm(layer.wq.?, cur);
             }
             {
                 b.cb(Qcur, "Qcur", il);
 
-                Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, n_head, n_rows);
+                Qcur = ggml.ops.ggml_reshape_3d(ctx, Qcur, n_embd_head, n_head, n_rows);
 
                 Qcur = b.buildNorm(Qcur, layer.attn_q_norm, null, .rms, il);
                 b.cb(Qcur, "Qcur_normed", il);
@@ -519,15 +520,15 @@ const Graph = struct {
 
             // Self-attention.
             if (hp.hasKv(ilu)) {
-                var Kcur: *llama.impl.llama_c.ggml_tensor = undefined;
-                var Vcur: *llama.impl.llama_c.ggml_tensor = undefined;
+                var Kcur: *ggml.types.ggml_tensor = undefined;
+                var Vcur: *ggml.types.ggml_tensor = undefined;
                 if (qkv_fused) |f| {
                     const q_dim = n_embd_head * n_head;
                     const k_dim = n_embd_head * n_head_kv;
                     const v_dim = n_embd_head * n_head_kv;
-                    const esize = llama.impl.llama_c.ggml_element_size(f);
-                    Kcur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, f, k_dim, n_tokens, f.nb[1], @as(usize, @intCast(q_dim)) * esize));
-                    Vcur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, f, v_dim, n_tokens, f.nb[1], @as(usize, @intCast(q_dim + k_dim)) * esize));
+                    const esize = ggml.types.ggml_element_size(f);
+                    Kcur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_2d(ctx, f, k_dim, n_tokens, f.nb[1], @as(usize, @intCast(q_dim)) * esize));
+                    Vcur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_2d(ctx, f, v_dim, n_tokens, f.nb[1], @as(usize, @intCast(q_dim + k_dim)) * esize));
                 } else {
                     Kcur = b.buildLoraMm(layer.wk.?, cur);
                     // Without a v_proj, Kcur is Vcur.
@@ -536,11 +537,11 @@ const Graph = struct {
                 b.cb(Kcur, "Kcur", il);
                 b.cb(Vcur, "Vcur", il);
 
-                Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, n_head_kv, n_tokens);
-                Vcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Vcur, n_embd_head, n_head_kv, n_tokens);
+                Kcur = ggml.ops.ggml_reshape_3d(ctx, Kcur, n_embd_head, n_head_kv, n_tokens);
+                Vcur = ggml.ops.ggml_reshape_3d(ctx, Vcur, n_embd_head, n_head_kv, n_tokens);
 
                 Kcur = b.buildNorm(Kcur, layer.attn_k_norm, null, .rms, il);
-                Vcur = llama.impl.llama_c.ggml_rms_norm(ctx, Vcur, hp.f_norm_rms_eps);
+                Vcur = ggml.ops.ggml_rms_norm(ctx, Vcur, hp.f_norm_rms_eps);
 
                 b.cb(Kcur, "Kcur_normed", il);
                 b.cb(Vcur, "Vcur_normed", il);
@@ -558,13 +559,13 @@ const Graph = struct {
             // Keep all rows when extracting unmasked nextn embeddings: the
             // MTP target needs the hidden state for every token.
             if (!prune_shared and il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids)) {
-                cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-                inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+                cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids.?);
+                inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids.?);
             }
             cur = b.buildNorm(cur, layer.attn_post_norm, null, .rms, il);
             b.cb(cur, "attn_post_norm", il);
 
-            const attn_out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+            const attn_out: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
             b.cb(attn_out, "attn_out", il);
 
             // The feed-forward network.
@@ -583,9 +584,9 @@ const Graph = struct {
                 b.cb(cur_moe, "ffn_norm_2", il);
 
                 // Custom MoE logits: the router works on attn_out, not cur.
-                var tmp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_rms_norm(ctx, attn_out, hp.f_norm_rms_eps);
-                tmp = llama.impl.llama_c.ggml_scale(ctx, tmp, 1.0 / stdlib.libm.sqrtfInt(b.n_embd));
-                tmp = llama.impl.llama_c.ggml_mul(ctx, tmp, layer.ffn_gate_inp_s);
+                var tmp: *ggml.types.ggml_tensor = ggml.ops.ggml_rms_norm(ctx, attn_out, hp.f_norm_rms_eps);
+                tmp = ggml.ops.ggml_scale(ctx, tmp, 1.0 / stdlib.libm.sqrtfInt(b.n_embd));
+                tmp = ggml.ops.ggml_mul(ctx, tmp, layer.ffn_gate_inp_s.?);
                 const logits = b.buildLoraMm(layer.ffn_gate_inp.?, tmp); // [n_expert, n_rows]
                 b.cb(logits, "ffn_moe_logits", il);
 
@@ -607,7 +608,7 @@ const Graph = struct {
                 cur_moe = b.buildNorm(cur_moe, layer.ffn_post_norm_2, null, .rms, il);
                 b.cb(cur_moe, "ffn_moe", il);
 
-                cur = llama.impl.llama_c.ggml_add(ctx, cur_mlp, cur_moe);
+                cur = ggml.ops.ggml_add(ctx, cur_mlp, cur_moe);
                 b.cb(cur, "ffn_moe_combined", il);
             } else {
                 cur = b.buildNorm(attn_out, layer.ffn_norm, null, .rms, il);
@@ -620,7 +621,7 @@ const Graph = struct {
             b.cb(cur, "ffn_post_norm", il);
 
             // The residual connection.
-            cur = llama.impl.llama_c.ggml_add(ctx, cur, attn_out);
+            cur = ggml.ops.ggml_add(ctx, cur, attn_out);
 
             // The per-layer embedding.
             if (inp_per_layer) |ipl| {
@@ -628,28 +629,28 @@ const Graph = struct {
                 b.cb(cur, "pe_in", il);
 
                 cur = b.buildLoraMm(layer.per_layer_inp_gate.?, cur); // [n_embd_per_layer, n_rows]
-                cur = llama.impl.llama_c.ggml_gelu(ctx, cur);
+                cur = ggml.ops.ggml_gelu(ctx, cur);
 
                 var inp_this_layer = view2dSlice(ctx, ipl, il); // [n_embd_per_layer, n_tokens]
 
                 if (prune_shared and !hp.hasKv(ilu)) {
-                    inp_this_layer = llama.impl.llama_c.ggml_get_rows(ctx, inp_this_layer, inp_prune_ids);
+                    inp_this_layer = ggml.ops.ggml_get_rows(ctx, inp_this_layer, inp_prune_ids.?);
                 } else if (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids)) {
-                    inp_this_layer = llama.impl.llama_c.ggml_get_rows(ctx, inp_this_layer, inp_out_ids);
+                    inp_this_layer = ggml.ops.ggml_get_rows(ctx, inp_this_layer, inp_out_ids.?);
                 }
 
-                cur = llama.impl.llama_c.ggml_mul(ctx, cur, inp_this_layer);
+                cur = ggml.ops.ggml_mul(ctx, cur, inp_this_layer);
                 cur = b.buildLoraMm(layer.per_layer_proj.?, cur); // [n_embd, n_rows]
                 cur = b.buildNorm(cur, layer.per_layer_post_norm, null, .rms, il);
                 b.cb(cur, "per_layer_embd_out", il);
 
                 // The residual connection.
-                cur = llama.impl.llama_c.ggml_add(ctx, pe_in, cur);
+                cur = ggml.ops.ggml_add(ctx, pe_in, cur);
             }
 
             // layer_scalar
             if (layer.out_scale) |s| {
-                cur = llama.impl.llama_c.ggml_mul(ctx, cur, s);
+                cur = ggml.ops.ggml_mul(ctx, cur, s);
                 b.cb(cur, "out_scaled", il);
             }
 
@@ -661,7 +662,7 @@ const Graph = struct {
         }
         var cur = inpL;
         if (prune_shared) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_prune_keep);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_prune_keep.?);
         }
 
         cur = b.buildNorm(cur, model.output_norm, null, .rms, -1);
@@ -675,7 +676,7 @@ const Graph = struct {
         b.res.t_h_nextn = cur;
 
         if (b.cropAfterNextn(inp_out_ids)) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids.?);
         }
 
         b.cb(cur, "result_norm", -1);
@@ -685,9 +686,9 @@ const Graph = struct {
         cur = b.buildLoraMm(model.output.?, cur);
 
         if (hp.f_final_logit_softcapping != 0.0) {
-            cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
-            cur = llama.impl.llama_c.ggml_tanh(ctx, cur);
-            cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
+            cur = ggml.ops.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
+            cur = ggml.ops.ggml_tanh(ctx, cur);
+            cur = ggml.ops.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
         }
 
         b.cb(cur, "result_output", -1);
@@ -701,7 +702,7 @@ const Graph = struct {
     ///
     /// Return: `[n_embd_per_layer * n_layer, n_tokens]` (one row on the
     /// multimodal path), which the graph scales and reshapes.
-    fn buildInpPerLayer(self: *const Graph) *llama.impl.llama_c.ggml_tensor {
+    fn buildInpPerLayer(self: *const Graph) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const model = self.model;
@@ -709,16 +710,16 @@ const Graph = struct {
         const inp = std.heap.c_allocator.create(InpPle) catch llama.impl.abort("models/gemma4.cpp", 550, "out of memory");
         inp.* = .{ .model = model };
 
-        var inp_per_layer: *llama.impl.llama_c.ggml_tensor = undefined;
+        var inp_per_layer: *ggml.types.ggml_tensor = undefined;
         // A mixed ubatch's embedding rows have token id 0, the same padding
         // row as below.
         // TODO: use ggml_build_forward_select
         if (b.ubatch.token != null) {
-            inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.ubatch.n_tokens);
-            llama.impl.llama_c.ggml_set_input(inp.tokens);
+            inp.tokens = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, b.ubatch.n_tokens);
+            ggml.ops.ggml_set_input(inp.tokens.?);
             b.res.t_inp_tokens = inp.tokens;
 
-            inp_per_layer = llama.impl.llama_c.ggml_get_rows(ctx, model.per_layer_tok_embd, inp.tokens);
+            inp_per_layer = ggml.ops.ggml_get_rows(ctx, model.per_layer_tok_embd.?, inp.tokens.?);
             b.cb(inp_per_layer, "inp_per_layer_selected", -1);
         } else {
             // The multimodal embedding path uses the padding token's (ID 0)
@@ -727,11 +728,11 @@ const Graph = struct {
             // implementation.
 
             // [TAG_GEMMA4_IMG_PADDING]
-            inp.token0 = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, 1);
-            llama.impl.llama_c.ggml_set_input(inp.token0);
+            inp.token0 = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, 1);
+            ggml.ops.ggml_set_input(inp.token0.?);
             b.res.t_inp_tokens = inp.token0;
 
-            inp_per_layer = llama.impl.llama_c.ggml_get_rows(ctx, model.per_layer_tok_embd, inp.token0);
+            inp_per_layer = ggml.ops.ggml_get_rows(ctx, model.per_layer_tok_embd.?, inp.token0.?);
             b.cb(inp_per_layer, "inp_per_layer_multimodal", -1);
         }
         _ = b.res.addInput(InpPle, inp);
@@ -745,7 +746,7 @@ const Graph = struct {
     /// `build_inp_per_layer`'s `[n_embd_per_layer, n_layer, n_tokens]`.
     ///
     /// Return: `[n_embd_per_layer, n_tokens, n_layer]`.
-    fn projectPerLayerInputs(self: *const Graph, inp_batch: *llama.impl.llama_c.ggml_tensor, inp_per_layer_: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
+    fn projectPerLayerInputs(self: *const Graph, inp_batch: *ggml.types.ggml_tensor, inp_per_layer_: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const per_layer_projection_scale = 1.0 / stdlib.libm.sqrtfInt(b.n_embd);
@@ -754,22 +755,22 @@ const Graph = struct {
         // This product is computed in the input layer, i.e. on the CPU.
         // per_layer_input_scale is folded into proj_norm_w, and
         // per_layer_projection_scale into proj_eps.
-        const proj_norm_w: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale(ctx, self.model.per_layer_proj_norm, per_layer_input_scale);
-        llama.impl.llama_c.ggml_build_forward_expand(b.gf, proj_norm_w);
+        const proj_norm_w: *ggml.types.ggml_tensor = ggml.ops.ggml_scale(ctx, self.model.per_layer_proj_norm.?, per_layer_input_scale);
+        ggml.graph.ggml_build_forward_expand(b.gf, proj_norm_w);
 
-        var per_layer_proj: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(self.model.per_layer_model_proj.?, inp_batch);
-        per_layer_proj = llama.impl.llama_c.ggml_reshape_3d(ctx, per_layer_proj, self.n_embd_per_layer, b.n_layer, b.n_tokens);
+        var per_layer_proj: *ggml.types.ggml_tensor = b.buildLoraMm(self.model.per_layer_model_proj.?, inp_batch);
+        per_layer_proj = ggml.ops.ggml_reshape_3d(ctx, per_layer_proj, self.n_embd_per_layer, b.n_layer, b.n_tokens);
 
         const proj_eps = b.hparams.f_norm_rms_eps / (per_layer_projection_scale * per_layer_projection_scale);
-        per_layer_proj = llama.impl.llama_c.ggml_rms_norm(ctx, per_layer_proj, proj_eps);
-        per_layer_proj = llama.impl.llama_c.ggml_mul(ctx, per_layer_proj, proj_norm_w);
+        per_layer_proj = ggml.ops.ggml_rms_norm(ctx, per_layer_proj, proj_eps);
+        per_layer_proj = ggml.ops.ggml_mul(ctx, per_layer_proj, proj_norm_w);
         b.cb(per_layer_proj, "per_layer_proj", -1);
 
-        var inp_per_layer: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, per_layer_proj, inp_per_layer_);
+        var inp_per_layer: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, per_layer_proj, inp_per_layer_);
         b.cb(inp_per_layer, "inp_per_layer", -1);
 
         // Permute to [n_embd_per_layer, n_tokens, n_layer].
-        inp_per_layer = llama.impl.llama_c.ggml_permute(ctx, inp_per_layer, 0, 2, 1, 3);
+        inp_per_layer = ggml.ops.ggml_permute(ctx, inp_per_layer, 0, 2, 1, 3);
         return inp_per_layer;
     }
 };

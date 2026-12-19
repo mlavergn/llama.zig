@@ -23,6 +23,9 @@
 
 const std = @import("std");
 
+/// `llama.h`'s typedefs, enums, macros and structs.
+pub const types = @import("types.zig");
+
 pub const context = @import("context.zig");
 pub const adapter = @import("adapter.zig");
 pub const state = @import("state.zig");

@@ -12,10 +12,11 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `build` (muse-spark-audio.cpp:5 @1579b0254), a member of
 /// `mtmd_graph_muse_spark_audio`.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
@@ -26,7 +27,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 
     // shape [1, n_samples], so the first stage folds the same way as the others
     var cur = g.buildInpRaw(1);
-    cur = llama.impl.llama_c.ggml_reshape_2d(ctx0, cur, 1, g.img.nx());
+    cur = ggml.ops.ggml_reshape_2d(ctx0.?, cur.?, 1, g.img.nx());
     g.cb(cur, "inp_raw", -1);
 
     var bid: c_int = 0;
@@ -37,12 +38,12 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
         const pe = &model.a_patches.items[si];
 
         // fold `patch` positions into the channel dim
-        cur = llama.impl.llama_c.ggml_reshape_2d(ctx0, cur, mtmd.graph.ne(cur, 0) * patch, @divTrunc(mtmd.graph.ne(cur, 1), patch));
+        cur = ggml.ops.ggml_reshape_2d(ctx0.?, cur.?, mtmd.graph.ne(cur, 0) * patch, @divTrunc(mtmd.graph.ne(cur, 1), patch));
         g.cb(cur, "patch_folded", stage);
 
         mtmd.impl.ggmlAssert(mtmd.graph.ne(pe.proj_w, 1) == hparams.audio_hidden_sizes.items[si], "muse-spark-audio.cpp", 23, "pe.proj_w->ne[1] == hparams.audio_hidden_sizes[stage]");
-        cur = llama.impl.llama_c.ggml_mul_mat(ctx0, pe.proj_w, cur);
-        cur = llama.impl.llama_c.ggml_add(ctx0, cur, pe.proj_b);
+        cur = ggml.ops.ggml_mul_mat(ctx0.?, pe.proj_w.?, cur.?);
+        cur = ggml.ops.ggml_add(ctx0.?, cur.?, pe.proj_b.?);
         cur = g.buildNorm(cur, pe.norm_w, null, .rms, hparams.eps, stage);
         g.cb(cur, "patch_embd", stage);
 
@@ -55,11 +56,11 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
             const residual = cur;
 
             // depthwise conv over time, pad on the left so it is causal
-            var conv = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
-            conv = llama.impl.llama_c.ggml_pad_ext(ctx0, conv, kernel - 1, 0, 0, 0, 0, 0, 0, 0);
-            conv = llama.impl.llama_c.ggml_conv_1d_dw(ctx0, layer.conv_w, conv, 1, 0, 1);
-            conv = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, conv));
-            conv = llama.impl.llama_c.ggml_add(ctx0, conv, layer.conv_b);
+            var conv = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur.?));
+            conv = ggml.ops.ggml_pad_ext(ctx0.?, conv, kernel - 1, 0, 0, 0, 0, 0, 0, 0);
+            conv = ggml.ops.ggml_conv_1d_dw(ctx0.?, layer.conv_w.?, conv, 1, 0, 1);
+            conv = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, conv));
+            conv = ggml.ops.ggml_add(ctx0.?, conv, layer.conv_b.?);
             g.cb(conv, "conv", bid);
 
             cur = g.buildNorm(conv, layer.conv_norm_w, null, .rms, hparams.eps, bid);
@@ -67,7 +68,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
             cur = g.buildFfn(cur, layer.ff_up_w, layer.ff_up_b, null, null, layer.ff_down_w, layer.ff_down_b, .gelu_erf, bid);
             g.cb(cur, "ffn_out", bid);
 
-            cur = llama.impl.llama_c.ggml_add(ctx0, cur, residual);
+            cur = ggml.ops.ggml_add(ctx0.?, cur.?, residual.?);
             g.cb(cur, "block_out", bid);
         }
     }
@@ -76,12 +77,12 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     g.cb(cur, "enc_norm", -1);
 
     // straight into the text hidden size, no adapter
-    cur = llama.impl.llama_c.ggml_mul_mat(ctx0, model.mm_fc_w, cur);
-    cur = llama.impl.llama_c.ggml_add(ctx0, cur, model.mm_fc_b);
+    cur = ggml.ops.ggml_mul_mat(ctx0.?, model.mm_fc_w.?, cur.?);
+    cur = ggml.ops.ggml_add(ctx0.?, cur.?, model.mm_fc_b.?);
     cur = g.buildNorm(cur, model.post_ln_w, null, .rms, hparams.eps, -1);
     g.cb(cur, "projected", -1);
 
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, cur.?);
     return g.gf;
 }
 

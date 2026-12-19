@@ -17,6 +17,7 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `snake` (snake-vae.cpp:5 @1579b0254), a member of
 /// `mtmd_graph_snake_vae`: SnakeBeta, alpha and beta folded at conversion,
@@ -26,15 +27,15 @@ const mtmd = @import("../module.zig");
 /// Return: [T, C], in `g`'s context.
 pub fn snake(g: *const mtmd.graph.Graph, x: mtmd.graph.T, s: *const mtmd.model.SnakeVae.Snake) mtmd.graph.T {
     const ctx0 = g.ctx0;
-    const a = llama.impl.llama_c.ggml_reshape_2d(ctx0, s.alpha, 1, mtmd.graph.ne(s.alpha, 0));
-    const b = llama.impl.llama_c.ggml_reshape_2d(ctx0, s.beta, 1, mtmd.graph.ne(s.beta, 0));
+    const a = ggml.ops.ggml_reshape_2d(ctx0.?, s.alpha.?, 1, mtmd.graph.ne(s.alpha, 0));
+    const b = ggml.ops.ggml_reshape_2d(ctx0.?, s.beta.?, 1, mtmd.graph.ne(s.beta, 0));
 
     // expand reshapes first so mul/sin/sqr/mul/add lands as consecutive nodes, letting backends fuse them
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, a);
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, b);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, a);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, b);
 
-    const y = llama.impl.llama_c.ggml_sqr(ctx0, llama.impl.llama_c.ggml_sin(ctx0, llama.impl.llama_c.ggml_mul(ctx0, x, a)));
-    return llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_mul(ctx0, y, b));
+    const y = ggml.ops.ggml_sqr(ctx0.?, ggml.ops.ggml_sin(ctx0.?, ggml.ops.ggml_mul(ctx0.?, x.?, a)));
+    return ggml.ops.ggml_add(ctx0.?, x.?, ggml.ops.ggml_mul(ctx0.?, y, b));
 }
 
 /// Ports `conv1d` (snake-vae.cpp:19 @1579b0254), a member of
@@ -46,14 +47,14 @@ pub fn snake(g: *const mtmd.graph.Graph, x: mtmd.graph.T, s: *const mtmd.model.S
 pub fn conv1d(g: *const mtmd.graph.Graph, x: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T, dilation: c_int) mtmd.graph.T {
     const ctx0 = g.ctx0;
     const pad: c_int = @as(c_int, @intCast(@divTrunc(mtmd.graph.ne(w, 0) - 1, 2))) * dilation;
-    const col = llama.impl.llama_c.ggml_im2col(ctx0, w, x, 1, 0, pad, 0, dilation, 0, false, llama.impl.llama_c.GGML_TYPE_F32); // [1, T, IC * K]
-    var y = llama.impl.llama_c.ggml_mul_mat(
-        ctx0,
-        llama.impl.llama_c.ggml_reshape_2d(ctx0, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 1) * mtmd.graph.ne(col, 2)),
-        llama.impl.llama_c.ggml_reshape_2d(ctx0, w, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)),
+    const col = ggml.ops.ggml_im2col(ctx0.?, w.?, x.?, 1, 0, pad, 0, dilation, 0, false, ggml.types.GGML_TYPE_F32); // [1, T, IC * K]
+    var y = ggml.ops.ggml_mul_mat(
+        ctx0.?,
+        ggml.ops.ggml_reshape_2d(ctx0.?, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 1) * mtmd.graph.ne(col, 2)),
+        ggml.ops.ggml_reshape_2d(ctx0.?, w.?, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)),
     );
     if (b != null) {
-        y = llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
+        y = ggml.ops.ggml_add(ctx0.?, y, ggml.ops.ggml_reshape_2d(ctx0.?, b.?, 1, mtmd.graph.ne(b, 0)));
     }
     return y;
 }
@@ -82,17 +83,17 @@ pub fn buildSnakeVae(g: *const mtmd.graph.Graph, x_in: mtmd.graph.T, vae: *const
             // ConvTranspose1d as GEMM + col2im, same as qwen3tts; up_w: [K, OC, IC]
             const K = mtmd.graph.ne(blk.up_w, 0);
             const OC = mtmd.graph.ne(blk.up_w, 1);
-            const w2 = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, llama.impl.llama_c.ggml_reshape_2d(ctx0, blk.up_w, K * OC, mtmd.graph.ne(blk.up_w, 2))));
-            const col = llama.impl.llama_c.ggml_mul_mat(ctx0, w2, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x))); // [K * OC, T]
-            x = llama.impl.llama_c.ggml_col2im_1d(ctx0, col, stride, @intCast(OC), pad);
+            const w2 = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, ggml.ops.ggml_reshape_2d(ctx0.?, blk.up_w.?, K * OC, mtmd.graph.ne(blk.up_w, 2))));
+            const col = ggml.ops.ggml_mul_mat(ctx0.?, w2, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, x.?))); // [K * OC, T]
+            x = ggml.ops.ggml_col2im_1d(ctx0.?, col, stride, @intCast(OC), pad);
         }
-        x = llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_reshape_2d(ctx0, blk.up_b, 1, mtmd.graph.ne(blk.up_b, 0)));
+        x = ggml.ops.ggml_add(ctx0.?, x.?, ggml.ops.ggml_reshape_2d(ctx0.?, blk.up_b.?, 1, mtmd.graph.ne(blk.up_b, 0)));
         for (blk.res.items, 0..) |*ru, ir| {
             var h = snake(g, x, &ru.act1);
             h = conv1d(g, h, ru.conv1_w, ru.conv1_b, dilations[ir]);
             h = snake(g, h, &ru.act2);
             h = conv1d(g, h, ru.conv2_w, ru.conv2_b, 1);
-            x = llama.impl.llama_c.ggml_add(ctx0, x, h);
+            x = ggml.ops.ggml_add(ctx0.?, x.?, h.?);
         }
         g.cb(x, "vae_block", @intCast(ib));
     }

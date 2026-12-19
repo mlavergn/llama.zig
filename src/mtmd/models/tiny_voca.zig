@@ -18,6 +18,7 @@ const std = @import("std");
 const llama = @import("llama");
 const stdlib = @import("stdlib");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 const T = mtmd.graph.T;
 
@@ -56,16 +57,16 @@ pub const n_g2p_symbol: c_int = 69;
 /// [3, IC, OC]`, returns `[T, OC]`.
 fn conv3(g: *const mtmd.graph.Graph, x: T, w: T, b: T) T {
     const ctx0 = g.ctx0;
-    const col = llama.impl.llama_c.ggml_im2col(ctx0, w, x, 1, 0, 1, 0, 1, 0, false, llama.impl.llama_c.GGML_TYPE_F32);
-    const y = llama.impl.llama_c.ggml_mul_mat(ctx0, llama.impl.llama_c.ggml_reshape_2d(ctx0, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 1) * mtmd.graph.ne(col, 2)), llama.impl.llama_c.ggml_reshape_2d(ctx0, w, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)));
-    return llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
+    const col = ggml.ops.ggml_im2col(ctx0.?, w.?, x.?, 1, 0, 1, 0, 1, 0, false, ggml.types.GGML_TYPE_F32);
+    const y = ggml.ops.ggml_mul_mat(ctx0.?, ggml.ops.ggml_reshape_2d(ctx0.?, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 1) * mtmd.graph.ne(col, 2)), ggml.ops.ggml_reshape_2d(ctx0.?, w.?, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)));
+    return ggml.ops.ggml_add(ctx0.?, y, ggml.ops.ggml_reshape_2d(ctx0.?, b.?, 1, mtmd.graph.ne(b, 0)));
 }
 
 /// Ports `build` (mtmd/models/tiny-voca.cpp:19 @1579b0254), a member of
 /// `mtmd_graph_tiny_voca`, with `gen_process` and `n_rows` derived as
 /// mtmd_get_graph_builder's `PROJECTOR_TYPE_TINY_VOCA` arm does
 /// (mtmd-graph.cpp:1151 @1579b0254).
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     const ctx0 = g.ctx0;
     const tv = &g.model.tiny_voca;
     const gen_process: mtmd.impl.GenProcessType = if (params) |p| p.gen_process else .latent_out;
@@ -77,30 +78,30 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
         n_rows = @intCast(feats.len / n_embd);
     }
 
-    const inp = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, g.hparams.n_embd, n_rows);
-    _ = llama.impl.llama_c.ggml_set_name(inp, "inp_feats");
-    llama.impl.llama_c.ggml_set_input(inp);
+    const inp = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_F32, g.hparams.n_embd, n_rows);
+    _ = ggml.context.ggml_set_name(inp, "inp_feats");
+    ggml.ops.ggml_set_input(inp);
 
     var cur: T = undefined;
     if (gen_process == .latent_in) {
         // duration predictor: (conv, gelu, layer norm) x 2, then a linear layer
-        cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, inp));
+        cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, inp));
         cur = conv3(g, cur, tv.dur_conv1_w, tv.dur_conv1_b);
-        cur = llama.impl.llama_c.ggml_gelu_erf(ctx0, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur)));
+        cur = ggml.ops.ggml_gelu_erf(ctx0.?, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur.?)));
         cur = g.buildNorm(cur, tv.dur_norm1_w, tv.dur_norm1_b, .normal, g.eps, -1);
-        cur = conv3(g, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur)), tv.dur_conv2_w, tv.dur_conv2_b);
-        cur = llama.impl.llama_c.ggml_gelu_erf(ctx0, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur)));
+        cur = conv3(g, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur.?)), tv.dur_conv2_w, tv.dur_conv2_b);
+        cur = ggml.ops.ggml_gelu_erf(ctx0.?, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur.?)));
         cur = g.buildNorm(cur, tv.dur_norm2_w, tv.dur_norm2_b, .normal, g.eps, -1);
-        cur = llama.impl.llama_c.ggml_add(ctx0, g.buildMm(tv.dur_out_w, cur), tv.dur_out_b);
+        cur = ggml.ops.ggml_add(ctx0.?, g.buildMm(tv.dur_out_w, cur).?, tv.dur_out_b.?);
     } else {
         mtmd.impl.ggmlAssert(gen_process == .latent_out, "tiny-voca.cpp", 38, "gen_process == MTMD_SUBCTX_GEN_PROCESS_LATENT_OUT");
-        const h = llama.impl.llama_c.ggml_add(ctx0, g.buildMm(tv.harm_w, inp), tv.harm_b);
-        const n = llama.impl.llama_c.ggml_add(ctx0, g.buildMm(tv.noise_w, inp), tv.noise_b);
-        cur = llama.impl.llama_c.ggml_concat(ctx0, h, n, 0);
+        const h = ggml.ops.ggml_add(ctx0.?, g.buildMm(tv.harm_w, inp).?, tv.harm_b.?);
+        const n = ggml.ops.ggml_add(ctx0.?, g.buildMm(tv.noise_w, inp).?, tv.noise_b.?);
+        cur = ggml.ops.ggml_concat(ctx0.?, h, n, 0);
     }
-    _ = llama.impl.llama_c.ggml_set_name(cur, "out_feats");
-    llama.impl.llama_c.ggml_set_output(cur);
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+    _ = ggml.context.ggml_set_name(cur.?, "out_feats");
+    ggml.ops.ggml_set_output(cur.?);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, cur.?);
     return g.gf;
 }
 

@@ -7,10 +7,12 @@
 # testing/scripts/tools-diff.
 set -eu
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+# add_vocab is built with the port's ggml compiled in from source
+# (testing/scripts/platform-libs, `port_exe`).
 . "$ROOT/testing/scripts/platform-libs"
-platform_libs cc "$ROOT/zig-out/lib/libggml.a"
-zig cc -O2 -w -I "$ROOT/llama.cpp/ggml/include" "$ROOT/testing/harness/tools/add_vocab.c" \
-    "$ROOT/zig-out/lib/libggml.a" -lc++ "${PLATFORM_LIBS[@]}" -o "$DATA/add_vocab"
+platform_libs exe
+port_exe "$DATA/add_vocab" ggml -OReleaseFast -I "$ROOT/llama.cpp/ggml/include" -cflags -O2 -w -- "$ROOT/testing/harness/tools/add_vocab.c" \
+    ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"}
 "$DATA/add_vocab" "$ROOT/zig-out/arch-fixtures/llama-dense.gguf" "$DATA/dense.gguf"
 mkdir -p "$DATA/sub/dir" "$DATA/sub/data"
 # the fixtures' vocabulary has a byte token for the newline only

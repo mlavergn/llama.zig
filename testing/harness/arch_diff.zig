@@ -26,6 +26,11 @@ const std = @import("std");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 extern fn ref_arch_unknown() c_int;
 extern fn ref_arch_name(arch: c_int) [*:0]const u8;
 extern fn ref_arch_from_string(name: [*:0]const u8) c_int;

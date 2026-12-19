@@ -42,6 +42,11 @@ const std = @import("std");
 const builtin = @import("builtin");
 const json = @import("json");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 extern fn ref_json_run(prog: [*]const u8, len: usize, out: *[*]u8) usize;
 
 const Op = enum(u8) {

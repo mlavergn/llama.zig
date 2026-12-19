@@ -12,6 +12,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_bailingmoe2`'s `load_arch_hparams` (models/bailingmoe2.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -160,11 +161,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
 
-        const sa_out = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const sa_out = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(sa_out, "sa_out", il);
 
         // The mixture-of-experts branch.
@@ -194,12 +195,12 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
                 b.cb(ffn_shexp, "ffn_shexp", il);
 
-                cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
+                cur = ggml.ops.ggml_add(ctx, moe_out, ffn_shexp);
                 b.cb(cur, "ffn_out", il);
             }
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, sa_out);
+        cur = ggml.ops.ggml_add(ctx, cur, sa_out);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);

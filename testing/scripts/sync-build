@@ -1,0 +1,20 @@
+#!/bin/sh
+# `zig build` for the sync's own build (testing/build.zig): every reference,
+# harness and gate step, and the root's steps under their own names. It shares
+# the root's cache and `zig-out`, so a gate's `cli` is the root's `cli`; a
+# later `--prefix`/`-p` among the arguments wins over this default.
+#
+# Usage: testing/scripts/sync-build <step>... [-D... --release=... --prefix ...]
+#   SYNC_BUILD_FLAGS="-Dcuda=false"   appended to every invocation: on the GB10,
+#       the gates whose harness catches a reference throw, which a CUDA build's
+#       libstdc++ personality would turn into an abort
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+# Each SYNC_BUILD_FLAGS option goes before the arguments (a `--` among them
+# starts the program's), unless the caller already names it: zig build reads
+# a repeated `-D` as a list.
+extra=""
+for f in ${SYNC_BUILD_FLAGS:-}; do
+    name="${f%%=*}"
+    case " $* " in *" $name="*|*" $name "*) ;; *) extra="$extra $f" ;; esac
+done
+exec zig build --build-file "$root/testing/build.zig" --cache-dir "$root/.zig-cache" --prefix "$root/zig-out" $extra "$@"

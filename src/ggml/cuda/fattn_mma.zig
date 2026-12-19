@@ -94,7 +94,7 @@ fn getNstages(DKQ: c_int, DV: c_int, ncols1: c_int, ncols2: c_int, cc: c_int) c_
 /// instance file for every case `fattn-mma-f16.cuh` declares `extern` -- its
 /// `DECL_FATTN_MMA_F16_CASE_ALL_NCOLS2` lines and the `extern` list after
 /// them, all `f16-f16` -- and `fattn` itself for the rest.
-fn library(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type) []const u8 {
+fn library(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type) []const u8 {
     const all_ncols2_dkq = [_]comptime_int{ 40, 64, 72, 80, 96, 112, 128, 256 };
     const extern_list = [_][4]comptime_int{
         .{ 512, 512, 4, 2 },  .{ 512, 512, 8, 2 },  .{ 512, 512, 16, 2 }, .{ 512, 512, 32, 2 },
@@ -105,7 +105,7 @@ fn library(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols
         .{ 576, 512, 1, 32 }, .{ 576, 512, 2, 32 },
     };
     const declared = blk: {
-        if (type_K != ggml.impl.ggml_c.GGML_TYPE_F16 or type_V != ggml.impl.ggml_c.GGML_TYPE_F16) break :blk false;
+        if (type_K != ggml.types.GGML_TYPE_F16 or type_V != ggml.types.GGML_TYPE_F16) break :blk false;
         // `DECL_FATTN_MMA_F16_CASE_ALL_NCOLS2(DKQ, DV, ncols)` for ncols in
         // {8, 16, 32, 64}: every `ncols2` in {1, 2, 4, 8, 16} with
         // `ncols1 = ncols / ncols2`.
@@ -155,7 +155,7 @@ pub fn mayUseSparse(DKQ: c_int, DV: c_int, ncols1: c_int, ncols2: c_int) bool {
 }
 
 /// `flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, use_logit_softcap, V_is_K_view, use_sparse, type_K, type_V>`.
-fn kernel(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime use_logit_softcap: bool, comptime V_is_K_view: bool, comptime use_sparse: bool, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type) ggml.cuda.kernels.Kernel {
+fn kernel(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime use_logit_softcap: bool, comptime V_is_K_view: bool, comptime use_sparse: bool, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type) ggml.cuda.kernels.Kernel {
     return ggml.cuda.kernels.get(library(DKQ, DV, ncols1, ncols2, type_K, type_V), ggml.cuda.kernels.tmpl("flash_attn_ext_f16", &.{
         ggml.cuda.kernels.int(DKQ),
         ggml.cuda.kernels.int(DV),
@@ -180,7 +180,7 @@ fn kernel(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1
 /// raises the limit under `!GGML_USE_MUSA` implicitly, being inside the
 /// `!GGML_USE_MUSA` block (HIP compiles it too); MUSA is not
 /// defined here.
-pub fn mmaF16Case(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn mmaF16Case(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols1: comptime_int, comptime ncols2: comptime_int, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const T_K = ggml.cuda.fattn_common.kvDtype(type_K);
     const T_V = ggml.cuda.fattn_common.kvDtype(type_V);
 

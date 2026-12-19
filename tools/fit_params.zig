@@ -13,6 +13,7 @@ const llama = @import("llama");
 const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 const cli_fit = @import("cli_fit");
+const ggml = @import("ggml");
 
 /// Ports `llama_fit_params` (fit-params.cpp:17 @1579b0254).
 fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
@@ -46,7 +47,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
             params.fit_params_target.items.ptr,
             @bitCast(params.fit_params_min_ctx),
             null,
-            if (params.verbosity >= tools_common.log.level_debug) llama.impl.llama_c.GGML_LOG_LEVEL_DEBUG else llama.impl.llama_c.GGML_LOG_LEVEL_ERROR,
+            if (params.verbosity >= tools_common.log.level_debug) ggml.types.GGML_LOG_LEVEL_DEBUG else ggml.types.GGML_LOG_LEVEL_ERROR,
         );
         if (status != .success) {
             tools_common.log.err("%s: failed to fit CLI arguments to free memory, exiting...\n", .{func});
@@ -74,7 +75,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
             tools_common.io.printf("%s%s=%s", .{
                 @as([*:0]const u8, if (itbo > 0) "," else ""),
                 mparams.tensor_buft_overrides[itbo].pattern,
-                llama.impl.llama_c.ggml_backend_buft_name(mparams.tensor_buft_overrides[itbo].buft),
+                ggml.backend.ggml_backend_buft_name(mparams.tensor_buft_overrides[itbo].buft),
             });
             any_tbo = true;
         }

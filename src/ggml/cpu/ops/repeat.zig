@@ -31,8 +31,8 @@ const ggml = @import("../../module.zig");
 /// The two are the same loop nest over a different element width; the `f16`
 /// one inlines the row copy where the `f32` one calls `ggml_vec_cpy_f32`. Both
 /// are a plain element copy, so one comptime function covers them.
-fn repeatT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn repeatT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     if (params.ith != 0) return;
 
@@ -87,19 +87,19 @@ fn repeatT(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *g
 }
 
 /// Ports `ggml_compute_forward_repeat` (ops.cpp:1819 @1579b0254).
-pub fn ggml_compute_forward_repeat(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_repeat(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_I16 => repeatT(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_I32 => repeatT(f32, params, dst),
+        ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_I16 => repeatT(ggml.types.ggml_fp16_t, params, dst),
+        ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_I32 => repeatT(f32, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_repeat_back_f32` (ops.cpp:1852 @1579b0254).
-fn repeatBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn repeatBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     if (params.ith != 0) return;
 
@@ -165,11 +165,11 @@ fn repeatBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
 }
 
 /// Ports `ggml_compute_forward_repeat_back` (ops.cpp:1910 @1579b0254).
-pub fn ggml_compute_forward_repeat_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_repeat_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => repeatBackF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => repeatBackF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -196,7 +196,7 @@ fn concatCopyStrided(comptime es: usize, y: [*]u8, nby: usize, x: [*]const u8, n
 /// Ports `ggml_concat_copy_rows` (ops.cpp:1944 @1579b0254): `n_rows` rows of
 /// `n` elements of `src` into `dst`, rows `nbx` bytes apart in `src` and
 /// `nby` bytes apart in `dst`.
-fn concatCopyRows(y: [*]u8, nby: usize, src: *const ggml.impl.ggml_c.ggml_tensor, x: [*]const u8, nbx: usize, n: i64, n_rows: i64) void {
+fn concatCopyRows(y: [*]u8, nby: usize, src: *const ggml.types.ggml_tensor, x: [*]const u8, nbx: usize, n: i64, n_rows: i64) void {
     const es = ggml.types.ggml_type_size(src.type);
 
     if (src.nb[0] == es) {
@@ -225,9 +225,9 @@ fn concatCopyRows(y: [*]u8, nby: usize, src: *const ggml.impl.ggml_c.ggml_tensor
 /// `src0` followed by the row of `src1`. The rows of `dst` are split evenly
 /// across threads and walked in tiles of consecutive rows that share `i2`,
 /// `i3` and their source.
-pub fn ggml_compute_forward_concat(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn ggml_compute_forward_concat(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     const l = ggml.cpu.defs.BinaryLocals.of(src0, src1, dst);
 

@@ -78,7 +78,7 @@ fn gemv(
     var sum_minf: [8]f32 = undefined;
     var utmp: [32]u32 = undefined;
 
-    const a_ptr: [*]const ggml.impl.ggml_c.block_q8_K = @ptrCast(@alignCast(vy));
+    const a_ptr: [*]const ggml.quants.blocks.Q8_K = @ptrCast(@alignCast(vy));
     var x: i32 = 0;
     while (x < @divTrunc(nc, ncols_interleaved)) : (x += 1) {
         const b_ptr: [*]const ggml.cpu.repack.blocks.block_q4_Kx8 =

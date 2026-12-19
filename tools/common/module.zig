@@ -6,15 +6,8 @@
 //! Barrel for `tools/common/`. `build_info.zig` ports
 //! `llama.cpp/common/build-info.cpp.in` (v1.1.1, `1579b0254`) as
 //! `llama.cpp.zmake` fills it in; the rest says what it ports where it does.
-//!
-//! # One import of the headers
-//!
-//! `c` is the only `tools_h` every tool reaches: two translations of
-//! `llama.h` in one binary give two incompatible `*llama_model`.
 
 const std = @import("std");
-
-pub const c = @import("tools_h");
 
 pub const build_info = @import("build_info.zig");
 pub const io = @import("io.zig");

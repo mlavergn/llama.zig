@@ -112,7 +112,7 @@ fn logSoftmaxQ(n_vocab: usize, logits: [*]const f32, log_prob_in: [*]u16, tok: u
 const NllWork = struct {
     n_vocab: usize,
     logits: [*]const f32,
-    tokens: [*]const llama.impl.llama_c.llama_token,
+    tokens: [*]const llama.api.types.llama_token,
     n_token: usize,
     /// The first form: per-token logit and probability.
     logit_history: ?[*]f32 = null,
@@ -241,7 +241,7 @@ fn logSoftmaxKld(n_vocab: usize, logits: [*]const f32, base_log_prob_in: [*]cons
 const KldWork = struct {
     n_vocab: usize,
     logits: [*]const f32,
-    tokens: [*]const llama.impl.llama_c.llama_token,
+    tokens: [*]const llama.api.types.llama_token,
     n_token: usize,
     base_log_probs: [*]const u16,
     nv: usize,
@@ -300,7 +300,7 @@ fn printEta(func: [*:0]const u8, t_start: i64, scale: f32) void {
 }
 
 /// Ports `perplexity_v2` (perplexity.cpp:296 @1579b0254): the strided form.
-fn perplexityV2(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
+fn perplexityV2(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, params: *const tools_common.params.Params) !void {
     const func = "perplexity_v2";
     const model = llama.api.context.llama_get_model(ctx);
     const vocab = llama.api.model.llama_model_get_vocab(model);
@@ -383,7 +383,7 @@ fn perplexityV2(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, p
                 _ = batch.add(tokens[@intCast(batch_start + k)], j * n_batch + k, 0, true);
             }
 
-            if (llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+            if (llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
                 return;
             }
 
@@ -428,7 +428,7 @@ fn perplexityV2(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, p
 }
 
 /// Ports `perplexity` (perplexity.cpp:442 @1579b0254).
-fn perplexity(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params, n_ctx: i32) !void {
+fn perplexity(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.api.types.llama_context, params: *const tools_common.params.Params, n_ctx: i32) !void {
     if (params.ppl_stride > 0) return perplexityV2(a, ctx, params);
 
     const func = "perplexity";
@@ -552,7 +552,7 @@ fn perplexity(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.ll
 
                 var k: c_int = 0;
                 while (k < batch_size) : (k += 1) {
-                    const pos: llama.impl.llama_c.llama_pos = j * n_batch + k;
+                    const pos: llama.api.types.llama_pos = j * n_batch + k;
                     const need_logits = pos >= first;
                     _ = batch.add(tokens[seq_start + @as(usize, @intCast(k))], pos, seq, need_logits);
                     n_outputs += @intFromBool(need_logits);
@@ -562,7 +562,7 @@ fn perplexity(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.ll
                 tokens[seq_start] = token_org;
             }
 
-            if (llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+            if (llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
                 tools_common.log.inf("%s : failed to decode\n", .{func});
                 return;
             }
@@ -623,14 +623,14 @@ fn perplexity(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.ll
 }
 
 /// Ports `decode_helper` (perplexity.cpp:656 @1579b0254).
-fn decodeHelper(ctx: ?*llama.impl.llama_c.llama_context, batch: *tools_common.common.Batch, batch_logits: []f32, n_batch: c_int, n_vocab: usize) bool {
+fn decodeHelper(ctx: ?*llama.api.types.llama_context, batch: *tools_common.common.Batch, batch_logits: []f32, n_batch: c_int, n_vocab: usize) bool {
     var prev_outputs: usize = 0;
     var i: c_int = 0;
     while (i < batch.size()) : (i += n_batch) {
         const n_tokens = @min(n_batch, batch.size() - i);
         const iu: usize = @intCast(i);
 
-        const ret = llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.getSubBatch(i, n_tokens));
+        const ret = llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.getSubBatch(i, n_tokens));
         if (ret != 0) {
             tools_common.log.err("failed to decode the batch, n_batch = %d, ret = %d\n", .{ n_batch, ret });
             return false;
@@ -650,7 +650,7 @@ fn decodeHelper(ctx: ?*llama.impl.llama_c.llama_context, batch: *tools_common.co
 /// `K_TOKEN_CHUNK` (perplexity.cpp:680 @1579b0254).
 const k_token_chunk = 4;
 
-const EvalPair = struct { i_logits: usize, token: llama.impl.llama_c.llama_token };
+const EvalPair = struct { i_logits: usize, token: llama.api.types.llama_token };
 
 /// What `compute_logprobs`' threads share (perplexity.cpp:682 @1579b0254).
 const LogprobWork = struct {
@@ -731,17 +731,17 @@ const HsData = struct {
     i_logits: usize = 0, // starting index of logits in the llama_batch
     common_prefix: usize = 0, // max number of initial tokens that are the same in all sentences
     required_tokens: usize = 0, // needed number of tokens to evaluate all 4 endings
-    seq_tokens: [4][]llama.impl.llama_c.llama_token = .{ &.{}, &.{}, &.{}, &.{} },
+    seq_tokens: [4][]llama.api.types.llama_token = .{ &.{}, &.{}, &.{}, &.{} },
 };
 
 /// `seq[k]`, or a token no real one equals when `k` is past the end: the
 /// C++ reads past a shorter sequence there.
-fn at(seq: []const llama.impl.llama_c.llama_token, k: usize) llama.impl.llama_c.llama_token {
+fn at(seq: []const llama.api.types.llama_token, k: usize) llama.api.types.llama_token {
     return if (k < seq.len) seq[k] else -1;
 }
 
 /// Ports `hellaswag_score` (perplexity.cpp:726 @1579b0254).
-fn hellaswagScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
+fn hellaswagScore(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, params: *const tools_common.params.Params) !void {
     const func = "hellaswag_score";
     const model = llama.api.context.llama_get_model(ctx);
     const vocab = llama.api.model.llama_model_get_vocab(model);
@@ -758,7 +758,7 @@ fn hellaswagScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context,
     var hs_task_count = prompt_lines.items.len / 6;
     tools_common.log.inf("%s : loaded %zu tasks from prompt.\n", .{ func, hs_task_count });
 
-    const is_spm = llama.api.vocab.llama_vocab_type(vocab) == llama.impl.llama_c.LLAMA_VOCAB_TYPE_SPM;
+    const is_spm = llama.api.vocab.llama_vocab_type(vocab) == llama.api.types.LLAMA_VOCAB_TYPE_SPM;
     tools_common.log.inf("================================= is_spm = %d\n", .{@as(c_int, @intFromBool(is_spm))});
 
     // The tasks should be randomized so the score stabilizes quickly.
@@ -972,7 +972,7 @@ const WinograndeEntry = struct {
     required_tokens: usize = 0,
     n_base1: usize = 0, // number of tokens for context + choice 1
     n_base2: usize = 0, // number of tokens for context + choice 2
-    seq_tokens: [2][]llama.impl.llama_c.llama_token = .{ &.{}, &.{} },
+    seq_tokens: [2][]llama.api.types.llama_token = .{ &.{}, &.{} },
 };
 
 /// `std::string::substr(pos, n)`: `n` past the end takes the rest.
@@ -1054,7 +1054,7 @@ fn loadWinograndeFromCsv(a: std.mem.Allocator, prompt: []const u8) !std.ArrayLis
 }
 
 /// Ports `winogrande_score` (perplexity.cpp:1082 @1579b0254).
-fn winograndeScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
+fn winograndeScore(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, params: *const tools_common.params.Params) !void {
     const func = "winogrande_score";
     const model = llama.api.context.llama_get_model(ctx);
     const vocab = llama.api.model.llama_model_get_vocab(model);
@@ -1325,7 +1325,7 @@ const McTask = struct {
     i_logits: usize = 0,
     common_prefix: usize = 0,
     required_tokens: usize = 0,
-    seq_tokens: std.ArrayList([]llama.impl.llama_c.llama_token) = .empty,
+    seq_tokens: std.ArrayList([]llama.api.types.llama_token) = .empty,
     log_probs: []f32 = &.{},
 
     fn deserialize(self: *McTask, a: std.mem.Allocator, in: *ByteStream) !bool {
@@ -1335,7 +1335,7 @@ const McTask = struct {
 };
 
 /// Ports `multiple_choice_prepare_one_task` (perplexity.cpp:1327 @1579b0254).
-fn mcPrepareOneTask(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, task: *McTask, log_error: bool) !bool {
+fn mcPrepareOneTask(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, task: *McTask, log_error: bool) !bool {
     const func = "multiple_choice_prepare_one_task";
     if (task.question.len == 0 or task.mc1.answers.len == 0) {
         if (log_error) tools_common.log.err("%s: found bad task with empty question and/or answers\n", .{func});
@@ -1371,7 +1371,7 @@ fn mcPrepareOneTask(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llam
 
 /// What `multiple_choice_score`'s preparation threads share.
 const PrepareWork = struct {
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
     tasks: []McTask,
     counter: std.atomic.Value(c_int) = .init(0),
     n_bad: std.atomic.Value(c_int) = .init(0),
@@ -1400,7 +1400,7 @@ const PrepareWork = struct {
 };
 
 /// Ports `multiple_choice_score` (perplexity.cpp:1386 @1579b0254).
-fn multipleChoiceScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
+fn multipleChoiceScore(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, params: *const tools_common.params.Params) !void {
     const func = "multiple_choice_score";
     const model = llama.api.context.llama_get_model(ctx);
     const vocab = llama.api.model.llama_model_get_vocab(model);
@@ -1510,7 +1510,7 @@ fn multipleChoiceScore(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_con
     var eval_pairs: std.ArrayList(EvalPair) = .empty;
     var eval_results: std.ArrayList(f32) = .empty;
     const n_workers: usize = stdlib.thread.hardwareConcurrency();
-    var batch_indeces: std.ArrayList(llama.impl.llama_c.llama_seq_id) = .empty;
+    var batch_indeces: std.ArrayList(llama.api.types.llama_seq_id) = .empty;
 
     var n_done: c_int = 0;
     var n_correct: c_int = 0;
@@ -1697,7 +1697,7 @@ fn sqrtUnc(x: f64, y: f64, cov: f64) f64 {
 }
 
 /// Ports `kl_divergence` (perplexity.cpp:1675 @1579b0254).
-fn klDivergence(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params) !void {
+fn klDivergence(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.api.types.llama_context, params: *const tools_common.params.Params) !void {
     const func = "kl_divergence";
     const model = llama.api.context.llama_get_model(ctx);
     const vocab = llama.api.model.llama_model_get_vocab(model);
@@ -1754,7 +1754,7 @@ fn klDivergence(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.
         tools_common.log.err("%s: inconsistent vocabulary (%d vs %d)\n", .{ func, n_vocab, llama.api.vocab.llama_vocab_n_tokens(vocab) });
     }
 
-    const tokens = try std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, @as(usize, n_ctx) * @as(usize, @intCast(n_chunk)));
+    const tokens = try std.heap.c_allocator.alloc(llama.api.types.llama_token, @as(usize, n_ctx) * @as(usize, @intCast(n_chunk)));
     defer std.heap.c_allocator.free(tokens);
     @memset(tokens, 0);
     if (!in.read(std.mem.sliceAsBytes(tokens))) {
@@ -1849,7 +1849,7 @@ fn klDivergence(a: std.mem.Allocator, std_io: std.Io, ctx: ?*llama.impl.llama_c.
                 tokens[seq_start] = token_org;
             }
 
-            if (llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+            if (llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
                 tools_common.log.err("%s : failed to decode\n", .{func});
                 return;
             }

@@ -13,6 +13,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_wavtokenizer_dec`'s `load_arch_hparams` (models/wavtokenizer-dec.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -142,10 +143,10 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
-    var cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, inpL));
+    var cur: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, inpL));
 
-    cur = llama.impl.llama_c.ggml_conv_1d_ph(ctx, model.conv1d, cur, 1, 1);
-    cur = llama.impl.llama_c.ggml_add(ctx, cur, model.conv1d_b);
+    cur = ggml.ops.ggml_conv_1d_ph(ctx, model.conv1d.?, cur, 1, 1);
+    cur = ggml.ops.ggml_add(ctx, cur, model.conv1d_b.?);
 
     // The posnet.
     var il: u32 = 0;
@@ -158,44 +159,44 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             0, 1, 3, 4 => {
                 cur = b.buildNorm(cur, layer.norm1, layer.norm1_b, .group, 0);
 
-                cur = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_sigmoid(ctx, cur), cur);
+                cur = ggml.ops.ggml_mul(ctx, ggml.ops.ggml_sigmoid(ctx, cur), cur);
 
-                cur = llama.impl.llama_c.ggml_conv_1d_ph(ctx, layer.conv1, cur, 1, 1);
-                cur = llama.impl.llama_c.ggml_add(ctx, cur, layer.conv1_b);
+                cur = ggml.ops.ggml_conv_1d_ph(ctx, layer.conv1.?, cur, 1, 1);
+                cur = ggml.ops.ggml_add(ctx, cur, layer.conv1_b.?);
 
                 cur = b.buildNorm(cur, layer.norm2, layer.norm2_b, .group, 0);
 
-                cur = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_sigmoid(ctx, cur), cur);
+                cur = ggml.ops.ggml_mul(ctx, ggml.ops.ggml_sigmoid(ctx, cur), cur);
 
-                cur = llama.impl.llama_c.ggml_conv_1d_ph(ctx, layer.conv2, cur, 1, 1);
-                cur = llama.impl.llama_c.ggml_add(ctx, cur, layer.conv2_b);
+                cur = ggml.ops.ggml_conv_1d_ph(ctx, layer.conv2.?, cur, 1, 1);
+                cur = ggml.ops.ggml_add(ctx, cur, layer.conv2_b.?);
 
-                cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+                cur = ggml.ops.ggml_add(ctx, cur, inpL);
             },
             2 => {
                 cur = b.buildNorm(cur, layer.attn_norm, layer.attn_norm_b, .group, 0);
 
-                var q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_conv_1d_ph(ctx, layer.attn_q, cur, 1, 1);
-                var k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_conv_1d_ph(ctx, layer.attn_k, cur, 1, 1);
-                var v: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_conv_1d_ph(ctx, layer.attn_v, cur, 1, 1);
+                var q: *ggml.types.ggml_tensor = ggml.ops.ggml_conv_1d_ph(ctx, layer.attn_q.?, cur, 1, 1);
+                var k: *ggml.types.ggml_tensor = ggml.ops.ggml_conv_1d_ph(ctx, layer.attn_k.?, cur, 1, 1);
+                var v: *ggml.types.ggml_tensor = ggml.ops.ggml_conv_1d_ph(ctx, layer.attn_v.?, cur, 1, 1);
 
-                q = llama.impl.llama_c.ggml_add(ctx, q, layer.attn_q_b);
-                k = llama.impl.llama_c.ggml_add(ctx, k, layer.attn_k_b);
-                v = llama.impl.llama_c.ggml_add(ctx, v, layer.attn_v_b);
+                q = ggml.ops.ggml_add(ctx, q, layer.attn_q_b.?);
+                k = ggml.ops.ggml_add(ctx, k, layer.attn_k_b.?);
+                v = ggml.ops.ggml_add(ctx, v, layer.attn_v_b.?);
 
-                q = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, q));
-                k = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, k));
+                q = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, q));
+                k = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, k));
 
-                var kq: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, k, q);
+                var kq: *ggml.types.ggml_tensor = ggml.ops.ggml_mul_mat(ctx, k, q);
 
-                kq = llama.impl.llama_c.ggml_soft_max_ext(ctx, kq, null, 1.0 / stdlib.libm.sqrtfInt(hp.posnet.n_embd), 0.0);
+                kq = ggml.ops.ggml_soft_max_ext(ctx, kq, null, 1.0 / stdlib.libm.sqrtfInt(hp.posnet.n_embd), 0.0);
 
-                cur = llama.impl.llama_c.ggml_mul_mat(ctx, kq, v);
+                cur = ggml.ops.ggml_mul_mat(ctx, kq, v);
 
-                cur = llama.impl.llama_c.ggml_conv_1d_ph(ctx, layer.attn_o, cur, 1, 1);
-                cur = llama.impl.llama_c.ggml_add(ctx, cur, layer.attn_o_b);
+                cur = ggml.ops.ggml_conv_1d_ph(ctx, layer.attn_o.?, cur, 1, 1);
+                cur = ggml.ops.ggml_add(ctx, cur, layer.attn_o_b.?);
 
-                cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+                cur = ggml.ops.ggml_add(ctx, cur, inpL);
             },
             5 => {
                 cur = b.buildNorm(cur, layer.norm, layer.norm_b, .group, 0);
@@ -203,11 +204,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             else => llama.impl.abort("models/wavtokenizer-dec.cpp", 203, "unknown posnet layer"),
         }
     }
-    cur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, cur));
+    cur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, cur));
 
     cur = b.buildNorm(cur, model.tok_norm, model.tok_norm_b, .norm, 0);
 
-    cur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, cur));
+    cur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, cur));
 
     inpL = cur;
 
@@ -218,31 +219,31 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
         cur = inpL;
 
-        cur = llama.impl.llama_c.ggml_conv_1d_dw_ph(ctx, layer.dw, cur, 1, 1);
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, layer.dw_b);
+        cur = ggml.ops.ggml_conv_1d_dw_ph(ctx, layer.dw.?, cur, 1, 1);
+        cur = ggml.ops.ggml_add(ctx, cur, layer.dw_b.?);
 
-        cur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, cur));
+        cur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, cur));
 
         cur = b.buildNorm(cur, layer.norm, layer.norm_b, .norm, -1);
 
         cur = b.buildFfn(cur, layer.pw1, layer.pw1_b, null, null, layer.pw2, layer.pw2_b, null, .gelu, .seq, @intCast(il));
 
-        cur = llama.impl.llama_c.ggml_mul(ctx, cur, layer.gamma);
+        cur = ggml.ops.ggml_mul(ctx, cur, layer.gamma.?);
 
-        cur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, cur));
+        cur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, cur));
 
-        inpL = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        inpL = ggml.ops.ggml_add(ctx, cur, inpL);
     }
     cur = inpL;
 
-    cur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, cur));
+    cur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, cur));
 
     cur = b.buildNorm(cur, model.output_norm, model.output_norm_b, .norm, -1);
 
     // The LM head.
     cur = b.buildLoraMm(model.output.?, cur);
 
-    cur = llama.impl.llama_c.ggml_add(ctx, cur, model.output_b);
+    cur = ggml.ops.ggml_add(ctx, cur, model.output_b.?);
 
     b.cb(cur, "result_embd", -1);
     b.res.t_embd = cur;

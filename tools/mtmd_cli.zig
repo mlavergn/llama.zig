@@ -25,6 +25,7 @@ const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
 const common_chat = @import("common_chat");
+const ggml = @import("ggml");
 
 /// libmtmd's port, for `mtmd_get_memory_usage`, which has C++ linkage
 /// upstream and so no C symbol to call.
@@ -80,9 +81,9 @@ const CliContext = struct {
     mtmd_cap: mtmd.helper.Cap = std.mem.zeroes(mtmd.helper.Cap),
     llama_init: tools_common.init.InitResult,
 
-    model: ?*llama.impl.llama_c.llama_model,
-    lctx: ?*llama.impl.llama_c.llama_context,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    model: ?*llama.api.types.llama_model,
+    lctx: ?*llama.api.types.llama_context,
+    vocab: ?*const llama.api.types.llama_vocab,
     smpl: *tools_common.sampling.Sampler,
     batch: tools_common.common.Batch,
     n_batch: c_int,
@@ -98,10 +99,10 @@ const CliContext = struct {
     use_jinja: bool = false,
 
     // support for legacy templates (models not having EOT token)
-    antiprompt_tokens: []const llama.impl.llama_c.llama_token = &.{},
+    antiprompt_tokens: []const llama.api.types.llama_token = &.{},
 
     n_threads: c_int = 1,
-    n_past: llama.impl.llama_c.llama_pos = 0,
+    n_past: llama.api.types.llama_pos = 0,
 
     /// Ports the constructor `mtmd_cli_context` (mtmd-cli.cpp:108 @1579b0254). Every failure is the
     /// C++'s `exit(1)`, which runs no destructor.
@@ -163,7 +164,7 @@ const CliContext = struct {
     }
 
     /// `common_sampler_init`, whose exceptions escape `main`.
-    fn samplerOrTerminate(params: *tools_common.params.Params, model: ?*llama.impl.llama_c.llama_model) *tools_common.sampling.Sampler {
+    fn samplerOrTerminate(params: *tools_common.params.Params, model: ?*llama.api.types.llama_model) *tools_common.sampling.Sampler {
         return tools_common.init.samplerInit(params, model) catch |e| {
             const kind: [*:0]const u8 = if (e == error.InvalidArgument) "std::invalid_argument" else "std::runtime_error";
             tools_common.io.eprintf("libc++abi: terminating due to uncaught exception of type %s: %.*s\n", .{ kind, @as(c_int, @intCast(tools_common.arg.what().len)), tools_common.arg.what().ptr });
@@ -223,9 +224,9 @@ const CliContext = struct {
     }
 
     /// Ports `check_antiprompt` (mtmd-cli.cpp:198 @1579b0254).
-    fn checkAntiprompt(self: *const CliContext, generated_tokens: []const llama.impl.llama_c.llama_token) bool {
+    fn checkAntiprompt(self: *const CliContext, generated_tokens: []const llama.api.types.llama_token) bool {
         if (self.antiprompt_tokens.len == 0 or generated_tokens.len < self.antiprompt_tokens.len) return false;
-        return std.mem.eql(llama.impl.llama_c.llama_token, generated_tokens[generated_tokens.len - self.antiprompt_tokens.len ..], self.antiprompt_tokens);
+        return std.mem.eql(llama.api.types.llama_token, generated_tokens[generated_tokens.len - self.antiprompt_tokens.len ..], self.antiprompt_tokens);
     }
 
     /// Ports `load_media` (mtmd-cli.cpp:209 @1579b0254).
@@ -241,7 +242,7 @@ const CliContext = struct {
 /// Ports `generate_response` (mtmd-cli.cpp:222 @1579b0254).
 fn generateResponse(ctx: *CliContext, n_predict: c_int) !c_int {
     const a = ctx.a;
-    var generated_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    var generated_tokens: std.ArrayList(llama.api.types.llama_token) = .empty;
     var i: c_int = 0;
     while (i < n_predict) : (i += 1) {
         if (i > n_predict or !isGenerating() or isInterrupted()) {
@@ -270,7 +271,7 @@ fn generateResponse(ctx: *CliContext, n_predict: c_int) !c_int {
         ctx.batch.clear();
         _ = ctx.batch.add(token_id, ctx.n_past, 0, true);
         ctx.n_past += 1;
-        if (llama.api.context.llama_process(ctx.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, ctx.batch.get()) != 0) {
+        if (llama.api.context.llama_process(ctx.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, ctx.batch.get()) != 0) {
             tools_common.log.err("failed to decode token\n", .{});
             return 1;
         }
@@ -312,14 +313,14 @@ fn runAudioStream(ctx: *CliContext, fname_in: []const u8, n_predict: c_int) !c_i
 
     var n_fed: usize = 0;
     var n_gen: c_int = 0;
-    var tok: llama.impl.llama_c.llama_token = -1; // LLAMA_TOKEN_NULL
-    const t_start = llama.impl.llama_c.ggml_time_us();
+    var tok: llama.api.types.llama_token = -1; // LLAMA_TOKEN_NULL
+    const t_start = ggml.runtime.ggml_time_us();
     var t_enc: i64 = 0; // time spent in the stream (mel + encoder)
     var t_dec: i64 = 0; // time spent in the decoder
     while (!isInterrupted()) {
-        const t0 = llama.impl.llama_c.ggml_time_us();
+        const t0 = ggml.runtime.ggml_time_us();
         const n = mtmd.mtmd.mtmd_audio_stream_step(stream, tok);
-        t_enc += llama.impl.llama_c.ggml_time_us() - t0;
+        t_enc += ggml.runtime.ggml_time_us() - t0;
         if (n < 0) {
             if (n == -2) {
                 tools_common.log.err("%s: stream error\n", .{func});
@@ -338,23 +339,23 @@ fn runAudioStream(ctx: *CliContext, fname_in: []const u8, n_predict: c_int) !c_i
             continue;
         }
 
-        const t1 = llama.impl.llama_c.ggml_time_us();
+        const t1 = ggml.runtime.ggml_time_us();
         const rows: [*]const f32 = mtmd.mtmd.mtmd_audio_stream_get_output_embd(stream).?;
         ctx.batch.clear();
         var i: i32 = 0;
         while (i < n) : (i += 1) {
-            var pos = [4]llama.impl.llama_c.llama_pos{ ctx.n_past, ctx.n_past, ctx.n_past, 0 };
+            var pos = [4]llama.api.types.llama_pos{ ctx.n_past, ctx.n_past, ctx.n_past, 0 };
             ctx.n_past += 1;
             _ = ctx.batch.addEmbd(.{ .data = rows + @as(usize, @intCast(i)) * n_embd, .n_rows = 1, .n_embd = n_embd }, &pos, 0, i == n - 1);
         }
-        if (llama.api.context.llama_process(ctx.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, ctx.batch.get()) != 0) {
+        if (llama.api.context.llama_process(ctx.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, ctx.batch.get()) != 0) {
             tools_common.log.err("%s: failed to decode\n", .{func});
             return 1;
         }
 
         tok = try ctx.smpl.sample(ctx.lctx, -1, false);
         ctx.smpl.accept(tok, true);
-        t_dec += llama.impl.llama_c.ggml_time_us() - t1;
+        t_dec += ggml.runtime.ggml_time_us() - t1;
         if (llama.api.vocab.llama_vocab_is_eog(ctx.vocab, tok)) break;
         // the model emits pad and word-boundary tokens between words
         if (!llama.api.vocab.llama_vocab_is_control(ctx.vocab, tok)) {
@@ -365,7 +366,7 @@ fn runAudioStream(ctx: *CliContext, fname_in: []const u8, n_predict: c_int) !c_i
         if (n_gen >= n_predict) break;
     }
 
-    const t_total = @as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_start)) / 1e6;
+    const t_total = @as(f64, @floatFromInt(ggml.runtime.ggml_time_us() - t_start)) / 1e6;
     tools_common.log.out("\n\n%s: %d tokens, %.2f s audio in %.2f s (%.2fx realtime)\n", .{ func, n_gen, audio_s, t_total, audio_s / t_total });
     tools_common.log.out("%s: encoder %.2f s, decoder %.2f s, %.1f ms per 80 ms step\n", .{ func, @as(f64, @floatFromInt(t_enc)) / 1e6, @as(f64, @floatFromInt(t_dec)) / 1e6, @as(f64, @floatFromInt(t_enc + t_dec)) / 1e3 / @as(f64, @floatFromInt(@max(n_gen, 1))) });
     llama.api.context.llama_perf_context_print(ctx.lctx);
@@ -473,7 +474,7 @@ fn evalMessage(ctx: *CliContext, msg: common_chat.Msg) !c_int {
                 if (mbatch) |mb| mtmd.mtmd.mtmd_batch_free(mb);
                 mbatch = mtmd.mtmd.mtmd_batch_init(ctx.ctx_vision.?);
                 res = mtmd.mtmd.mtmd_batch_add_chunk(mbatch.?, chunk.?);
-                if (res != 0) _ = llama.impl.llama_c.ggml_abort("mtmd-cli.cpp", 468, "GGML_ASSERT(%s) failed", "res == 0"); // first chunk must always succeed
+                if (res != 0) _ = ggml.runtime.ggml_abort("mtmd-cli.cpp", 468, "GGML_ASSERT(%s) failed", "res == 0"); // first chunk must always succeed
 
                 var n_added: c_int = 1;
                 // add as many subsequent media chunks as possible
@@ -487,19 +488,19 @@ fn evalMessage(ctx: *CliContext, msg: common_chat.Msg) !c_int {
                     n_added += 1;
                 }
 
-                const time_start = llama.impl.llama_c.ggml_time_ms();
+                const time_start = ggml.runtime.ggml_time_ms();
                 tools_common.log.inf("encoding mtmd batch, n_chunks = %d (done = %zu, total = %zu)\n", .{ n_added, i, n_chunks });
                 res = mtmd.mtmd.mtmd_batch_encode(mbatch.?);
                 if (res != 0) {
                     tools_common.log.err("Failed to encode mtmd batch, res = %d\n", .{res});
                     return 1;
                 }
-                tools_common.log.inf("mtmd batch encoding done in %d ms\n", .{@as(c_int, @truncate(llama.impl.llama_c.ggml_time_ms() - time_start))});
+                tools_common.log.inf("mtmd batch encoding done in %d ms\n", .{@as(c_int, @truncate(ggml.runtime.ggml_time_ms() - time_start))});
 
                 embd = mtmd.mtmd.mtmd_batch_get_output_embd(mbatch.?, chunk);
             }
 
-            if (embd == null) _ = llama.impl.llama_c.ggml_abort("mtmd-cli.cpp", 497, "GGML_ASSERT(%s) failed", "embd != nullptr");
+            if (embd == null) _ = ggml.runtime.ggml_abort("mtmd-cli.cpp", 497, "GGML_ASSERT(%s) failed", "embd != nullptr");
 
             var new_n_past = ctx.n_past;
             res = mtmd.helper.mtmd_helper_decode_image_chunk(ctx.ctx_vision.?, ctx.lctx, chunk.?, embd, ctx.n_past, 0, ctx.n_batch, &new_n_past, null, null);
@@ -568,7 +569,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     common_chat.msg.log_sink = chatMsgLogSink;
     tools_common.arg.verify_jinja_template = verifyJinjaTemplate;
 
-    llama.impl.llama_c.ggml_time_init();
+    ggml.runtime.ggml_time_init();
 
     var params = try tools_common.params.Params.init(a);
 
@@ -584,7 +585,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
         return 1;
     }
 
-    llama.impl.llama_c.ggml_backend_load_all();
+    ggml.backend_reg.ggml_backend_load_all();
 
     var ctx: CliContext = undefined;
     try ctx.init(init.gpa, a, &params);

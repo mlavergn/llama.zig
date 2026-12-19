@@ -19,29 +19,29 @@ pub const max_batch_size = 8;
 
 /// Ports `get_vdr_mmvq` (mmvq.cu:65 @1579b0254), with the `VDR_*_MMVQ`
 /// constants of `vecdotq.cuh`.
-fn getVdrMmvq(comptime ty: ggml.impl.ggml_c.enum_ggml_type) comptime_int {
+fn getVdrMmvq(comptime ty: ggml.types.ggml_type) comptime_int {
     return switch (ty) {
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0 => 1,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0 => 1,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0 => 2,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1 => 2,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0 => 2,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1 => 2,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0 => 2,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4 => 2,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => 4,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K => 2,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K => 2,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K => 2,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K => 2,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K => 2,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS => 2,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS => 2,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S => 2,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS => 2,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S => 2,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL => 2,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS => 4,
+        ggml.types.GGML_TYPE_Q1_0 => 1,
+        ggml.types.GGML_TYPE_Q2_0 => 1,
+        ggml.types.GGML_TYPE_Q4_0 => 2,
+        ggml.types.GGML_TYPE_Q4_1 => 2,
+        ggml.types.GGML_TYPE_Q5_0 => 2,
+        ggml.types.GGML_TYPE_Q5_1 => 2,
+        ggml.types.GGML_TYPE_Q8_0 => 2,
+        ggml.types.GGML_TYPE_MXFP4 => 2,
+        ggml.types.GGML_TYPE_NVFP4 => 4,
+        ggml.types.GGML_TYPE_Q2_K => 2,
+        ggml.types.GGML_TYPE_Q3_K => 2,
+        ggml.types.GGML_TYPE_Q4_K => 2,
+        ggml.types.GGML_TYPE_Q5_K => 2,
+        ggml.types.GGML_TYPE_Q6_K => 2,
+        ggml.types.GGML_TYPE_IQ2_XXS => 2,
+        ggml.types.GGML_TYPE_IQ2_XS => 2,
+        ggml.types.GGML_TYPE_IQ2_S => 2,
+        ggml.types.GGML_TYPE_IQ3_XXS => 2,
+        ggml.types.GGML_TYPE_IQ3_S => 2,
+        ggml.types.GGML_TYPE_IQ4_NL => 2,
+        ggml.types.GGML_TYPE_IQ4_XS => 4,
         else => 1,
     };
 }
@@ -62,43 +62,43 @@ fn getDeviceTableId(x: c_int) TableId {
 }
 
 /// Ports `get_mmvq_mmid_max_batch_pascal_older` (mmvq.cu:164 @1579b0254).
-fn mmidMaxBatchPascalOlder(ty: ggml.impl.ggml_c.enum_ggml_type) c_int {
+fn mmidMaxBatchPascalOlder(ty: ggml.types.ggml_type) c_int {
     return switch (ty) {
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S => 6,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_M => 6,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S => 4,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS => 5,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS => 5,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S => 4,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS => 4,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL => 6,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS => 5,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4 => 4,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => 4,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K => 4,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K => 4,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0 => 6,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1 => 6,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K => 5,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0 => 6,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1 => 6,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K => 5,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K => 4,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0 => 4,
+        ggml.types.GGML_TYPE_IQ1_S => 6,
+        ggml.types.GGML_TYPE_IQ1_M => 6,
+        ggml.types.GGML_TYPE_IQ2_S => 4,
+        ggml.types.GGML_TYPE_IQ2_XS => 5,
+        ggml.types.GGML_TYPE_IQ2_XXS => 5,
+        ggml.types.GGML_TYPE_IQ3_S => 4,
+        ggml.types.GGML_TYPE_IQ3_XXS => 4,
+        ggml.types.GGML_TYPE_IQ4_NL => 6,
+        ggml.types.GGML_TYPE_IQ4_XS => 5,
+        ggml.types.GGML_TYPE_MXFP4 => 4,
+        ggml.types.GGML_TYPE_NVFP4 => 4,
+        ggml.types.GGML_TYPE_Q2_K => 4,
+        ggml.types.GGML_TYPE_Q3_K => 4,
+        ggml.types.GGML_TYPE_Q4_0 => 6,
+        ggml.types.GGML_TYPE_Q4_1 => 6,
+        ggml.types.GGML_TYPE_Q4_K => 5,
+        ggml.types.GGML_TYPE_Q5_0 => 6,
+        ggml.types.GGML_TYPE_Q5_1 => 6,
+        ggml.types.GGML_TYPE_Q5_K => 5,
+        ggml.types.GGML_TYPE_Q6_K => 4,
+        ggml.types.GGML_TYPE_Q8_0 => 4,
         else => max_batch_size,
     };
 }
 
 /// Ports `get_mmvq_mmid_max_batch_turing_plus` (mmvq.cu:191 @1579b0254).
-fn mmidMaxBatchTuringPlus(ty: ggml.impl.ggml_c.enum_ggml_type) c_int {
+fn mmidMaxBatchTuringPlus(ty: ggml.types.ggml_type) c_int {
     return switch (ty) {
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S => 7,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S => 6,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS => 7,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4 => 7,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => 8,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K => 7,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K => 5,
+        ggml.types.GGML_TYPE_IQ2_S => 7,
+        ggml.types.GGML_TYPE_IQ3_S => 6,
+        ggml.types.GGML_TYPE_IQ3_XXS => 7,
+        ggml.types.GGML_TYPE_MXFP4 => 7,
+        ggml.types.GGML_TYPE_NVFP4 => 8,
+        ggml.types.GGML_TYPE_Q2_K => 7,
+        ggml.types.GGML_TYPE_Q3_K => 5,
         else => max_batch_size,
     };
 }
@@ -108,7 +108,7 @@ fn mmidMaxBatchTuringPlus(ty: ggml.impl.ggml_c.enum_ggml_type) c_int {
 /// set, as in the device side's `get_mmvq_mmid_max_batch_for_device`.
 /// It decides on the highest compiled architecture,
 /// as the device side does.
-pub fn getMmidMaxBatch(ty: ggml.impl.ggml_c.enum_ggml_type, x_in: c_int) c_int {
+pub fn getMmidMaxBatch(ty: ggml.types.ggml_type, x_in: c_int) c_int {
     // NVIDIA: P100, Volta, Ada Lovelace, and Blackwell always use MMVQ for MUL_MAT_ID.
     if (ggml.cuda.common.cc.isNvidia(x_in)) {
         const x = ggml.cuda.common.highestCompiledArch(x_in);
@@ -121,45 +121,45 @@ pub fn getMmidMaxBatch(ty: ggml.impl.ggml_c.enum_ggml_type, x_in: c_int) c_int {
 
 /// Ports `ggml_cuda_should_use_mmvq` (mmvq.cu:333 @1579b0254), NVIDIA arms
 /// (the RDNA3_5, CDNA and VEGA20 tunings are AMD).
-pub fn shouldUseMmvq(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, ne11: i64) bool {
+pub fn shouldUseMmvq(ty: ggml.types.ggml_type, x: c_int, ne11: i64) bool {
     if (!ggml.types.ggml_is_quantized(ty)) return false;
     // k-quants cost more to decode and mvq redoes that per column, so MMQ
     // wins sooner. Only list quant-types MMQ supports, others would fall back
     // to cuBLAS.
     if (ggml.cuda.common.cc.isNvidia(x) and x == ggml.cuda.common.cc.ada_lovelace) {
         return switch (ty) { // tuned on RTX 4090
-            ggml.impl.ggml_c.GGML_TYPE_Q2_K => ne11 <= 4,
-            ggml.impl.ggml_c.GGML_TYPE_Q3_K => ne11 <= 6,
+            ggml.types.GGML_TYPE_Q2_K => ne11 <= 4,
+            ggml.types.GGML_TYPE_Q3_K => ne11 <= 6,
             else => ne11 <= max_batch_size,
         };
     }
     if (ggml.cuda.common.cc.isNvidia(x) and x == ggml.cuda.common.cc.blackwell) {
         return switch (ty) { // tuned on RTX 5090
-            ggml.impl.ggml_c.GGML_TYPE_Q2_K, ggml.impl.ggml_c.GGML_TYPE_Q3_K, ggml.impl.ggml_c.GGML_TYPE_Q4_K => ne11 <= 5,
-            ggml.impl.ggml_c.GGML_TYPE_Q5_K => ne11 <= 6,
-            ggml.impl.ggml_c.GGML_TYPE_Q6_K => ne11 <= 7,
+            ggml.types.GGML_TYPE_Q2_K, ggml.types.GGML_TYPE_Q3_K, ggml.types.GGML_TYPE_Q4_K => ne11 <= 5,
+            ggml.types.GGML_TYPE_Q5_K => ne11 <= 6,
+            ggml.types.GGML_TYPE_Q6_K => ne11 <= 7,
             else => ne11 <= max_batch_size,
         };
     }
     if (ggml.cuda.common.cc.isNvidia(x) and x == ggml.cuda.common.cc.gb10) {
         return switch (ty) { // tuned on DGX Spark GB10
-            ggml.impl.ggml_c.GGML_TYPE_Q2_K => ne11 <= 6,
+            ggml.types.GGML_TYPE_Q2_K => ne11 <= 6,
             else => ne11 <= max_batch_size,
         };
     }
     if (ggml.cuda.common.cc.isNvidia(x) and x == ggml.cuda.common.cc.orin) {
         return switch (ty) { // tuned for Jetson Orin
-            ggml.impl.ggml_c.GGML_TYPE_Q2_K, ggml.impl.ggml_c.GGML_TYPE_Q3_K, ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_Q6_K => ne11 <= 1,
+            ggml.types.GGML_TYPE_Q2_K, ggml.types.GGML_TYPE_Q3_K, ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_Q5_K, ggml.types.GGML_TYPE_Q6_K => ne11 <= 1,
             else => ne11 <= max_batch_size,
         };
     }
     if (ggml.cuda.common.cc.isNvidia(x) and x == ggml.cuda.common.cc.volta) {
         return switch (ty) {
-            ggml.impl.ggml_c.GGML_TYPE_Q2_K => ne11 <= 4,
-            ggml.impl.ggml_c.GGML_TYPE_Q3_K => ne11 <= 6,
-            ggml.impl.ggml_c.GGML_TYPE_Q4_K => ne11 <= 5,
-            ggml.impl.ggml_c.GGML_TYPE_Q5_K => ne11 <= 6,
-            ggml.impl.ggml_c.GGML_TYPE_Q6_K => ne11 <= 7,
+            ggml.types.GGML_TYPE_Q2_K => ne11 <= 4,
+            ggml.types.GGML_TYPE_Q3_K => ne11 <= 6,
+            ggml.types.GGML_TYPE_Q4_K => ne11 <= 5,
+            ggml.types.GGML_TYPE_Q5_K => ne11 <= 6,
+            ggml.types.GGML_TYPE_Q6_K => ne11 <= 7,
             else => ne11 <= max_batch_size,
         };
     }
@@ -168,7 +168,7 @@ pub fn shouldUseMmvq(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, ne11: i64) b
 
 /// Ports `calc_nwarps` (mmvq.cu:486 @1579b0254), the NVIDIA tables; the
 /// AMD tables are unreachable from `getDeviceTableId` here.
-fn calcNwarps(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table_id: TableId, small_k: bool, halve_iters: bool) c_int {
+fn calcNwarps(ty: ggml.types.ggml_type, ncols_dst: c_int, table_id: TableId, small_k: bool, halve_iters: bool) c_int {
     switch (table_id) {
         .generic, .pascal_dp4a => {
             // Pascal cc 6.1/6.2 decode is bandwidth-bound on small SMs: 2 warps beat 4 for single-token.
@@ -182,7 +182,7 @@ fn calcNwarps(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table_id: T
         .turing => {
             if (ncols_dst == 1) {
                 return switch (ty) {
-                    ggml.impl.ggml_c.GGML_TYPE_Q2_K, ggml.impl.ggml_c.GGML_TYPE_Q3_K, ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_Q6_K => 2,
+                    ggml.types.GGML_TYPE_Q2_K, ggml.types.GGML_TYPE_Q3_K, ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_Q5_K, ggml.types.GGML_TYPE_Q6_K => 2,
                     else => 4,
                 };
             }
@@ -198,15 +198,15 @@ fn calcNwarps(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table_id: T
             // in half the trips (observation).
             if (ncols_dst == 1 and !small_k and halve_iters) {
                 switch (ty) {
-                    ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-                    ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-                    ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-                    ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-                    ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-                    ggml.impl.ggml_c.GGML_TYPE_Q4_K,
-                    ggml.impl.ggml_c.GGML_TYPE_Q5_K,
-                    ggml.impl.ggml_c.GGML_TYPE_Q6_K,
-                    ggml.impl.ggml_c.GGML_TYPE_IQ4_NL,
+                    ggml.types.GGML_TYPE_Q4_0,
+                    ggml.types.GGML_TYPE_Q4_1,
+                    ggml.types.GGML_TYPE_Q5_0,
+                    ggml.types.GGML_TYPE_Q5_1,
+                    ggml.types.GGML_TYPE_Q8_0,
+                    ggml.types.GGML_TYPE_Q4_K,
+                    ggml.types.GGML_TYPE_Q5_K,
+                    ggml.types.GGML_TYPE_Q6_K,
+                    ggml.types.GGML_TYPE_IQ4_NL,
                     => return 2 * generic,
                     else => {},
                 }
@@ -221,21 +221,21 @@ fn calcNwarps(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table_id: T
 /// Ports `mmvq_two_rows_ncols1` (mmvq.cu:640 @1579b0254): low bit types load
 /// few weight bytes per thread, a second row per block shares the q8_1
 /// loads and adds memory parallelism.
-fn twoRowsNcols1(ty: ggml.impl.ggml_c.enum_ggml_type) bool {
+fn twoRowsNcols1(ty: ggml.types.ggml_type) bool {
     return switch (ty) {
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_K, ggml.impl.ggml_c.GGML_TYPE_Q3_K, ggml.impl.ggml_c.GGML_TYPE_IQ1_S, ggml.impl.ggml_c.GGML_TYPE_IQ1_M => true,
+        ggml.types.GGML_TYPE_Q1_0, ggml.types.GGML_TYPE_Q2_K, ggml.types.GGML_TYPE_Q3_K, ggml.types.GGML_TYPE_IQ1_S, ggml.types.GGML_TYPE_IQ1_M => true,
         else => false,
     };
 }
 
 /// Ports `calc_rows_per_block` (mmvq.cu:653 @1579b0254). The kernel computes
 /// the same number on the device, from `get_device_table_id`.
-fn calcRowsPerBlock(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table_id: TableId, small_k: bool, nwarps: c_int) c_int {
+fn calcRowsPerBlock(ty: ggml.types.ggml_type, ncols_dst: c_int, table_id: TableId, small_k: bool, nwarps: c_int) c_int {
     if (table_id == .generic or table_id == .pascal_dp4a or table_id == .gcn or table_id == .turing or table_id == .gb10 or table_id == .rdna1) {
         return switch (ncols_dst) {
             1 => {
                 if (small_k) return nwarps;
-                if (table_id == .gb10) return if (ty == ggml.impl.ggml_c.GGML_TYPE_IQ2_S or ty == ggml.impl.ggml_c.GGML_TYPE_IQ3_S) 2 else 1;
+                if (table_id == .gb10) return if (ty == ggml.types.GGML_TYPE_IQ2_S or ty == ggml.types.GGML_TYPE_IQ3_S) 2 else 1;
                 return if ((table_id == .generic or table_id == .pascal_dp4a or table_id == .rdna1) and twoRowsNcols1(ty)) 2 else 1;
             },
             2, 3, 4, 5, 6, 7, 8 => 2,
@@ -249,15 +249,15 @@ fn calcRowsPerBlock(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table
                 // One row per warp (more rows per block, more loads in flight) for these types, measured on Jetson Orin Nano.
                 // Other types are faster in isolated mat-vec too, but gained at most 2 % end to end.
                 switch (ty) {
-                    ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-                    ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-                    ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-                    ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-                    ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-                    ggml.impl.ggml_c.GGML_TYPE_Q4_K,
-                    ggml.impl.ggml_c.GGML_TYPE_Q5_K,
-                    ggml.impl.ggml_c.GGML_TYPE_Q6_K,
-                    ggml.impl.ggml_c.GGML_TYPE_IQ4_NL,
+                    ggml.types.GGML_TYPE_Q4_0,
+                    ggml.types.GGML_TYPE_Q4_1,
+                    ggml.types.GGML_TYPE_Q5_0,
+                    ggml.types.GGML_TYPE_Q5_1,
+                    ggml.types.GGML_TYPE_Q8_0,
+                    ggml.types.GGML_TYPE_Q4_K,
+                    ggml.types.GGML_TYPE_Q5_K,
+                    ggml.types.GGML_TYPE_Q6_K,
+                    ggml.types.GGML_TYPE_IQ4_NL,
                     => return nwarps,
                     else => {},
                 }
@@ -271,7 +271,7 @@ fn calcRowsPerBlock(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, table
 }
 
 /// Ports `calc_launch_params` (mmvq.cu:1129 @1579b0254).
-fn calcLaunchParams(ty: ggml.impl.ggml_c.enum_ggml_type, ncols_dst: c_int, nrows_x: c_int, nchannels_dst: c_int, nsamples_or_ntokens: c_int, warp_size: c_int, table_id: TableId, small_k: bool, halve_iters: bool) [2]ggml.cuda.kernels.Dim3 {
+fn calcLaunchParams(ty: ggml.types.ggml_type, ncols_dst: c_int, nrows_x: c_int, nchannels_dst: c_int, nsamples_or_ntokens: c_int, warp_size: c_int, table_id: TableId, small_k: bool, halve_iters: bool) [2]ggml.cuda.kernels.Dim3 {
     const nwarps = calcNwarps(ty, ncols_dst, table_id, small_k, halve_iters);
     const rpb = calcRowsPerBlock(ty, ncols_dst, table_id, small_k, nwarps);
     const nblocks: i64 = @divTrunc(@as(i64, nrows_x) + rpb - 1, rpb);
@@ -305,12 +305,12 @@ const Common = struct {
     ids_stride: u32,
 };
 
-fn mmvqKernel(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime ncols_dst: comptime_int, comptime has_fusion: bool, comptime small_k: bool, comptime halve_iters: bool) ggml.cuda.kernels.Kernel {
+fn mmvqKernel(comptime ty: ggml.types.ggml_type, comptime ncols_dst: comptime_int, comptime has_fusion: bool, comptime small_k: bool, comptime halve_iters: bool) ggml.cuda.kernels.Kernel {
     return ggml.cuda.kernels.get("mmvq", ggml.cuda.kernels.tmpl("mul_mat_vec_q", &.{ ggml.cuda.kernels.ggmlType(ty), ggml.cuda.kernels.int(ncols_dst), ggml.cuda.kernels.boolean(has_fusion), ggml.cuda.kernels.boolean(small_k), ggml.cuda.kernels.boolean(halve_iters) }));
 }
 
 /// Ports `mul_mat_vec_q_switch_fusion` (mmvq.cu:1141 @1579b0254).
-fn switchFusion(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime ncols_dst: comptime_int, comptime small_k: bool, comptime halve_iters: bool, a: *const Common, dims: [2]ggml.cuda.kernels.Dim3, nbytes_shared: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn switchFusion(comptime ty: ggml.types.ggml_type, comptime ncols_dst: comptime_int, comptime small_k: bool, comptime halve_iters: bool, a: *const Common, dims: [2]ggml.cuda.kernels.Dim3, nbytes_shared: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const f = a.fusion;
     const has_fusion = f.gate != null or f.x_bias != null or f.gate_bias != null or f.x_scale != null or f.gate_scale != null;
     const p: ggml.cuda.kernels.LaunchParams = .{ .grid = dims[0], .block = dims[1], .shmem = @intCast(nbytes_shared), .stream = stream };
@@ -336,7 +336,7 @@ fn switchFusion(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime ncols_dst
 /// takes the fusion arguments by value either way; `has_fusion` picks the
 /// instantiation that reads them. A shared expert is one more
 /// channel of blocks, the last, which the kernel points at its weights.
-fn moeLaunch(comptime ty: ggml.impl.ggml_c.enum_ggml_type, a: *const Common, nrows_x: u32, ncols_dst: u32, warp_size: c_int, nchannels_dst: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn moeLaunch(comptime ty: ggml.types.ggml_type, a: *const Common, nrows_x: u32, ncols_dst: u32, warp_size: c_int, nchannels_dst: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const rows_per_block = 2; // 2 gives best perf based on tuning
     const nblocks_rows: i64 = @divTrunc(@as(i64, nrows_x) + rows_per_block - 1, rows_per_block);
     const p: ggml.cuda.kernels.LaunchParams = .{
@@ -362,18 +362,18 @@ fn moeLaunch(comptime ty: ggml.impl.ggml_c.enum_ggml_type, a: *const Common, nro
     }
 }
 
-fn moeKernel(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime rows_per_block: comptime_int, comptime has_fusion: bool) ggml.cuda.kernels.Kernel {
+fn moeKernel(comptime ty: ggml.types.ggml_type, comptime rows_per_block: comptime_int, comptime has_fusion: bool) ggml.cuda.kernels.Kernel {
     return ggml.cuda.kernels.get("mmvq", ggml.cuda.kernels.tmpl("mul_mat_vec_q_moe", &.{ ggml.cuda.kernels.ggmlType(ty), ggml.cuda.kernels.int(rows_per_block), ggml.cuda.kernels.boolean(has_fusion) }));
 }
 
-fn contains(list: []const ggml.impl.ggml_c.enum_ggml_type, t: ggml.impl.ggml_c.enum_ggml_type) bool {
+fn contains(list: []const ggml.types.ggml_type, t: ggml.types.ggml_type) bool {
     for (list) |x| if (x == t) return true;
     return false;
 }
 
 /// Ports `mul_mat_vec_q_switch_ncols_dst` (mmvq.cu:1206 @1579b0254).
 fn switchNcolsDst(
-    comptime ty: ggml.impl.ggml_c.enum_ggml_type,
+    comptime ty: ggml.types.ggml_type,
     vx: ?*const anyopaque,
     vy: ?*const anyopaque,
     ids: ?*const i32,
@@ -456,12 +456,12 @@ fn switchNcolsDst(
                 const nwarps = calcNwarps(ty, c_ncols_dst, table_id, false, false);
                 var use = nwarps > 1 and blocks_per_row_x < nwarps * blocks_per_iter_1warp;
 
-                const iq_slow_turing = [_]ggml.impl.ggml_c.enum_ggml_type{ ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS, ggml.impl.ggml_c.GGML_TYPE_IQ3_S };
-                const iq_slow_other = [_]ggml.impl.ggml_c.enum_ggml_type{
-                    ggml.impl.ggml_c.GGML_TYPE_IQ1_S, ggml.impl.ggml_c.GGML_TYPE_IQ1_M,   ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS, ggml.impl.ggml_c.GGML_TYPE_IQ2_XS,
-                    ggml.impl.ggml_c.GGML_TYPE_IQ2_S, ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS, ggml.impl.ggml_c.GGML_TYPE_IQ3_S,   ggml.impl.ggml_c.GGML_TYPE_IQ4_XS,
+                const iq_slow_turing = [_]ggml.types.ggml_type{ ggml.types.GGML_TYPE_IQ3_XXS, ggml.types.GGML_TYPE_IQ3_S };
+                const iq_slow_other = [_]ggml.types.ggml_type{
+                    ggml.types.GGML_TYPE_IQ1_S, ggml.types.GGML_TYPE_IQ1_M,   ggml.types.GGML_TYPE_IQ2_XXS, ggml.types.GGML_TYPE_IQ2_XS,
+                    ggml.types.GGML_TYPE_IQ2_S, ggml.types.GGML_TYPE_IQ3_XXS, ggml.types.GGML_TYPE_IQ3_S,   ggml.types.GGML_TYPE_IQ4_XS,
                 };
-                const slow_pascal = [_]ggml.impl.ggml_c.enum_ggml_type{ ggml.impl.ggml_c.GGML_TYPE_IQ3_S, ggml.impl.ggml_c.GGML_TYPE_Q2_K, ggml.impl.ggml_c.GGML_TYPE_Q3_K };
+                const slow_pascal = [_]ggml.types.ggml_type{ ggml.types.GGML_TYPE_IQ3_S, ggml.types.GGML_TYPE_Q2_K, ggml.types.GGML_TYPE_Q3_K };
 
                 const is_nvidia_turing_plus = ggml.cuda.common.cc.isNvidia(x) and x >= ggml.cuda.common.cc.turing;
                 const is_nvidia_pascal_older = ggml.cuda.common.cc.isNvidia(x) and x < ggml.cuda.common.cc.volta;
@@ -519,31 +519,31 @@ fn switchNcolsDst(
 }
 
 /// Ports `mul_mat_vec_q_switch_type` (mmvq.cu:1397 @1579b0254).
-fn switchType(vx: ?*const anyopaque, type_x: ggml.impl.ggml_c.enum_ggml_type, vy: ?*const anyopaque, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols_x: c_int, nrows_x: c_int, ncols_dst: c_int, stride_row_x: c_int, stride_col_y: c_int, stride_col_dst: c_int, nchannels_x: c_int, nchannels_y: c_int, nchannels_dst: c_int, stride_channel_x: c_int, stride_channel_y: c_int, stride_channel_dst: c_int, nsamples_x: c_int, nsamples_dst: c_int, stride_sample_x: c_int, stride_sample_y: c_int, stride_sample_dst: c_int, ids_stride: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn switchType(vx: ?*const anyopaque, type_x: ggml.types.ggml_type, vy: ?*const anyopaque, ids: ?*const i32, fusion: ggml.cuda.common.MmFusionArgsDevice, dst: ?*f32, ncols_x: c_int, nrows_x: c_int, ncols_dst: c_int, stride_row_x: c_int, stride_col_y: c_int, stride_col_dst: c_int, nchannels_x: c_int, nchannels_y: c_int, nchannels_dst: c_int, stride_channel_x: c_int, stride_channel_y: c_int, stride_channel_dst: c_int, nsamples_x: c_int, nsamples_dst: c_int, stride_sample_x: c_int, stride_sample_y: c_int, stride_sample_dst: c_int, ids_stride: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (type_x) {
-        inline ggml.impl.ggml_c.GGML_TYPE_Q1_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_M,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S,
+        inline ggml.types.GGML_TYPE_Q1_0,
+        ggml.types.GGML_TYPE_Q2_0,
+        ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_1,
+        ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q8_0,
+        ggml.types.GGML_TYPE_MXFP4,
+        ggml.types.GGML_TYPE_NVFP4,
+        ggml.types.GGML_TYPE_Q2_K,
+        ggml.types.GGML_TYPE_Q3_K,
+        ggml.types.GGML_TYPE_Q4_K,
+        ggml.types.GGML_TYPE_Q5_K,
+        ggml.types.GGML_TYPE_Q6_K,
+        ggml.types.GGML_TYPE_IQ2_XXS,
+        ggml.types.GGML_TYPE_IQ2_XS,
+        ggml.types.GGML_TYPE_IQ2_S,
+        ggml.types.GGML_TYPE_IQ3_XXS,
+        ggml.types.GGML_TYPE_IQ1_S,
+        ggml.types.GGML_TYPE_IQ1_M,
+        ggml.types.GGML_TYPE_IQ4_NL,
+        ggml.types.GGML_TYPE_IQ4_XS,
+        ggml.types.GGML_TYPE_IQ3_S,
         => |t| switchNcolsDst(t, vx, vy, ids, fusion, dst, ncols_x, nrows_x, ncols_dst, stride_row_x, stride_col_y, stride_col_dst, nchannels_x, nchannels_y, nchannels_dst, stride_channel_x, stride_channel_y, stride_channel_dst, nsamples_x, nsamples_dst, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride, stream),
         else => ggml.impl.abort("fatal error"),
     }
@@ -554,10 +554,10 @@ fn i32Of(x: i64) c_int {
 }
 
 /// Ports `ggml_cuda_mul_mat_vec_q` (mmvq.cu:1549 @1579b0254).
-pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, ids: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, fusion: ?*const ggml.cuda.common.MmFusionArgsHost) void {
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        dst->type  == GGML_TYPE_F32");
-    ggml.impl.assert(ids == null or ids.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!ids || ids->type  == GGML_TYPE_I32");
+pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, ids: ?*const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor, fusion: ?*const ggml.cuda.common.MmFusionArgsHost) void {
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32 or src1.type == ggml.types.GGML_TYPE_BF16, "        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "        dst->type  == GGML_TYPE_F32");
+    ggml.impl.assert(ids == null or ids.?.type == ggml.types.GGML_TYPE_I32, "!ids || ids->type  == GGML_TYPE_I32");
 
     const ne00 = src0.ne[0];
     const ne01 = src0.ne[1];
@@ -594,7 +594,7 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
         ggml.impl.assert(ids == null or dst.ne[2] <= getMmidMaxBatch(src0.type, x), " !ids || dst->ne[2] <= get_mmvq_mmid_max_batch(src0->type, cc)");
         ggml.impl.assert(ids != null or dst.ne[1] == 1, "  ids || dst->ne[1] == 1");
         // Scale fusion is only allowed for NVFP4 currently.
-        ggml.impl.assert((f.x_scale == null and f.gate_scale == null) or src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4, "(fusion->x_scale == nullptr && fusion->gate_scale == nullptr) || src0->type == GGML_TYPE_NVFP4");
+        ggml.impl.assert((f.x_scale == null and f.gate_scale == null) or src0.type == ggml.types.GGML_TYPE_NVFP4, "(fusion->x_scale == nullptr && fusion->gate_scale == nullptr) || src0->type == GGML_TYPE_NVFP4");
 
         if (f.shared_up) |su| {
             ggml.impl.assert(ids != null and f.gate != null and f.shared_gate != null and f.shared_dst != null, "ids && fusion->gate && fusion->shared_gate && fusion->shared_dst");
@@ -607,7 +607,7 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
             ggml.impl.assert(ggml.types.ggml_is_contiguous(su) and ggml.types.ggml_is_contiguous(sg), "ggml_is_contiguous(fusion->shared_up) && ggml_is_contiguous(fusion->shared_gate)");
             ggml.impl.assert(su.ne[0] == ne00 and su.ne[1] == ne01, "fusion->shared_up->ne[0] == ne00 && fusion->shared_up->ne[1] == ne01");
             ggml.impl.assert(su.nb[1] == src0.nb[1] and ggml.types.ggml_is_matrix(su), "fusion->shared_up->nb[1] == nb01 && ggml_is_matrix(fusion->shared_up)");
-            ggml.impl.assert(sd.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(sd), "fusion->shared_dst->type == GGML_TYPE_F32 && ggml_is_contiguous(fusion->shared_dst)");
+            ggml.impl.assert(sd.type == ggml.types.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(sd), "fusion->shared_dst->type == GGML_TYPE_F32 && ggml_is_contiguous(fusion->shared_dst)");
             ggml.impl.assert(sd.ne[0] == dst.ne[0] and sd.ne[1] == ne2, "fusion->shared_dst->ne[0] == ne0 && fusion->shared_dst->ne[1] == ne2");
             fusion_local.shared_up = su.data;
             fusion_local.shared_gate = sg.data;
@@ -616,7 +616,7 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
         }
 
         if (f.x_bias) |b| {
-            ggml.impl.assert(b.type == ggml.impl.ggml_c.GGML_TYPE_F32, "fusion->x_bias->type == GGML_TYPE_F32");
+            ggml.impl.assert(b.type == ggml.types.GGML_TYPE_F32, "fusion->x_bias->type == GGML_TYPE_F32");
             ggml.impl.assert(b.ne[0] == dst.ne[0], "fusion->x_bias->ne[0] == dst->ne[0]");
             ggml.impl.assert(ids == null or b.ne[1] == src0.ne[2], "!ids || fusion->x_bias->ne[1] == src0->ne[2]");
             fusion_local.x_bias = b.data;
@@ -626,19 +626,19 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
             fusion_local.gate = g.data;
         }
         if (f.gate_bias) |b| {
-            ggml.impl.assert(b.type == ggml.impl.ggml_c.GGML_TYPE_F32, "fusion->gate_bias->type == GGML_TYPE_F32");
+            ggml.impl.assert(b.type == ggml.types.GGML_TYPE_F32, "fusion->gate_bias->type == GGML_TYPE_F32");
             ggml.impl.assert(b.ne[0] == dst.ne[0], "fusion->gate_bias->ne[0] == dst->ne[0]");
             ggml.impl.assert(ids == null or b.ne[1] == src0.ne[2], "!ids || fusion->gate_bias->ne[1] == src0->ne[2]");
             fusion_local.gate_bias = b.data;
         }
         if (f.x_scale) |s| {
-            ggml.impl.assert(s.type == ggml.impl.ggml_c.GGML_TYPE_F32, "fusion->x_scale->type == GGML_TYPE_F32");
+            ggml.impl.assert(s.type == ggml.types.GGML_TYPE_F32, "fusion->x_scale->type == GGML_TYPE_F32");
             ggml.impl.assert(ggml.types.ggml_is_contiguous(s), "ggml_is_contiguous(fusion->x_scale)");
             ggml.impl.assert(ggml.types.ggml_nelements(s) == (if (ids != null) src0.ne[2] else 1), "ggml_nelements(fusion->x_scale) == (ids ? src0->ne[2] : 1)");
             fusion_local.x_scale = s.data;
         }
         if (f.gate_scale) |s| {
-            ggml.impl.assert(s.type == ggml.impl.ggml_c.GGML_TYPE_F32, "fusion->gate_scale->type == GGML_TYPE_F32");
+            ggml.impl.assert(s.type == ggml.types.GGML_TYPE_F32, "fusion->gate_scale->type == GGML_TYPE_F32");
             ggml.impl.assert(ggml.types.ggml_is_contiguous(s), "ggml_is_contiguous(fusion->gate_scale)");
             ggml.impl.assert(ggml.types.ggml_nelements(s) == (if (ids != null) src0.ne[2] else 1), "ggml_nelements(fusion->gate_scale) == (ids ? src0->ne[2] : 1)");
             fusion_local.gate_scale = s.data;
@@ -648,7 +648,7 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
     }
 
     // If src0 is a temporary compute buffer, clear any potential padding.
-    if (ggml.backend.ggml_backend_buffer_get_usage(src0.buffer) == ggml.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
+    if (ggml.backend.ggml_backend_buffer_get_usage(src0.buffer) == ggml.backend.GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
         const size_data = ggml.types.ggml_nbytes(src0);
         const size_alloc = ggml.backend.ggml_backend_buffer_get_alloc_size(src0.buffer, src0);
         if (size_alloc > size_data) {
@@ -659,7 +659,7 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
     }
 
     const ne10_padded: i64 = @intCast(stdlib.num.pad(usize, @intCast(ne10), ggml.cuda.common.matrix_row_padding));
-    var src1_q8_1 = ggml.cuda.common.PoolAlloc(u8).initAlloc(ctx.pool(), @intCast(@divTrunc(ne13 * ne12 * ne11 * ne10_padded * ggml.cuda.mmq.sizeof_block_q8_1, ggml.impl.ggml_c.QK8_1)));
+    var src1_q8_1 = ggml.cuda.common.PoolAlloc(u8).initAlloc(ctx.pool(), @intCast(@divTrunc(ne13 * ne12 * ne11 * ne10_padded * ggml.cuda.mmq.sizeof_block_q8_1, ggml.quants.blocks.QK8_1)));
     defer src1_q8_1.deinit();
     {
         const s11: i64 = @intCast(src1.nb[1] / ts_src1);
@@ -669,7 +669,7 @@ pub fn mulMatVecQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.
     }
 
     const s01: i64 = @intCast(src0.nb[1] / ts_src0);
-    const s11: i64 = @divTrunc(ne10_padded, ggml.impl.ggml_c.QK8_1);
+    const s11: i64 = @divTrunc(ne10_padded, ggml.quants.blocks.QK8_1);
     const s1: i64 = @intCast(dst.nb[1] / ts_dst);
     const s02: i64 = @intCast(src0.nb[2] / ts_src0);
     const s2: i64 = @intCast(dst.nb[2] / ts_dst);

@@ -92,9 +92,9 @@ fn unaryRows(
     comptime T: type,
     comptime kernel: anytype,
     params: *const ggml.cpu.defs.ComputeParams,
-    dst: *ggml.impl.ggml_c.ggml_tensor,
+    dst: *ggml.types.ggml_tensor,
 ) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     const l = ggml.cpu.defs.UnaryLocals.of(src0, dst);
 
@@ -133,33 +133,33 @@ fn unaryByType(
     comptime k16: anytype,
     comptime kb16: anytype,
     params: *const ggml.cpu.defs.ComputeParams,
-    dst: *ggml.impl.ggml_c.ggml_tensor,
+    dst: *ggml.types.ggml_tensor,
 ) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => unaryRows(f32, k32, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => unaryRows(ggml.impl.ggml_c.ggml_fp16_t, k16, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => unaryRows(ggml.impl.ggml_c.ggml_bf16_t, kb16, params, dst),
+        ggml.types.GGML_TYPE_F32 => unaryRows(f32, k32, params, dst),
+        ggml.types.GGML_TYPE_F16 => unaryRows(ggml.types.ggml_fp16_t, k16, params, dst),
+        ggml.types.GGML_TYPE_BF16 => unaryRows(ggml.types.ggml_bf16_t, kb16, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_gelu` (ops.cpp:2156 @1579b0254) and
 /// `ggml_compute_forward_gelu_bf16` (ops.cpp:2150 @1579b0254).
-fn gelu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn gelu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     unaryByType(ggml.cpu.ops.vecinline.gelu_f32, ggml.cpu.ops.vecinline.gelu_f16, ggml.cpu.ops.vecinline.gelu_bf16, params, dst);
 }
 
 /// Ports `ggml_compute_forward_gelu_erf` (ops.cpp:2415 @1579b0254) and
 /// `ggml_compute_forward_gelu_erf_bf16` (ops.cpp:2409 @1579b0254).
-fn geluErf(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn geluErf(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     unaryByType(ggml.cpu.ops.vecinline.gelu_erf_f32, ggml.cpu.ops.vecinline.gelu_erf_f16, ggml.cpu.ops.vecinline.gelu_erf_bf16, params, dst);
 }
 
 /// Ports `ggml_compute_forward_gelu_quick` (ops.cpp:2544 @1579b0254) and
 /// `ggml_compute_forward_gelu_quick_bf16` (ops.cpp:2538 @1579b0254).
-fn geluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn geluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     unaryByType(geluQuickF32, ggml.cpu.ops.vecinline.gelu_quick_f16, ggml.cpu.ops.vecinline.gelu_quick_bf16, params, dst);
 }
 
@@ -170,7 +170,7 @@ fn geluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
 /// its NEON polynomial `exp`; the `f16` and `bf16` arms are the scalar
 /// `vec.h` inlines with libm's `expf`. They are not the same function of
 /// `x`, as in the C.
-fn silu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn silu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     unaryByType(siluF32, ggml.cpu.ops.vecinline.silu_f16, ggml.cpu.ops.vecinline.silu_bf16, params, dst);
 }
 
@@ -187,8 +187,8 @@ fn silu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_
 /// Single-threaded: every thread but the first returns at once. Rows are
 /// addressed by `nb[1]` alone, the C assuming (in an `assert` compiled out
 /// here) that both tensors are contiguous in their upper dimensions.
-fn leakyReluRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn leakyReluRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     if (params.ith != 0) return;
 
@@ -218,13 +218,13 @@ fn leakyReluRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, d
 }
 
 /// Ports `ggml_compute_forward_leaky_relu` (ops.cpp:2764 @1579b0254).
-pub fn ggml_compute_forward_leaky_relu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_leaky_relu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => leakyReluRows(f32, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => leakyReluRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => leakyReluRows(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
+        ggml.types.GGML_TYPE_F32 => leakyReluRows(f32, params, dst),
+        ggml.types.GGML_TYPE_F16 => leakyReluRows(ggml.types.ggml_fp16_t, params, dst),
+        ggml.types.GGML_TYPE_BF16 => leakyReluRows(ggml.types.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -237,9 +237,9 @@ pub fn ggml_compute_forward_leaky_relu(params: *const ggml.cpu.defs.ComputeParam
 ///
 /// Note the operand order: `src[0]` is the incoming gradient and `src[1]` the
 /// forward input, and the row count comes from `src[1]`.
-fn siluBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn siluBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const grad = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     const ith: i64 = params.ith;
     const nth: i64 = params.nth;
@@ -269,12 +269,12 @@ fn siluBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, ds
 }
 
 /// Ports `ggml_compute_forward_silu_back` (ops.cpp:2879 @1579b0254).
-pub fn ggml_compute_forward_silu_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_silu_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => siluBackRows(f32, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => siluBackRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
+        ggml.types.GGML_TYPE_F32 => siluBackRows(f32, params, dst),
+        ggml.types.GGML_TYPE_F16 => siluBackRows(ggml.types.ggml_fp16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -288,9 +288,9 @@ pub fn ggml_compute_forward_silu_back(params: *const ggml.cpu.defs.ComputeParams
 /// As `siluBackRows`: `src[0]` is the incoming gradient, `src[1]` the
 /// forward input, and the row count comes from `src[1]`. The `#ifndef
 /// NDEBUG` finiteness scan is compiled out in the reference.
-fn sigmoidBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn sigmoidBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const grad = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous_1(grad), "ggml_is_contiguous_1(grad)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous_1(src1), "ggml_is_contiguous_1(src1)");
@@ -332,12 +332,12 @@ fn sigmoidBackRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams,
 /// - `dst`: the `GGML_OP_SIGMOID_BACK` node; `src[0]` is dy, `src[1]` x.
 ///
 /// Return: nothing; writes this thread's rows of `dst`.
-pub fn ggml_compute_forward_sigmoid_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_sigmoid_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => sigmoidBackRows(f32, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => sigmoidBackRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
+        ggml.types.GGML_TYPE_F32 => sigmoidBackRows(f32, params, dst),
+        ggml.types.GGML_TYPE_F16 => sigmoidBackRows(ggml.types.ggml_fp16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -362,9 +362,9 @@ const GluRows = struct {
     ir0: i64,
     ir1: i64,
 
-    fn of(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) GluRows {
-        const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-        const src1: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[1];
+    fn of(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) GluRows {
+        const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+        const src1: ?*ggml.types.ggml_tensor = dst.src[1];
         const src0_d: [*]u8 = @ptrCast(src0.data.?);
         const src1_d: [*]u8 = @ptrCast((if (src1) |s| s.data else src0.data).?);
         const src0_o = src0.nb[1];
@@ -441,7 +441,7 @@ fn gluRows(
     comptime T: type,
     comptime kernel: anytype,
     params: *const ggml.cpu.defs.ComputeParams,
-    dst: *ggml.impl.ggml_c.ggml_tensor,
+    dst: *ggml.types.ggml_tensor,
 ) void {
     const g = GluRows.of(params, dst);
     const dd: [*]u8 = @ptrCast(dst.data.?);
@@ -459,45 +459,45 @@ fn gluByType(
     comptime k16: anytype,
     comptime kb16: anytype,
     params: *const ggml.cpu.defs.ComputeParams,
-    dst: *ggml.impl.ggml_c.ggml_tensor,
+    dst: *ggml.types.ggml_tensor,
 ) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => gluRows(f32, k32, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => gluRows(ggml.impl.ggml_c.ggml_fp16_t, k16, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => gluRows(ggml.impl.ggml_c.ggml_bf16_t, kb16, params, dst),
+        ggml.types.GGML_TYPE_F32 => gluRows(f32, k32, params, dst),
+        ggml.types.GGML_TYPE_F16 => gluRows(ggml.types.ggml_fp16_t, k16, params, dst),
+        ggml.types.GGML_TYPE_BF16 => gluRows(ggml.types.ggml_bf16_t, kb16, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_reglu` (ops.cpp:3193 @1579b0254) and
 /// `ggml_compute_forward_reglu_bf16` (ops.cpp:3187 @1579b0254).
-fn reglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn reglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.reglu_f32, ggml.cpu.ops.vecinline.reglu_f16, ggml.cpu.ops.vecinline.reglu_bf16, params, dst);
 }
 
 /// Ports `ggml_compute_forward_geglu` (ops.cpp:3346 @1579b0254) and
 /// `ggml_compute_forward_geglu_bf16` (ops.cpp:3340 @1579b0254).
-fn geglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn geglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.geglu_f32, ggml.cpu.ops.vecinline.geglu_f16, ggml.cpu.ops.vecinline.geglu_bf16, params, dst);
 }
 
 /// Ports `ggml_compute_forward_swiglu` (ops.cpp:3499 @1579b0254) and
 /// `ggml_compute_forward_swiglu_bf16` (ops.cpp:3493 @1579b0254).
-fn swiglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn swiglu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     gluByType(swigluF32, ggml.cpu.ops.vecinline.swiglu_f16, ggml.cpu.ops.vecinline.swiglu_bf16, params, dst);
 }
 
 /// Ports `ggml_compute_forward_geglu_erf` (ops.cpp:3952 @1579b0254) and
 /// `ggml_compute_forward_geglu_erf_bf16` (ops.cpp:3946 @1579b0254).
-fn gegluErf(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn gegluErf(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     gluByType(ggml.cpu.ops.vecinline.geglu_erf_f32, ggml.cpu.ops.vecinline.geglu_erf_f16, ggml.cpu.ops.vecinline.geglu_erf_bf16, params, dst);
 }
 
 /// Ports `ggml_compute_forward_geglu_quick` (ops.cpp:4105 @1579b0254) and
 /// `ggml_compute_forward_geglu_quick_bf16` (ops.cpp:4099 @1579b0254).
-fn gegluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn gegluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     gluByType(gegluQuickF32, ggml.cpu.ops.vecinline.geglu_quick_f16, ggml.cpu.ops.vecinline.geglu_quick_bf16, params, dst);
 }
 
@@ -509,7 +509,7 @@ fn gegluQuick(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
 /// expression in the loop adds a product, so nothing here contracts. The
 /// half variants convert through `type_conversion_table`. Its `#ifndef
 /// NDEBUG` NaN/Inf scan is compiled out in the reference.
-fn swigluOaiRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn swigluOaiRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     const g = GluRows.of(params, dst);
     const dd: [*]u8 = @ptrCast(dst.data.?);
 
@@ -540,13 +540,13 @@ fn swigluOaiRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, d
 }
 
 /// Ports `ggml_compute_forward_swiglu_oai` (ops.cpp:3662 @1579b0254).
-fn swigluOai(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn swigluOai(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => swigluOaiRows(f32, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => swigluOaiRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => swigluOaiRows(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
+        ggml.types.GGML_TYPE_F32 => swigluOaiRows(f32, params, dst),
+        ggml.types.GGML_TYPE_F16 => swigluOaiRows(ggml.types.ggml_fp16_t, params, dst),
+        ggml.types.GGML_TYPE_BF16 => swigluOaiRows(ggml.types.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -558,7 +558,7 @@ fn swigluOai(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
 /// on both sides; unlike `swiglu_oai` the sigmoid is unscaled and the value
 /// is not offset by one. No expression adds a product, so nothing contracts.
 /// The C's `#ifndef NDEBUG` NaN/Inf scan is compiled out in the reference.
-fn swigluClampRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn swigluClampRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     const g = GluRows.of(params, dst);
     const dd: [*]u8 = @ptrCast(dst.data.?);
 
@@ -586,13 +586,13 @@ fn swigluClampRows(comptime T: type, params: *const ggml.cpu.defs.ComputeParams,
 }
 
 /// Ports `ggml_compute_forward_swiglu_clamp` (ops.cpp:3809 @1579b0254).
-fn swigluClamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn swigluClamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => swigluClampRows(f32, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => swigluClampRows(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => swigluClampRows(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
+        ggml.types.GGML_TYPE_F32 => swigluClampRows(f32, params, dst),
+        ggml.types.GGML_TYPE_F16 => swigluClampRows(ggml.types.ggml_fp16_t, params, dst),
+        ggml.types.GGML_TYPE_BF16 => swigluClampRows(ggml.types.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -601,48 +601,48 @@ fn swigluClamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
 // The dispatchers
 
 /// Ports `ggml_compute_forward_unary` (ops.cpp:10537 @1579b0254).
-pub fn ggml_compute_forward_unary(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_unary(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     const op = ggml.types.ggml_get_unary_op(dst);
 
     switch (op) {
-        ggml.impl.ggml_c.GGML_UNARY_OP_ABS => ggml.cpu.unary_ops.entry(.abs)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_SGN => ggml.cpu.unary_ops.entry(.sgn)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_NEG => ggml.cpu.unary_ops.entry(.neg)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_STEP => ggml.cpu.unary_ops.entry(.step)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_TANH => ggml.cpu.unary_ops.entry(.tanh)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_ELU => ggml.cpu.unary_ops.entry(.elu)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_RELU => ggml.cpu.unary_ops.entry(.relu)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID => ggml.cpu.unary_ops.entry(.sigmoid)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_GELU => gelu(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_GELU_ERF => geluErf(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_GELU_QUICK => geluQuick(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_SILU => silu(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_HARDSWISH => ggml.cpu.unary_ops.entry(.hardswish)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_HARDSIGMOID => ggml.cpu.unary_ops.entry(.hardsigmoid)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_EXP => ggml.cpu.unary_ops.entry(.exp)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_FLOOR => ggml.cpu.unary_ops.entry(.floor)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_CEIL => ggml.cpu.unary_ops.entry(.ceil)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_ROUND => ggml.cpu.unary_ops.entry(.round)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_TRUNC => ggml.cpu.unary_ops.entry(.trunc)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_XIELU => ggml.cpu.unary_ops.ggml_compute_forward_xielu(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_EXPM1 => ggml.cpu.unary_ops.entry(.expm1)(params, dst),
-        ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS => ggml.cpu.unary_ops.entry(.softplus)(params, dst),
+        ggml.types.GGML_UNARY_OP_ABS => ggml.cpu.unary_ops.entry(.abs)(params, dst),
+        ggml.types.GGML_UNARY_OP_SGN => ggml.cpu.unary_ops.entry(.sgn)(params, dst),
+        ggml.types.GGML_UNARY_OP_NEG => ggml.cpu.unary_ops.entry(.neg)(params, dst),
+        ggml.types.GGML_UNARY_OP_STEP => ggml.cpu.unary_ops.entry(.step)(params, dst),
+        ggml.types.GGML_UNARY_OP_TANH => ggml.cpu.unary_ops.entry(.tanh)(params, dst),
+        ggml.types.GGML_UNARY_OP_ELU => ggml.cpu.unary_ops.entry(.elu)(params, dst),
+        ggml.types.GGML_UNARY_OP_RELU => ggml.cpu.unary_ops.entry(.relu)(params, dst),
+        ggml.types.GGML_UNARY_OP_SIGMOID => ggml.cpu.unary_ops.entry(.sigmoid)(params, dst),
+        ggml.types.GGML_UNARY_OP_GELU => gelu(params, dst),
+        ggml.types.GGML_UNARY_OP_GELU_ERF => geluErf(params, dst),
+        ggml.types.GGML_UNARY_OP_GELU_QUICK => geluQuick(params, dst),
+        ggml.types.GGML_UNARY_OP_SILU => silu(params, dst),
+        ggml.types.GGML_UNARY_OP_HARDSWISH => ggml.cpu.unary_ops.entry(.hardswish)(params, dst),
+        ggml.types.GGML_UNARY_OP_HARDSIGMOID => ggml.cpu.unary_ops.entry(.hardsigmoid)(params, dst),
+        ggml.types.GGML_UNARY_OP_EXP => ggml.cpu.unary_ops.entry(.exp)(params, dst),
+        ggml.types.GGML_UNARY_OP_FLOOR => ggml.cpu.unary_ops.entry(.floor)(params, dst),
+        ggml.types.GGML_UNARY_OP_CEIL => ggml.cpu.unary_ops.entry(.ceil)(params, dst),
+        ggml.types.GGML_UNARY_OP_ROUND => ggml.cpu.unary_ops.entry(.round)(params, dst),
+        ggml.types.GGML_UNARY_OP_TRUNC => ggml.cpu.unary_ops.entry(.trunc)(params, dst),
+        ggml.types.GGML_UNARY_OP_XIELU => ggml.cpu.unary_ops.ggml_compute_forward_xielu(params, dst),
+        ggml.types.GGML_UNARY_OP_EXPM1 => ggml.cpu.unary_ops.entry(.expm1)(params, dst),
+        ggml.types.GGML_UNARY_OP_SOFTPLUS => ggml.cpu.unary_ops.entry(.softplus)(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_glu` (ops.cpp:10641 @1579b0254).
-pub fn ggml_compute_forward_glu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_glu(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     const op = ggml.types.ggml_get_glu_op(dst);
 
     switch (op) {
-        ggml.impl.ggml_c.GGML_GLU_OP_REGLU => reglu(params, dst),
-        ggml.impl.ggml_c.GGML_GLU_OP_GEGLU => geglu(params, dst),
-        ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU => swiglu(params, dst),
-        ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_OAI => swigluOai(params, dst),
-        ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_ERF => gegluErf(params, dst),
-        ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_QUICK => gegluQuick(params, dst),
-        ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_CLAMP => swigluClamp(params, dst),
+        ggml.types.GGML_GLU_OP_REGLU => reglu(params, dst),
+        ggml.types.GGML_GLU_OP_GEGLU => geglu(params, dst),
+        ggml.types.GGML_GLU_OP_SWIGLU => swiglu(params, dst),
+        ggml.types.GGML_GLU_OP_SWIGLU_OAI => swigluOai(params, dst),
+        ggml.types.GGML_GLU_OP_GEGLU_ERF => gegluErf(params, dst),
+        ggml.types.GGML_GLU_OP_GEGLU_QUICK => gegluQuick(params, dst),
+        ggml.types.GGML_GLU_OP_SWIGLU_CLAMP => swigluClamp(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }

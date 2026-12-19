@@ -47,8 +47,8 @@ pub const EvalContext = struct {
     a: std.mem.Allocator,
     params: *mod.task.TaskParams,
     params_base: *const tools_common.params.Params,
-    vocab: ?*const llama.impl.llama_c.llama_vocab = null,
-    logit_bias_eog: ?[]const llama.impl.llama_c.llama_logit_bias = null,
+    vocab: ?*const llama.api.types.llama_vocab = null,
+    logit_bias_eog: ?[]const llama.api.types.llama_logit_bias = null,
 };
 
 /// Ports `field_handler` (server-schema.h:25 @1579b0254).
@@ -233,7 +233,7 @@ pub fn eval(f: *const Field, ctx: *EvalContext, data: *const json.Value) common_
 
 /// `common_tokenize(ctx.vocab, text, add_special, parse_special)` after
 /// `GGML_ASSERT(ctx.vocab != nullptr)`.
-fn tokenizeIn(ctx: *EvalContext, comptime line: c_int, text: []const u8, add_special: bool, parse_special: bool) common_chat.exception.Error![]llama.impl.llama_c.llama_token {
+fn tokenizeIn(ctx: *EvalContext, comptime line: c_int, text: []const u8, add_special: bool, parse_special: bool) common_chat.exception.Error![]llama.api.types.llama_token {
     tools_common.ggml.ggmlAssert(ctx.vocab != null, "server-schema.cpp", line, "ctx.vocab != nullptr");
     return mod.common.tokenize(ctx.a, ctx.vocab, text, add_special, parse_special);
 }
@@ -278,8 +278,8 @@ fn hDrySequenceBreakers(ctx: *EvalContext, data: *const json.Value) common_chat.
         }
     }
 
-    if (n_unique > llama.impl.llama_c.LLAMA_DRY_MAX_SEQ_BREAKERS) {
-        return common_chat.exception.throw(error.RuntimeError, "Error: dry_sequence_breakers must contain at most {d} distinct entries", .{llama.impl.llama_c.LLAMA_DRY_MAX_SEQ_BREAKERS});
+    if (n_unique > llama.api.types.LLAMA_DRY_MAX_SEQ_BREAKERS) {
+        return common_chat.exception.throw(error.RuntimeError, "Error: dry_sequence_breakers must contain at most {d} distinct entries", .{llama.api.types.LLAMA_DRY_MAX_SEQ_BREAKERS});
     }
 
     ctx.params.sampling.dry_sequence_breakers.items.len = n_unique;
@@ -384,7 +384,7 @@ fn addGrammarTriggers(ctx: *EvalContext, triggers: []const tools_common.params.G
             const ids = try mod.common.tokenize(ctx.a, ctx.vocab, word, false, true);
             if (ids.len == 1) {
                 const token = ids[0];
-                if (std.mem.indexOfScalar(llama.impl.llama_c.llama_token, s.preserved_tokens.items, token) == null) {
+                if (std.mem.indexOfScalar(llama.api.types.llama_token, s.preserved_tokens.items, token) == null) {
                     return common_chat.exception.throw(error.RuntimeError, "Grammar trigger word should be marked as preserved token: {s}", .{word});
                 }
                 try s.grammar_triggers.append(ctx.a, .{ .type = .token, .value = word, .token = token });
@@ -441,7 +441,7 @@ fn hReasoningBudgetMessage(ctx: *EvalContext, data: *const json.Value) common_ch
     tools_common.ggml.ggmlAssert(ctx.vocab != null, "server-schema.cpp", 390, "ctx.vocab != nullptr");
     const s = &ctx.params.sampling;
     if (s.reasoning_budget_end.items.len != 0) {
-        var end_tag: std.ArrayList(llama.impl.llama_c.llama_token) = .fromOwnedSlice(try ctx.a.dupe(llama.impl.llama_c.llama_token, s.reasoning_budget_end.items[0].items));
+        var end_tag: std.ArrayList(llama.api.types.llama_token) = .fromOwnedSlice(try ctx.a.dupe(llama.api.types.llama_token, s.reasoning_budget_end.items[0].items));
         const message = mod.common.jsonValue(data, "reasoning_budget_message", []const u8, "");
         if (message.len != 0) {
             const message_tokens = try tokenizeIn(ctx, 390, message, false, true);
@@ -477,7 +477,7 @@ fn hLogitBias(ctx: *EvalContext, data: *const json.Value) common_chat.exception.
             if (!try parseBias(try el.atIndex(1), &bias)) continue;
             const e0 = try el.atIndex(0);
             if (e0.isNumberInteger()) {
-                const tok = try e0.get(llama.impl.llama_c.llama_token);
+                const tok = try e0.get(llama.api.types.llama_token);
                 if (tok >= 0 and tok < n_vocab) try s.logit_bias.append(ctx.a, .{ .token = tok, .bias = bias });
             } else if (e0.isString()) {
                 for (try mod.common.tokenize(ctx.a, ctx.vocab, try e0.get([]const u8), false, false)) |tok|
@@ -492,7 +492,7 @@ fn hLogitBias(ctx: *EvalContext, data: *const json.Value) common_chat.exception.
             // `std::stoi`-free `strtol` over the key's `c_str()`: whole up to its NUL
             const key = std.mem.sliceTo(el.key, 0);
             const parsed = stdlib.num.strtol(key, 10);
-            const tok: llama.impl.llama_c.llama_token = @truncate(parsed.value);
+            const tok: llama.api.types.llama_token = @truncate(parsed.value);
             if (parsed.end == key.len) {
                 if (tok >= 0 and tok < n_vocab) try s.logit_bias.append(ctx.a, .{ .token = tok, .bias = bias });
             } else {
@@ -722,9 +722,9 @@ pub fn makeLlamaCmplSchema(a: std.mem.Allocator, params_base: *const tools_commo
 /// Return: the parameters, allocated in `a`.
 pub fn evalLlamaCmplSchema(
     a: std.mem.Allocator,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
     params_base: *const tools_common.params.Params,
-    logit_bias_eog: []const llama.impl.llama_c.llama_logit_bias,
+    logit_bias_eog: []const llama.api.types.llama_logit_bias,
     data: *const json.Value,
 ) common_chat.exception.Error!mod.task.TaskParams {
     var params: mod.task.TaskParams = .{};

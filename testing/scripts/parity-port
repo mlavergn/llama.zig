@@ -23,7 +23,7 @@
 #
 # Usage: testing/scripts/parity-port [--cpu] <model.gguf> [n_predict]
 #   Requires: make -C llama.cpp.zmake lib --release=fast   (the reference)
-#             zig build reference --release=fast           (the ported libraries)
+#             testing/scripts/sync-build reference --release=fast           (the ported libraries)
 set -u
 
 MODE=gpu
@@ -44,21 +44,20 @@ NPRED="${2:-48}"
 . "$ROOT/testing/scripts/gate-cpu"
 
 REF_LIBS=(llama.cpp.zmake/zig-out/lib/libllama.a llama.cpp.zmake/zig-out/lib/libggml.a)
-PORT_LIBS=(zig-out/lib/libllama.a zig-out/lib/libggml.a)
 
 for lib in "${REF_LIBS[@]}"; do
     [ -f "$lib" ] || { echo "missing $lib -- run 'make -C llama.cpp.zmake lib'" >&2; exit 2; }
 done
-for lib in "${PORT_LIBS[@]}"; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
-done
-
-# Both libraries must be built for GATE_CPU; see testing/scripts/gate-cpu.
-gate_cpu_probe reference llama.cpp.zmake/zig-out/lib/libggml.a || exit 1
-gate_cpu_probe port      zig-out/lib/libggml.a || exit 1
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+
+# The port side is the driver and the port compiled together from source
+# (testing/scripts/platform-libs, `port_exe`).
+
+# Both sides must be built for GATE_CPU; see testing/scripts/gate-cpu.
+gate_cpu_probe reference llama.cpp.zmake/zig-out/lib/libggml.a || exit 1
+gate_cpu_probe port      port || exit 1
 
 # A small C driver rather than testing/harness/smoke.zig: it has to be linked twice
 # against different library sets, which the build graph does not express.
@@ -121,9 +120,12 @@ platform_libs cc   # testing/scripts/platform-libs, through testing/scripts/gate
 FRAMEWORKS=(-lc++ ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"})
 INCLUDES=(-I llama.cpp/include -I llama.cpp/ggml/include)
 
-zig cc -mcpu="$GATE_CPU" "$tmp/driver.c" -o "$tmp/ref"  -std=c11 "${INCLUDES[@]}" "${REF_LIBS[@]}" "${FRAMEWORKS[@]}" 2>/dev/null \
+# -O2: a Debug driver brings Zig's compiler_rt in whole, and its weak
+# `expf`, `logf`, ... would shadow the C library's on this side only.
+zig cc -mcpu="$GATE_CPU" "$tmp/driver.c" -o "$tmp/ref"  -std=c11 -O2 "${INCLUDES[@]}" "${REF_LIBS[@]}" "${FRAMEWORKS[@]}" 2>/dev/null \
     || { echo "FAIL: could not link against the reference libraries" >&2; exit 1; }
-zig cc -mcpu="$GATE_CPU" "$tmp/driver.c" -o "$tmp/port" -std=c11 "${INCLUDES[@]}" "${PORT_LIBS[@]}"  "${FRAMEWORKS[@]}" 2>/dev/null \
+port_exe "$tmp/port" all -mcpu "$GATE_CPU" -OReleaseFast "${INCLUDES[@]}" \
+    -cflags -std=c11 -O2 -- "$tmp/driver.c" "${FRAMEWORKS[@]}" 2>/dev/null \
     || { echo "FAIL: could not link against the ported libraries" >&2; exit 1; }
 libm_check "$tmp/ref" "$tmp/port" || exit 1
 

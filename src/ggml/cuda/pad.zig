@@ -47,8 +47,8 @@ fn padF32Cuda(
 }
 
 /// Ports `ggml_cuda_op_pad` (pad.cu:79 @1579b0254).
-pub fn opPad(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn opPad(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
     const src0_d: ?*const anyopaque = src0.data;
     const dst_d: ?*anyopaque = dst.data;
     const stream = ctx.stream();
@@ -59,8 +59,8 @@ pub fn opPad(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor)
     const nb02 = src0.nb[2];
     const nb03 = src0.nb[3];
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
 
     const lp0: i32 = dst.op_params[0];
     const rp0: i32 = dst.op_params[1];

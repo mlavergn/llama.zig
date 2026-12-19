@@ -32,6 +32,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 fn oom() noreturn {
     mod.impl.abort("llama-moe-cache.cpp", 0, "out of memory");
@@ -417,7 +418,7 @@ const scale_count = 2;
 
 /// `llama_moe_cache_scales` (llama-moe-cache.cpp:291 @1579b0254): one
 /// tensor per `Scale`, null where there is none.
-const Scales = [scale_count]?*mod.impl.llama_c.ggml_tensor;
+const Scales = [scale_count]?*ggml.types.ggml_tensor;
 
 /// Ports `llama_moe_cache_layer_experts` (llama-moe-cache.cpp:294
 /// @1579b0254): gate, up, down, or gate_up, down; with `scales`, the weight
@@ -425,9 +426,9 @@ const Scales = [scale_count]?*mod.impl.llama_c.ggml_tensor;
 ///
 /// Return: the tensors, at most four, in `out`'s first slots, and their
 /// scales in `scales`' first slots.
-fn layerExperts(layer: *const mod.model.Layer, out: *[4]*mod.impl.llama_c.ggml_tensor, ws: ?*const mod.model.WeightScales, scales: ?*[4]Scales) usize {
+fn layerExperts(layer: *const mod.model.Layer, out: *[4]*ggml.types.ggml_tensor, ws: ?*const mod.model.WeightScales, scales: ?*[4]Scales) usize {
     var n: usize = 0;
-    for ([_]?*mod.impl.llama_c.ggml_tensor{ layer.ffn_gate_up_exps, layer.ffn_gate_exps, layer.ffn_up_exps, layer.ffn_down_exps }) |t_| {
+    for ([_]?*ggml.types.ggml_tensor{ layer.ffn_gate_up_exps, layer.ffn_gate_exps, layer.ffn_up_exps, layer.ffn_down_exps }) |t_| {
         if (t_) |t| {
             out[n] = t;
             if (scales) |s| {
@@ -453,12 +454,12 @@ fn sameScaleRows(a: []const [scale_count]i64, b: []const [scale_count]i64) bool 
 }
 
 /// Ports `llama_moe_cache_same_layout` (llama-moe-cache.cpp:307 @1579b0254).
-fn sameLayout(a: []const *mod.impl.llama_c.ggml_tensor, b: []const *mod.impl.llama_c.ggml_tensor) bool {
+fn sameLayout(a: []const *ggml.types.ggml_tensor, b: []const *ggml.types.ggml_tensor) bool {
     if (a.len != b.len) {
         return false;
     }
     for (a, b) |x, y| {
-        if (x.type != y.type or !mod.impl.llama_c.ggml_are_same_shape(x, y) or x.nb[2] != y.nb[2]) {
+        if (x.type != y.type or !ggml.types.ggml_are_same_shape(x, y) or x.nb[2] != y.nb[2]) {
             return false;
         }
     }
@@ -466,10 +467,10 @@ fn sameLayout(a: []const *mod.impl.llama_c.ggml_tensor, b: []const *mod.impl.lla
 }
 
 /// Ports `llama_moe_cache_is_host_weight` (llama-moe-cache.cpp:319 @1579b0254).
-fn isHostWeight(t: *const mod.impl.llama_c.ggml_tensor) bool {
+fn isHostWeight(t: *const ggml.types.ggml_tensor) bool {
     return t.buffer != null and
-        mod.impl.llama_c.ggml_backend_buffer_get_usage(t.buffer) == mod.impl.llama_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS and
-        mod.impl.llama_c.ggml_backend_buffer_is_host(t.buffer);
+        ggml.backend.ggml_backend_buffer_get_usage(t.buffer) == ggml.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS and
+        ggml.backend.ggml_backend_buffer_is_host(t.buffer);
 }
 
 /// Mirrors `llama_moe_cache_layer` (llama-moe-cache.h:13 @1579b0254): the
@@ -477,10 +478,10 @@ fn isHostWeight(t: *const mod.impl.llama_c.ggml_tensor) bool {
 /// cache.
 pub const CacheLayer = struct {
     il: i32,
-    up_exps: ?*mod.impl.llama_c.ggml_tensor,
-    gate_exps: ?*mod.impl.llama_c.ggml_tensor,
-    down_exps: ?*mod.impl.llama_c.ggml_tensor,
-    gate_up_exps: ?*mod.impl.llama_c.ggml_tensor,
+    up_exps: ?*ggml.types.ggml_tensor,
+    gate_exps: ?*ggml.types.ggml_tensor,
+    down_exps: ?*ggml.types.ggml_tensor,
+    gate_up_exps: ?*ggml.types.ggml_tensor,
     /// The router weights scale the expert input.
     weight_before_ffn: bool,
 };
@@ -492,10 +493,10 @@ pub const Lookup = struct {
     il: i32 = -1,
     /// `[n_expert_used, n_tokens]` slots of the selected experts in the MoE
     /// cache, null if the layer does not read the cache.
-    slots: ?*mod.impl.llama_c.ggml_tensor = null,
+    slots: ?*ggml.types.ggml_tensor = null,
     /// `[n_expert_used, n_tokens]` misses computed from the host experts, -1
     /// for the other experts, or null.
-    cpu_ids: ?*mod.impl.llama_c.ggml_tensor = null,
+    cpu_ids: ?*ggml.types.ggml_tensor = null,
 };
 
 /// `llama_moe_cache_build_experts_t` (llama-moe-cache.h:31 @1579b0254):
@@ -503,7 +504,7 @@ pub const Lookup = struct {
 /// the MoE cache if `cached`, `[n_embd, n_expert_used, n_tokens]`; `cur` is
 /// the expert input and `ids` the selected experts, for the biases and
 /// scales.
-pub const BuildExpertsFn = *const fn (cur: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor, mm_ids: ?*mod.impl.llama_c.ggml_tensor, cached: bool, user_data: ?*anyopaque) *mod.impl.llama_c.ggml_tensor;
+pub const BuildExpertsFn = *const fn (cur: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor, mm_ids: ?*ggml.types.ggml_tensor, cached: bool, user_data: ?*anyopaque) *ggml.types.ggml_tensor;
 
 /// Ports `llama_moe_cache` (llama-moe-cache.h:41 @1579b0254) and its `impl`
 /// (llama-moe-cache.cpp:327 @1579b0254): keeps recently and repeatedly used
@@ -512,16 +513,16 @@ pub const MoeCache = struct {
     /// A GPU with its own budget and banks; it caches the layers assigned
     /// to it.
     const Device = struct {
-        backend: mod.impl.llama_c.ggml_backend_t,
-        buft: mod.impl.llama_c.ggml_backend_buffer_type_t,
+        backend: ggml.backend.ggml_backend_t,
+        buft: ggml.backend.ggml_backend_buffer_type_t,
         /// The host experts of the layers it caches.
         host_bytes: usize = 0,
         /// Its share of the budget.
         split: f64 = 0.0,
 
         /// The banks and their views.
-        ctx: ?*mod.impl.llama_c.ggml_context = null,
-        buf: mod.impl.llama_c.ggml_backend_buffer_t = null,
+        ctx: ?*ggml.types.ggml_context = null,
+        buf: ggml.backend.ggml_backend_buffer_t = null,
         buf_size: usize = 0,
     };
 
@@ -531,10 +532,10 @@ pub const MoeCache = struct {
         /// The device.
         id: i32,
         /// The expert tensors of the first layer.
-        ref: std.ArrayList(*mod.impl.llama_c.ggml_tensor) = .empty,
+        ref: std.ArrayList(*ggml.types.ggml_tensor) = .empty,
         layers: std.ArrayList(i32) = .empty,
         /// The device storage of every slot, one per expert tensor.
-        banks: std.ArrayList(*mod.impl.llama_c.ggml_tensor) = .empty,
+        banks: std.ArrayList(*ggml.types.ggml_tensor) = .empty,
         /// Per expert tensor, the rows of each scale per expert, 0 for no
         /// scale or a per-tensor one.
         scale_rows: std.ArrayList([scale_count]i64) = .empty,
@@ -551,12 +552,12 @@ pub const MoeCache = struct {
         /// -1 when the layer is not cached.
         ig: i32 = -1,
         /// I32 `[1, n_expert]`, in host memory.
-        slot_map: ?*mod.impl.llama_c.ggml_tensor = null,
+        slot_map: ?*ggml.types.ggml_tensor = null,
         /// Looked up in place of `slot_map` by the graphs with a CPU part,
         /// if `cpu_share > 0`; its data is not used.
-        slot_map_cpu: ?*mod.impl.llama_c.ggml_tensor = null,
+        slot_map_cpu: ?*ggml.types.ggml_tensor = null,
         /// I32 `[1, n_expert]`, in host memory, if `cpu_share > 0`.
-        cpu_map: ?*mod.impl.llama_c.ggml_tensor = null,
+        cpu_map: ?*ggml.types.ggml_tensor = null,
         /// The experts set in `cpu_map`.
         cpu_experts: std.ArrayList(i32) = .empty,
         /// The fraction of a miss carried over to the next plan, in 1/65536.
@@ -564,7 +565,7 @@ pub const MoeCache = struct {
         /// The experts selected per token by the graph, set by `buildLookup`.
         n_used: i32 = 0,
         /// The host expert tensors, in the order of the banks.
-        experts: [4]*mod.impl.llama_c.ggml_tensor = undefined,
+        experts: [4]*ggml.types.ggml_tensor = undefined,
         n_experts: usize = 0,
         /// Per expert tensor, a host copy of each scale that has a bank,
         /// owned (`c_allocator`).
@@ -576,7 +577,7 @@ pub const MoeCache = struct {
         /// The index of the bank.
         ip: i32,
         /// The view of the bank used in place of the host experts.
-        cached: *mod.impl.llama_c.ggml_tensor,
+        cached: *ggml.types.ggml_tensor,
         /// The scales bound in place of the host experts' scales.
         scales: Scales,
     };
@@ -607,9 +608,9 @@ pub const MoeCache = struct {
     groups: std.ArrayList(Group) = .empty,
     layers: []Layer = &.{},
     /// The host experts to the cached experts.
-    bindings: std.AutoHashMapUnmanaged(*const mod.impl.llama_c.ggml_tensor, Binding) = .empty,
+    bindings: std.AutoHashMapUnmanaged(*const ggml.types.ggml_tensor, Binding) = .empty,
     /// A slot map to its layer.
-    layer_of: std.AutoHashMapUnmanaged(*const mod.impl.llama_c.ggml_tensor, LayerOf) = .empty,
+    layer_of: std.AutoHashMapUnmanaged(*const ggml.types.ggml_tensor, LayerOf) = .empty,
 
     ids: std.ArrayList(i32) = .empty,
     fills: std.ArrayList(Lru.Fill) = .empty,
@@ -627,12 +628,12 @@ pub const MoeCache = struct {
     trace: ?*std.c.FILE = null,
 
     /// The slot maps, in host memory.
-    ctx_host: ?*mod.impl.llama_c.ggml_context = null,
-    buf_host: mod.impl.llama_c.ggml_backend_buffer_t = null,
+    ctx_host: ?*ggml.types.ggml_context = null,
+    buf_host: ggml.backend.ggml_backend_buffer_t = null,
     buf_host_size: usize = 0,
 
     /// The views `copyExperts` makes.
-    ctx_views: ?*mod.impl.llama_c.ggml_context = null,
+    ctx_views: ?*ggml.types.ggml_context = null,
 
     /// Ports the constructor of `llama_moe_cache` (llama-moe-cache.cpp:990
     /// @1579b0254) and of its `impl` (llama-moe-cache.cpp:414 @1579b0254).
@@ -648,7 +649,7 @@ pub const MoeCache = struct {
     /// - `exc`: receives what is thrown.
     ///
     /// Return: the cache, the caller's to `destroy`, or `error.Thrown`.
-    pub fn create(model: *const mod.model.Model, no_alloc: bool, backends: []const mod.impl.llama_c.ggml_backend_t, bufts: []const mod.impl.llama_c.ggml_backend_buffer_type_t, size: usize, cpu_share: f32, exc: *mod.impl.Exception) mod.impl.Thrown!*MoeCache {
+    pub fn create(model: *const mod.model.Model, no_alloc: bool, backends: []const ggml.backend.ggml_backend_t, bufts: []const ggml.backend.ggml_backend_buffer_type_t, size: usize, cpu_share: f32, exc: *mod.impl.Exception) mod.impl.Thrown!*MoeCache {
         // `__func__` in the constructor of `struct impl`
         const func = "impl";
         const self = std.heap.c_allocator.create(MoeCache) catch oom();
@@ -658,15 +659,15 @@ pub const MoeCache = struct {
         @memset(self.layers, .{});
 
         for (backends, bufts) |be, buft| {
-            const dev_type = mod.impl.llama_c.ggml_backend_dev_type(mod.impl.llama_c.ggml_backend_get_device(be));
-            if (dev_type == mod.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_GPU or dev_type == mod.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_IGPU) {
+            const dev_type = ggml.backend.ggml_backend_dev_type(ggml.backend.ggml_backend_get_device(be));
+            if (dev_type == ggml.backend.GGML_BACKEND_DEVICE_TYPE_GPU or dev_type == ggml.backend.GGML_BACKEND_DEVICE_TYPE_IGPU) {
                 self.devices.append(std.heap.c_allocator, .{ .backend = be, .buft = buft }) catch oom();
             }
         }
         if (self.devices.items.len == 0) {
             return exc.throw(.runtime_error, "MoE cache requires a GPU backend", .{});
         }
-        if (model.params.split_mode == mod.impl.llama_c.LLAMA_SPLIT_MODE_TENSOR) {
+        if (model.params.split_mode == mod.api.types.LLAMA_SPLIT_MODE_TENSOR) {
             return exc.throw(.runtime_error, "MoE cache does not support tensor parallelism", .{});
         }
         if (model.hparams.n_expert == 0 or self.n_expert_used == 0) {
@@ -676,7 +677,7 @@ pub const MoeCache = struct {
         // only cache the layers that keep all of their experts in host
         // memory, on the device the layer is assigned to
         for (model.layers, 0..) |*mlayer, il| {
-            var experts: [4]*mod.impl.llama_c.ggml_tensor = undefined;
+            var experts: [4]*ggml.types.ggml_tensor = undefined;
             var scales: [4]Scales = undefined;
             const n = layerExperts(mlayer, &experts, &model.w_scales, &scales);
             if (n == 0) continue;
@@ -688,12 +689,12 @@ pub const MoeCache = struct {
             for (0..n) |ip| {
                 for (0..scale_count) |k| {
                     if (scales[ip][k]) |s| {
-                        mod.impl.assert(s.type == mod.impl.llama_c.GGML_TYPE_F32 and mod.impl.llama_c.ggml_is_contiguous(s), "llama-moe-cache.cpp", 447, "s->type == GGML_TYPE_F32 && ggml_is_contiguous(s)");
-                        if (mod.impl.llama_c.ggml_nelements(s) > 1) {
+                        mod.impl.assert(s.type == ggml.types.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(s), "llama-moe-cache.cpp", 447, "s->type == GGML_TYPE_F32 && ggml_is_contiguous(s)");
+                        if (ggml.types.ggml_nelements(s) > 1) {
                             // clang's __LINE__ of a multi-line GGML_ASSERT is its last line
                             mod.impl.assert((s.ne[0] == experts[ip].ne[2] and s.ne[1] == 1) or
                                 (s.ne[0] == experts[ip].ne[1] and s.ne[1] == experts[ip].ne[2]), "llama-moe-cache.cpp", 450, "(s->ne[0] == experts[ip]->ne[2] && s->ne[1] == 1) || (s->ne[0] == experts[ip]->ne[1] && s->ne[1] == experts[ip]->ne[2])");
-                            scale_rows[ip][k] = @divTrunc(mod.impl.llama_c.ggml_nelements(s), experts[ip].ne[2]);
+                            scale_rows[ip][k] = @divTrunc(ggml.types.ggml_nelements(s), experts[ip].ne[2]);
                         } else {
                             n_scalar += 1;
                         }
@@ -703,7 +704,7 @@ pub const MoeCache = struct {
 
             var id_opt: ?usize = null;
             for (self.devices.items, 0..) |d, i| {
-                if (mod.impl.llama_c.ggml_backend_get_device(d.backend) == model.devLayer(il)) {
+                if (ggml.backend.ggml_backend_get_device(d.backend) == model.devLayer(il)) {
                     id_opt = i;
                     break;
                 }
@@ -727,7 +728,7 @@ pub const MoeCache = struct {
             g.layers.append(std.heap.c_allocator, @intCast(il)) catch oom();
             g.n_scalar += n_scalar;
             for (experts[0..n], scale_rows[0..n]) |t, rows| {
-                const bytes = mod.impl.llama_c.ggml_nbytes(t) + @as(usize, @intCast((rows[0] + rows[1]) * t.ne[2])) * @sizeOf(f32);
+                const bytes = ggml.types.ggml_nbytes(t) + @as(usize, @intCast((rows[0] + rows[1]) * t.ne[2])) * @sizeOf(f32);
                 g.host_bytes += bytes;
                 self.devices.items[id].host_bytes += bytes;
             }
@@ -756,11 +757,11 @@ pub const MoeCache = struct {
             if (d.host_bytes == 0) {
                 continue;
             }
-            const dev = mod.impl.llama_c.ggml_backend_get_device(d.backend);
+            const dev = ggml.backend.ggml_backend_get_device(d.backend);
             if (split_by_free) {
                 var free: usize = 0;
                 var total: usize = 0;
-                mod.impl.llama_c.ggml_backend_dev_memory(dev, &free, &total);
+                ggml.backend.ggml_backend_dev_memory(dev, &free, &total);
                 d.split = @floatFromInt(free);
             } else {
                 var at: ?usize = null;
@@ -835,12 +836,12 @@ pub const MoeCache = struct {
         self.ctx_views = try initCtx(2, exc);
 
         // the device copies of the per-tensor scales, and the model tensors
-        const ScalarScale = struct { dst: *mod.impl.llama_c.ggml_tensor, src: *const mod.impl.llama_c.ggml_tensor };
+        const ScalarScale = struct { dst: *ggml.types.ggml_tensor, src: *const ggml.types.ggml_tensor };
         var scalar_scales: std.ArrayList(ScalarScale) = .empty;
         defer scalar_scales.deinit(std.heap.c_allocator);
 
-        const buft_host = mod.impl.llama_c.ggml_backend_cpu_buffer_type();
-        const alignment_host = mod.impl.llama_c.ggml_backend_buft_get_alignment(buft_host);
+        const buft_host = ggml.backend.ggml_backend_cpu_buffer_type();
+        const alignment_host = ggml.backend.ggml_backend_buft_get_alignment(buft_host);
 
         for (self.groups.items, 0..) |*g, ig| {
             if (g.n_slots == 0) {
@@ -848,16 +849,16 @@ pub const MoeCache = struct {
             }
             const ctx = self.devices.items[@intCast(g.id)].ctx;
             for (g.ref.items, g.scale_rows.items) |t, rows| {
-                const bank: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_3d(ctx, t.type, t.ne[0], t.ne[1], g.n_slots + self.n_zero + 1);
+                const bank: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_3d(ctx.?, t.type, t.ne[0], t.ne[1], g.n_slots + self.n_zero + 1);
                 mod.impl.assert(bank.nb[2] == t.nb[2], "llama-moe-cache.cpp", 602, "bank->nb[2] == t->nb[2]");
-                _ = mod.impl.llama_c.ggml_format_name(bank, "moe_cache.%zu.%s", ig, mod.impl.llama_c.ggml_get_name(t));
+                _ = ggml.context.ggml_format_name(bank, "moe_cache.%zu.%s", ig, ggml.context.ggml_get_name(t));
                 g.banks.append(std.heap.c_allocator, bank) catch oom();
                 var scale_banks: Scales = @splat(null);
                 for (0..scale_count) |k| {
                     if (rows[k] > 0) {
-                        const scale_bank: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(ctx, mod.impl.llama_c.GGML_TYPE_F32, rows[k], g.n_slots + self.n_zero + 1);
+                        const scale_bank: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(ctx.?, ggml.types.GGML_TYPE_F32, rows[k], g.n_slots + self.n_zero + 1);
                         const suffix: [*:0]const u8 = if (k == @backingInt(Scale.weight)) "scale" else "input_scale";
-                        _ = mod.impl.llama_c.ggml_format_name(scale_bank, "moe_cache.%zu.%s.%s", ig, mod.impl.llama_c.ggml_get_name(t), suffix);
+                        _ = ggml.context.ggml_format_name(scale_bank, "moe_cache.%zu.%s.%s", ig, ggml.context.ggml_get_name(t), suffix);
                         scale_banks[k] = scale_bank;
                     }
                 }
@@ -870,15 +871,15 @@ pub const MoeCache = struct {
                 l.n_experts = layerExperts(&model.layers[@intCast(il)], &l.experts, &model.w_scales, &scales);
                 for (l.experts[0..l.n_experts], 0..) |e, ip| {
                     const bank = g.banks.items[ip];
-                    const cached: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_view_3d(ctx, bank, bank.ne[0], bank.ne[1], g.n_slots + self.n_zero, bank.nb[1], bank.nb[2], 0);
-                    _ = mod.impl.llama_c.ggml_format_name(cached, "moe_cache.%s", mod.impl.llama_c.ggml_get_name(e));
+                    const cached: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx.?, bank, bank.ne[0], bank.ne[1], g.n_slots + self.n_zero, bank.nb[1], bank.nb[2], 0);
+                    _ = ggml.context.ggml_format_name(cached, "moe_cache.%s", ggml.context.ggml_get_name(e));
                     var bound: Scales = scales[ip];
                     for (0..scale_count) |k| {
                         const scale = scales[ip][k];
                         const scale_bank = g.scale_banks.items[ip][k] orelse {
                             if (scale) |s| {
-                                const scalar: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_F32, 1);
-                                _ = mod.impl.llama_c.ggml_format_name(scalar, "moe_cache.%s", mod.impl.llama_c.ggml_get_name(s));
+                                const scalar: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_1d(ctx.?, ggml.types.GGML_TYPE_F32, 1);
+                                _ = ggml.context.ggml_format_name(scalar, "moe_cache.%s", ggml.context.ggml_get_name(s));
                                 bound[k] = scalar;
                                 scalar_scales.append(std.heap.c_allocator, .{ .dst = scalar, .src = s }) catch oom();
                             }
@@ -887,35 +888,35 @@ pub const MoeCache = struct {
                         // the group's scale rows are this layer's: a bank means a scale
                         const s = scale.?;
                         if (!no_alloc) {
-                            const host = std.heap.c_allocator.alloc(f32, @intCast(mod.impl.llama_c.ggml_nelements(s))) catch oom();
+                            const host = std.heap.c_allocator.alloc(f32, @intCast(ggml.types.ggml_nelements(s))) catch oom();
                             l.scales[ip][k] = host;
-                            mod.impl.llama_c.ggml_backend_tensor_get(s, host.ptr, 0, mod.impl.llama_c.ggml_nbytes(s));
+                            ggml.backend.ggml_backend_tensor_get(s, host.ptr, 0, ggml.types.ggml_nbytes(s));
                         }
                         const rows = g.scale_rows.items[ip][k];
-                        const view: *mod.impl.llama_c.ggml_tensor = if (rows == 1)
-                            mod.impl.llama_c.ggml_view_1d(ctx, scale_bank, g.n_slots + self.n_zero, 0)
+                        const view: *ggml.types.ggml_tensor = if (rows == 1)
+                            ggml.ops.ggml_view_1d(ctx.?, scale_bank, g.n_slots + self.n_zero, 0)
                         else
-                            mod.impl.llama_c.ggml_view_2d(ctx, scale_bank, rows, g.n_slots + self.n_zero, scale_bank.nb[1], 0);
-                        _ = mod.impl.llama_c.ggml_format_name(view, "moe_cache.%s", mod.impl.llama_c.ggml_get_name(s));
+                            ggml.ops.ggml_view_2d(ctx.?, scale_bank, rows, g.n_slots + self.n_zero, scale_bank.nb[1], 0);
+                        _ = ggml.context.ggml_format_name(view, "moe_cache.%s", ggml.context.ggml_get_name(s));
                         bound[k] = view;
                     }
                     self.bindings.put(std.heap.c_allocator, e, .{ .il = il, .ip = @intCast(ip), .cached = cached, .scales = bound }) catch oom();
                 }
-                const slot_map: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx_host, mod.impl.llama_c.GGML_TYPE_I32, 1, g.ref.items[0].ne[2]);
-                _ = mod.impl.llama_c.ggml_format_name(slot_map, "moe_cache.slot_map-%d", il);
+                const slot_map: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx_host.?, ggml.types.GGML_TYPE_I32, 1, g.ref.items[0].ne[2]);
+                _ = ggml.context.ggml_format_name(slot_map, "moe_cache.slot_map-%d", il);
                 l.slot_map = slot_map;
                 self.layer_of.put(std.heap.c_allocator, slot_map, .{ .il = il, .has_cpu = false }) catch oom();
-                self.buf_host_size += stdlib.num.pad(usize, mod.impl.llama_c.ggml_nbytes(slot_map), alignment_host);
+                self.buf_host_size += stdlib.num.pad(usize, ggml.types.ggml_nbytes(slot_map), alignment_host);
                 if (self.n_zero > 0) {
-                    const slot_map_cpu: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx_host, mod.impl.llama_c.GGML_TYPE_I32, 1, g.ref.items[0].ne[2]);
-                    _ = mod.impl.llama_c.ggml_format_name(slot_map_cpu, "moe_cache.slot_map_cpu-%d", il);
+                    const slot_map_cpu: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx_host.?, ggml.types.GGML_TYPE_I32, 1, g.ref.items[0].ne[2]);
+                    _ = ggml.context.ggml_format_name(slot_map_cpu, "moe_cache.slot_map_cpu-%d", il);
                     l.slot_map_cpu = slot_map_cpu;
                     self.layer_of.put(std.heap.c_allocator, slot_map_cpu, .{ .il = il, .has_cpu = true }) catch oom();
-                    self.buf_host_size += stdlib.num.pad(usize, mod.impl.llama_c.ggml_nbytes(slot_map_cpu), alignment_host);
-                    const cpu_map: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx_host, mod.impl.llama_c.GGML_TYPE_I32, 1, g.ref.items[0].ne[2]);
-                    _ = mod.impl.llama_c.ggml_format_name(cpu_map, "moe_cache.cpu_map-%d", il);
+                    self.buf_host_size += stdlib.num.pad(usize, ggml.types.ggml_nbytes(slot_map_cpu), alignment_host);
+                    const cpu_map: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx_host.?, ggml.types.GGML_TYPE_I32, 1, g.ref.items[0].ne[2]);
+                    _ = ggml.context.ggml_format_name(cpu_map, "moe_cache.cpu_map-%d", il);
                     l.cpu_map = cpu_map;
-                    self.buf_host_size += stdlib.num.pad(usize, mod.impl.llama_c.ggml_nbytes(cpu_map), alignment_host);
+                    self.buf_host_size += stdlib.num.pad(usize, ggml.types.ggml_nbytes(cpu_map), alignment_host);
                 }
             }
             self.devices.items[@intCast(g.id)].buf_size += self.allocSize(g, g.n_slots);
@@ -927,32 +928,32 @@ pub const MoeCache = struct {
             const ctx = d.ctx orelse continue;
             d.buf = try mod.memory.Bufs.allocBuf(ctx, d.buft, no_alloc, "MoE cache", exc);
             if (!no_alloc) {
-                mod.impl.llama_c.ggml_backend_buffer_clear(d.buf, 0);
-                d.buf_size = mod.impl.llama_c.ggml_backend_buffer_get_size(d.buf);
+                ggml.backend.ggml_backend_buffer_clear(d.buf, 0);
+                d.buf_size = ggml.backend.ggml_backend_buffer_get_size(d.buf);
             }
         }
         self.buf_host = try mod.memory.Bufs.allocBuf(self.ctx_host.?, buft_host, no_alloc, "MoE cache slot maps", exc);
         if (!no_alloc) {
-            mod.impl.llama_c.ggml_backend_buffer_clear(self.buf_host, 0xff); // the CPU maps are -1
-            self.buf_host_size = mod.impl.llama_c.ggml_backend_buffer_get_size(self.buf_host);
+            ggml.backend.ggml_backend_buffer_clear(self.buf_host, 0xff); // the CPU maps are -1
+            self.buf_host_size = ggml.backend.ggml_backend_buffer_get_size(self.buf_host);
 
             // zero and unfilled slots keep a unit input scale: activations
             // are divided by it
             for (self.groups.items) |*g| {
                 for (g.scale_banks.items) |banks| {
                     if (banks[@backingInt(Scale.input)]) |bank| {
-                        const ones = std.heap.c_allocator.alloc(f32, @intCast(mod.impl.llama_c.ggml_nelements(bank))) catch oom();
+                        const ones = std.heap.c_allocator.alloc(f32, @intCast(ggml.types.ggml_nelements(bank))) catch oom();
                         defer std.heap.c_allocator.free(ones);
                         @memset(ones, 1.0);
-                        mod.impl.llama_c.ggml_backend_tensor_set(bank, ones.ptr, 0, mod.impl.llama_c.ggml_nbytes(bank));
+                        ggml.backend.ggml_backend_tensor_set(bank, ones.ptr, 0, ggml.types.ggml_nbytes(bank));
                     }
                 }
             }
 
             for (scalar_scales.items) |p| {
                 var v: f32 = undefined;
-                mod.impl.llama_c.ggml_backend_tensor_get(p.src, &v, 0, @sizeOf(f32));
-                mod.impl.llama_c.ggml_backend_tensor_set(p.dst, &v, 0, @sizeOf(f32));
+                ggml.backend.ggml_backend_tensor_get(p.src, &v, 0, @sizeOf(f32));
+                ggml.backend.ggml_backend_tensor_set(p.dst, &v, 0, @sizeOf(f32));
             }
 
             for (self.groups.items) |*g| {
@@ -970,10 +971,10 @@ pub const MoeCache = struct {
         // slot maps are copied with the copy callback
         for (self.devices.items) |*d| {
             if (d.buf != null) {
-                mod.impl.llama_c.ggml_backend_buffer_set_usage(d.buf, mod.impl.llama_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+                ggml.backend.ggml_backend_buffer_set_usage(d.buf, ggml.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
             }
         }
-        mod.impl.llama_c.ggml_backend_buffer_set_usage(self.buf_host, mod.impl.llama_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+        ggml.backend.ggml_backend_buffer_set_usage(self.buf_host, ggml.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
 
         for (self.devices.items, 0..) |*d, id| {
             if (d.host_bytes == 0) {
@@ -981,7 +982,7 @@ pub const MoeCache = struct {
             }
             mod.impl.logInfo("%s: %10s MoE cache size = %8.2f MiB for %.2f MiB of host experts, %.0f%% of the misses on the CPU\n", .{
                 func,
-                mod.impl.llama_c.ggml_backend_buft_name(d.buft),
+                ggml.backend.ggml_backend_buft_name(d.buft),
                 @as(f64, @floatFromInt(d.buf_size)) / 1024.0 / 1024.0,
                 @as(f64, @floatFromInt(d.host_bytes)) / 1024.0 / 1024.0,
                 100.0 * @as(f64, self.cpu_share),
@@ -992,7 +993,7 @@ pub const MoeCache = struct {
                     mod.impl.logInfo("%s: %2zu layers, %s: %5d slots (%.1f%%, %.1f tokens worth)\n", .{
                         func,
                         g.layers.items.len,
-                        mod.impl.llama_c.ggml_type_name(g.ref.items[g.ref.items.len - 1].type),
+                        ggml.types.ggml_type_name(g.ref.items[g.ref.items.len - 1].type),
                         g.n_slots,
                         100.0 * @as(f64, @floatFromInt(g.n_slots)) / n_all,
                         @as(f64, @floatFromInt(g.n_slots)) / @as(f64, @floatFromInt(g.layers.items.len * @as(usize, @intCast(self.n_expert_used)))),
@@ -1006,9 +1007,9 @@ pub const MoeCache = struct {
 
     /// The `init_ctx` lambda of the constructor (llama-moe-cache.cpp:568
     /// @1579b0254).
-    fn initCtx(n_tensors: usize, exc: *mod.impl.Exception) mod.impl.Thrown!*mod.impl.llama_c.ggml_context {
-        return mod.impl.llama_c.ggml_init(.{
-            .mem_size = n_tensors * mod.impl.llama_c.ggml_tensor_overhead(),
+    fn initCtx(n_tensors: usize, exc: *mod.impl.Exception) mod.impl.Thrown!*ggml.types.ggml_context {
+        return ggml.context.ggml_init(.{
+            .mem_size = n_tensors * ggml.types.ggml_tensor_overhead(),
             .mem_buffer = null,
             .no_alloc = true,
         }) orelse return exc.throw(.runtime_error, "failed to create the MoE cache context", .{});
@@ -1019,7 +1020,7 @@ pub const MoeCache = struct {
     /// extra slot at the end, as CUDA's MMQ can read past the last expert;
     /// the scale banks alike, and the per-tensor scales.
     fn allocSize(self: *const MoeCache, g: *const Group, n_slots: i32) usize {
-        const alignment = mod.impl.llama_c.ggml_backend_buft_get_alignment(self.devices.items[@intCast(g.id)].buft);
+        const alignment = ggml.backend.ggml_backend_buft_get_alignment(self.devices.items[@intCast(g.id)].buft);
         const n_all: usize = @intCast(n_slots + self.n_zero + 1);
         var res: usize = 0;
         for (g.ref.items, g.scale_rows.items) |t, scale_rows| {
@@ -1072,7 +1073,7 @@ pub const MoeCache = struct {
             W.f64_(self, split_sum);
             W.u64_(self, g.host_bytes);
             W.u64_(self, d.host_bytes);
-            W.u64_(self, mod.impl.llama_c.ggml_backend_buft_get_alignment(d.buft));
+            W.u64_(self, ggml.backend.ggml_backend_buft_get_alignment(d.buft));
             W.u32_(self, @truncate(g.ref.items.len));
             for (g.ref.items) |t| {
                 W.u64_(self, t.nb[2]);
@@ -1097,9 +1098,9 @@ pub const MoeCache = struct {
         self.logStats();
         if (self.trace) |f| _ = std.c.fclose(f);
 
-        if (self.ctx_views) |ctx| mod.impl.llama_c.ggml_free(ctx);
-        if (self.buf_host != null) mod.impl.llama_c.ggml_backend_buffer_free(self.buf_host);
-        if (self.ctx_host) |ctx| mod.impl.llama_c.ggml_free(ctx);
+        if (self.ctx_views) |ctx| ggml.context.ggml_free(ctx);
+        if (self.buf_host != null) ggml.backend.ggml_backend_buffer_free(self.buf_host);
+        if (self.ctx_host) |ctx| ggml.context.ggml_free(ctx);
         self.cpu.deinit(std.heap.c_allocator);
         self.fills.deinit(std.heap.c_allocator);
         self.ids.deinit(std.heap.c_allocator);
@@ -1122,8 +1123,8 @@ pub const MoeCache = struct {
         }
         self.groups.deinit(std.heap.c_allocator);
         for (self.devices.items) |*d| {
-            if (d.buf != null) mod.impl.llama_c.ggml_backend_buffer_free(d.buf);
-            if (d.ctx) |ctx| mod.impl.llama_c.ggml_free(ctx);
+            if (d.buf != null) ggml.backend.ggml_backend_buffer_free(d.buf);
+            if (d.ctx) |ctx| ggml.context.ggml_free(ctx);
         }
         self.devices.deinit(std.heap.c_allocator);
         std.heap.c_allocator.destroy(self);
@@ -1132,7 +1133,7 @@ pub const MoeCache = struct {
     /// Ports `impl`'s `backend` (llama-moe-cache.cpp:733 @1579b0254).
     ///
     /// Return: the device that caches layer `il`.
-    fn backend(self: *const MoeCache, il: i32) mod.impl.llama_c.ggml_backend_t {
+    fn backend(self: *const MoeCache, il: i32) ggml.backend.ggml_backend_t {
         return self.devices.items[@intCast(self.groups.items[@intCast(self.layers[@intCast(il)].ig)].id)].backend;
     }
 
@@ -1143,7 +1144,7 @@ pub const MoeCache = struct {
     ///
     /// Return: the slot map of layer `il`, when its experts can be read from
     /// the cache for `n_tokens` tokens, else null.
-    fn getSlotMap(self: *const MoeCache, il: i32, n_tokens: i64, n_expert_used: i64, cpu_part: bool) ?*mod.impl.llama_c.ggml_tensor {
+    fn getSlotMap(self: *const MoeCache, il: i32, n_tokens: i64, n_expert_used: i64, cpu_part: bool) ?*ggml.types.ggml_tensor {
         if (il < 0 or il >= @as(i32, @intCast(self.layers.len)) or self.layers[@intCast(il)].ig < 0) {
             return null;
         }
@@ -1162,22 +1163,22 @@ pub const MoeCache = struct {
     /// `[1, n_expert]` in host memory, `e` for these experts and -1 for the
     /// others; null if no misses of the layer are computed on the CPU for
     /// ubatches of `n_tokens` tokens.
-    fn getCpuMap(self: *const MoeCache, il: i32, n_tokens: i64) ?*mod.impl.llama_c.ggml_tensor {
+    fn getCpuMap(self: *const MoeCache, il: i32, n_tokens: i64) ?*ggml.types.ggml_tensor {
         if (il < 0 or il >= @as(i32, @intCast(self.layers.len))) {
             return null;
         }
         const cpu_map = self.layers[@intCast(il)].cpu_map orelse return null;
         // the scheduler would run the CPU part on a device that offloads
         // such batches from host weights
-        var probe = std.mem.zeroes(mod.impl.llama_c.ggml_tensor);
-        probe.op = mod.impl.llama_c.GGML_OP_MUL_MAT_ID;
-        probe.type = mod.impl.llama_c.GGML_TYPE_F32;
+        var probe = std.mem.zeroes(ggml.types.ggml_tensor);
+        probe.op = ggml.types.GGML_OP_MUL_MAT_ID;
+        probe.type = ggml.types.GGML_TYPE_F32;
         probe.ne[0] = 1;
         probe.ne[1] = self.n_expert_used;
         probe.ne[2] = n_tokens;
         probe.ne[3] = 1;
         for (self.devices.items) |d| {
-            if (mod.impl.llama_c.ggml_backend_offload_op(d.backend, &probe)) {
+            if (ggml.backend.ggml_backend_offload_op(d.backend, &probe)) {
                 return null;
             }
         }
@@ -1190,7 +1191,7 @@ pub const MoeCache = struct {
     ///
     /// Return: the experts of `w` in the cache, or null when `w` is not
     /// cached.
-    pub fn getExperts(self: *const MoeCache, w: ?*const mod.impl.llama_c.ggml_tensor) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getExperts(self: *const MoeCache, w: ?*const ggml.types.ggml_tensor) ?*ggml.types.ggml_tensor {
         const b = self.bindings.get(w orelse return null) orelse return null;
         return b.cached;
     }
@@ -1209,11 +1210,11 @@ pub const MoeCache = struct {
     ///
     /// Return: no slots if the layer does not read its experts from the
     /// cache for this ubatch.
-    pub fn buildLookup(self: *const MoeCache, g: *const mod.graph.Builder, layer: CacheLayer, selected_experts: *mod.impl.llama_c.ggml_tensor) Lookup {
+    pub fn buildLookup(self: *const MoeCache, g: *const mod.graph.Builder, layer: CacheLayer, selected_experts: *ggml.types.ggml_tensor) Lookup {
         const il = layer.il;
         const ctx0 = g.ctx0;
 
-        const exps = [_]?*mod.impl.llama_c.ggml_tensor{ layer.up_exps, layer.gate_exps, layer.down_exps, layer.gate_up_exps };
+        const exps = [_]?*ggml.types.ggml_tensor{ layer.up_exps, layer.gate_exps, layer.down_exps, layer.gate_up_exps };
 
         var cpu_part = !layer.weight_before_ffn and (g.loras == null or g.loras.?.items.items.len == 0);
         for (exps) |w| {
@@ -1229,43 +1230,43 @@ pub const MoeCache = struct {
             // scheduler copies the cache to another backend
             const w_s = if (g.getWeightScale(w) != null) self.getScales(w, .weight) else null;
             const x_s = if (g.getInputScale(w) != null) self.getScales(w, .input) else null;
-            const b = mod.impl.llama_c.ggml_new_tensor_3d(ctx0, mod.impl.llama_c.GGML_TYPE_F32, experts.ne[0], if (w == layer.down_exps) selected_experts.ne[0] else 1, selected_experts.ne[1]);
-            if (!mod.impl.llama_c.ggml_backend_supports_op(self.backend(il), mod.impl.llama_c.ggml_mul_mat_id_ext(ctx0, experts, b, selected_experts, w_s, x_s))) {
+            const b = ggml.context.ggml_new_tensor_3d(ctx0, ggml.types.GGML_TYPE_F32, experts.ne[0], if (w == layer.down_exps) selected_experts.ne[0] else 1, selected_experts.ne[1]);
+            if (!ggml.backend.ggml_backend_supports_op(self.backend(il), ggml.ops.ggml_mul_mat_id_ext(ctx0, experts, b, selected_experts, w_s, x_s))) {
                 return .{};
             }
         }
 
         var ids = selected_experts;
-        if (!mod.impl.llama_c.ggml_is_contiguous(ids)) {
-            ids = mod.impl.llama_c.ggml_cont(ctx0, ids);
+        if (!ggml.types.ggml_is_contiguous(ids)) {
+            ids = ggml.ops.ggml_cont(ctx0, ids);
         }
-        ids = mod.impl.llama_c.ggml_reshape_1d(ctx0, ids, mod.impl.llama_c.ggml_nelements(ids));
+        ids = ggml.ops.ggml_reshape_1d(ctx0, ids, ggml.types.ggml_nelements(ids));
 
         // the slot map is a host weight, so the scheduler starts a new split
         // here and copies it with the copy callback, which reads the
         // selected experts, uploads the missing ones and updates the slot map
-        const slots: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_get_rows(ctx0, slot_map, ids); // [1, n_expert_used*n_tokens]
-        if (!mod.impl.llama_c.ggml_backend_supports_op(self.backend(il), slots)) {
+        const slots: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx0, slot_map, ids); // [1, n_expert_used*n_tokens]
+        if (!ggml.backend.ggml_backend_supports_op(self.backend(il), slots)) {
             return .{};
         }
-        mod.impl.llama_c.ggml_backend_sched_set_tensor_backend(g.sched, slots, self.backend(il));
+        ggml.backend_sched.ggml_backend_sched_set_tensor_backend(g.sched, slots, self.backend(il));
         g.cb(slots, "ffn_moe_slots", il);
 
         self.layers[@intCast(il)].n_used = @truncate(selected_experts.ne[0]);
 
         // add the lookup now: the transform of a Hadamard-folded expert reads
         // host weights and would start its split first
-        mod.impl.llama_c.ggml_build_forward_expand(g.gf, slots);
+        ggml.graph.ggml_build_forward_expand(g.gf, slots);
 
         // the misses computed from the host experts, read after the lookup
         // has picked them
-        var cpu_ids: ?*mod.impl.llama_c.ggml_tensor = null;
+        var cpu_ids: ?*ggml.types.ggml_tensor = null;
         if (cpu_map) |cm| {
-            const r = mod.impl.llama_c.ggml_get_rows(ctx0, cm, ids); // [1, n_expert_used*n_tokens]
-            cpu_ids = mod.impl.llama_c.ggml_reshape_2d(ctx0, r, selected_experts.ne[0], selected_experts.ne[1]);
+            const r = ggml.ops.ggml_get_rows(ctx0, cm, ids); // [1, n_expert_used*n_tokens]
+            cpu_ids = ggml.ops.ggml_reshape_2d(ctx0, r, selected_experts.ne[0], selected_experts.ne[1]);
         }
 
-        return .{ .il = il, .slots = mod.impl.llama_c.ggml_reshape_2d(ctx0, slots, selected_experts.ne[0], selected_experts.ne[1]), .cpu_ids = cpu_ids };
+        return .{ .il = il, .slots = ggml.ops.ggml_reshape_2d(ctx0, slots, selected_experts.ne[0], selected_experts.ne[1]), .cpu_ids = cpu_ids };
     }
 
     /// Ports `llama_moe_cache`'s `build_experts` (llama-moe-cache.cpp:1062
@@ -1278,7 +1279,7 @@ pub const MoeCache = struct {
     /// - `cur`, `selected_experts`: passed through to `build`.
     ///
     /// Return: `[n_embd, n_expert_used, n_tokens]`.
-    pub fn buildExperts(self: *const MoeCache, g: *const mod.graph.Builder, lookup: Lookup, cur: *mod.impl.llama_c.ggml_tensor, selected_experts: *mod.impl.llama_c.ggml_tensor, build: BuildExpertsFn, user_data: ?*anyopaque) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildExperts(self: *const MoeCache, g: *const mod.graph.Builder, lookup: Lookup, cur: *ggml.types.ggml_tensor, selected_experts: *ggml.types.ggml_tensor, build: BuildExpertsFn, user_data: ?*anyopaque) *ggml.types.ggml_tensor {
         _ = self;
         mod.impl.assert(lookup.slots != null, "llama-moe-cache.cpp", 1064, "lookup.slots != nullptr");
 
@@ -1288,8 +1289,8 @@ pub const MoeCache = struct {
             // experts, each reads the others as zero; the cached experts come
             // first in the graph, so that they are computed while the misses
             // are
-            mod.impl.llama_c.ggml_build_forward_expand(g.gf, experts);
-            experts = mod.impl.llama_c.ggml_add(g.ctx0, experts, build(cur, selected_experts, cpu_ids, false, user_data));
+            ggml.graph.ggml_build_forward_expand(g.gf, experts);
+            experts = ggml.ops.ggml_add(g.ctx0, experts, build(cur, selected_experts, cpu_ids, false, user_data));
             g.cb(experts, "ffn_moe_down_merged", lookup.il);
         }
 
@@ -1303,7 +1304,7 @@ pub const MoeCache = struct {
     /// Return: the weight or input scales of `w` on the cache device, in
     /// cache-slot order, or a copy of the per-tensor scale; null when `w` is
     /// not cached or has no such scale.
-    pub fn getScales(self: *const MoeCache, w: *const mod.impl.llama_c.ggml_tensor, kind: Scale) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getScales(self: *const MoeCache, w: *const ggml.types.ggml_tensor, kind: Scale) ?*ggml.types.ggml_tensor {
         const b = self.bindings.get(w) orelse return null;
         return b.scales[@backingInt(kind)];
     }
@@ -1317,7 +1318,7 @@ pub const MoeCache = struct {
     ///
     /// Return: the number of experts copied, 0 when expert `e` is not
     /// cached.
-    pub fn copyExperts(self: *MoeCache, backend_: mod.impl.llama_c.ggml_backend_t, w: *const mod.impl.llama_c.ggml_tensor, dst: *mod.impl.llama_c.ggml_tensor, e: i64, last: i64) i64 {
+    pub fn copyExperts(self: *MoeCache, backend_: ggml.backend.ggml_backend_t, w: *const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor, e: i64, last: i64) i64 {
         const b = self.bindings.get(w) orelse return 0;
         const g = &self.groups.items[@intCast(self.layers[@intCast(b.il)].ig)];
         if (backend_ != self.devices.items[@intCast(g.id)].backend) {
@@ -1334,15 +1335,15 @@ pub const MoeCache = struct {
         }
 
         const bank = g.banks.items[@intCast(b.ip)];
-        mod.impl.llama_c.ggml_reset(self.ctx_views);
-        const src_view: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_view_3d(self.ctx_views, bank, bank.ne[0], bank.ne[1], n, bank.nb[1], bank.nb[2], @as(usize, @intCast(slots[@intCast(e)])) * bank.nb[2]);
-        const dst_view: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_view_3d(self.ctx_views, dst, dst.ne[0], dst.ne[1], n, dst.nb[1], dst.nb[2], @as(usize, @intCast(e)) * dst.nb[2]);
-        _ = mod.impl.llama_c.ggml_backend_view_init(src_view);
-        _ = mod.impl.llama_c.ggml_backend_view_init(dst_view);
-        mod.impl.llama_c.ggml_backend_tensor_copy_async(backend_, backend_, src_view, dst_view);
+        ggml.context.ggml_reset(self.ctx_views);
+        const src_view: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(self.ctx_views.?, bank, bank.ne[0], bank.ne[1], n, bank.nb[1], bank.nb[2], @as(usize, @intCast(slots[@intCast(e)])) * bank.nb[2]);
+        const dst_view: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(self.ctx_views.?, dst, dst.ne[0], dst.ne[1], n, dst.nb[1], dst.nb[2], @as(usize, @intCast(e)) * dst.nb[2]);
+        _ = ggml.backend.ggml_backend_view_init(src_view);
+        _ = ggml.backend.ggml_backend_view_init(dst_view);
+        ggml.backend.ggml_backend_tensor_copy_async(backend_, backend_, src_view, dst_view);
 
         self.stats_copy.hits += @intCast(n);
-        self.stats_copy.bytes += mod.impl.llama_c.ggml_nbytes(src_view);
+        self.stats_copy.bytes += ggml.types.ggml_nbytes(src_view);
 
         return n;
     }
@@ -1352,7 +1353,7 @@ pub const MoeCache = struct {
     /// scheduler's copy callback for a slot map.
     ///
     /// Return: false when `src` is not a slot map.
-    pub fn copy(self: *MoeCache, backend_: mod.impl.llama_c.ggml_backend_t, src: *const mod.impl.llama_c.ggml_tensor, dst: *mod.impl.llama_c.ggml_tensor, graph: *mod.impl.llama_c.ggml_cgraph) bool {
+    pub fn copy(self: *MoeCache, backend_: ggml.backend.ggml_backend_t, src: *const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor, graph: *ggml.types.ggml_cgraph) bool {
         const lo = self.layer_of.get(src) orelse return false;
         const il = lo.il;
         const has_cpu = lo.has_cpu;
@@ -1362,12 +1363,12 @@ pub const MoeCache = struct {
         mod.impl.assert(backend_ == self.devices.items[@intCast(g.id)].backend, "llama-moe-cache.cpp", 875, "backend == devices[g.id].backend");
 
         // the get_rows that looks up the slots of the selected experts
-        const n_nodes = mod.impl.llama_c.ggml_graph_n_nodes(graph);
-        var lookup: ?*const mod.impl.llama_c.ggml_tensor = null;
+        const n_nodes = ggml.graph.ggml_graph_n_nodes(graph);
+        var lookup: ?*const ggml.types.ggml_tensor = null;
         var i: c_int = 0;
         while (i < n_nodes and lookup == null) : (i += 1) {
-            const node: *const mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_graph_node(graph, i);
-            if (node.op == mod.impl.llama_c.GGML_OP_GET_ROWS and node.src[0] == dst) {
+            const node: *const ggml.types.ggml_tensor = ggml.graph.ggml_graph_node(graph, i);
+            if (node.op == ggml.types.GGML_OP_GET_ROWS and node.src[0] == dst) {
                 lookup = node;
             }
         }
@@ -1379,24 +1380,24 @@ pub const MoeCache = struct {
         // are selected on another backend (e.g. the loop passes of
         // inkling2_loop), sel is the copy made by the scheduler before this
         // callback
-        const sel: *const mod.impl.llama_c.ggml_tensor = lookup.?.src[1];
+        const sel: *const ggml.types.ggml_tensor = lookup.?.src[1];
         i = 0;
         while (i < n_nodes) : (i += 1) {
-            const node: *const mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_graph_node(graph, i);
-            if (node == sel or node == @as(?*const mod.impl.llama_c.ggml_tensor, sel.view_src)) {
-                mod.impl.llama_c.ggml_abort("llama-moe-cache.cpp", 895, "the experts of layer %d are selected in the same split as their MoE cache lookup", il);
+            const node: *const ggml.types.ggml_tensor = ggml.graph.ggml_graph_node(graph, i);
+            if (node == sel or node == @as(?*const ggml.types.ggml_tensor, sel.view_src)) {
+                ggml.runtime.ggml_abort("llama-moe-cache.cpp", 895, "the experts of layer %d are selected in the same split as their MoE cache lookup", il);
             }
         }
-        mod.impl.assert(mod.impl.llama_c.ggml_is_contiguous(sel), "llama-moe-cache.cpp", 898, "ggml_is_contiguous(sel)");
+        mod.impl.assert(ggml.types.ggml_is_contiguous(sel), "llama-moe-cache.cpp", 898, "ggml_is_contiguous(sel)");
 
         // a copy of the 1D ids has no source to read the shape from
         const n_used: i32 = l.n_used;
-        mod.impl.assert(n_used > 0 and @rem(mod.impl.llama_c.ggml_nelements(sel), n_used) == 0, "llama-moe-cache.cpp", 902, "n_used > 0 && ggml_nelements(sel) % n_used == 0");
-        const n_tokens: i64 = @divTrunc(mod.impl.llama_c.ggml_nelements(sel), n_used);
+        mod.impl.assert(n_used > 0 and @rem(ggml.types.ggml_nelements(sel), n_used) == 0, "llama-moe-cache.cpp", 902, "n_used > 0 && ggml_nelements(sel) % n_used == 0");
+        const n_tokens: i64 = @divTrunc(ggml.types.ggml_nelements(sel), n_used);
 
-        self.ids.resize(std.heap.c_allocator, @intCast(mod.impl.llama_c.ggml_nelements(sel))) catch oom();
-        mod.impl.llama_c.ggml_backend_tensor_get_async(backend_, sel, if (self.ids.items.len == 0) null else self.ids.items.ptr, 0, mod.impl.llama_c.ggml_nbytes(sel));
-        mod.impl.llama_c.ggml_backend_synchronize(backend_);
+        self.ids.resize(std.heap.c_allocator, @intCast(ggml.types.ggml_nelements(sel))) catch oom();
+        ggml.backend.ggml_backend_tensor_get_async(backend_, sel, if (self.ids.items.len == 0) null else self.ids.items.ptr, 0, ggml.types.ggml_nbytes(sel));
+        ggml.backend.ggml_backend_synchronize(backend_);
 
         if (self.trace != null) {
             self.writeTrace(il, n_used);
@@ -1407,7 +1408,7 @@ pub const MoeCache = struct {
         const share_q: u32 = if (has_cpu and g.lru.n_filled == g.lru.n_slots) self.cpu_share_q else 0;
         var n_hit: usize = 0;
         if (!g.lru.plan(il, self.ids.items, n_tokens, n_used, self.n_zero, CpuShare{ .share_q = share_q, .acc = &l.cpu_acc }, &self.fills, &self.cpu, &n_hit)) {
-            mod.impl.llama_c.ggml_abort("llama-moe-cache.cpp", 922, "the MoE cache is too small for the experts selected in layer %d", il);
+            ggml.runtime.ggml_abort("llama-moe-cache.cpp", 922, "the MoE cache is too small for the experts selected in layer %d", il);
         }
         if (has_cpu) {
             const cpu_map: [*]i32 = @ptrCast(@alignCast(l.cpu_map.?.data));
@@ -1435,13 +1436,13 @@ pub const MoeCache = struct {
                     n += 1;
                 }
                 const base: [*]const u8 = @ptrCast(w.data.?);
-                mod.impl.llama_c.ggml_backend_tensor_set_async(backend_, bank, base + @as(usize, @intCast(fills[k].expert)) * expert_size, @as(usize, @intCast(fills[k].slot)) * expert_size, n * expert_size);
+                ggml.backend.ggml_backend_tensor_set_async(backend_, bank, base + @as(usize, @intCast(fills[k].expert)) * expert_size, @as(usize, @intCast(fills[k].slot)) * expert_size, n * expert_size);
                 bytes += n * expert_size;
                 for (0..scale_count) |ks| {
                     if (g.scale_banks.items[ip][ks]) |scale_bank| {
                         const rows = g.scale_rows.items[ip][ks];
                         const scale_size: usize = @as(usize, @intCast(rows)) * @sizeOf(f32);
-                        mod.impl.llama_c.ggml_backend_tensor_set_async(backend_, scale_bank, l.scales[ip][ks].ptr + @as(usize, @intCast(fills[k].expert * rows)), @as(usize, @intCast(fills[k].slot)) * scale_size, n * scale_size);
+                        ggml.backend.ggml_backend_tensor_set_async(backend_, scale_bank, l.scales[ip][ks].ptr + @as(usize, @intCast(fills[k].expert * rows)), @as(usize, @intCast(fills[k].slot)) * scale_size, n * scale_size);
                         bytes += n * scale_size;
                     }
                 }
@@ -1456,7 +1457,7 @@ pub const MoeCache = struct {
         st.bytes += bytes;
 
         // the next copy synchronizes the backend before it changes the slot map again
-        mod.impl.llama_c.ggml_backend_tensor_set_async(backend_, dst, l.slot_map.?.data, 0, mod.impl.llama_c.ggml_nbytes(l.slot_map.?));
+        ggml.backend.ggml_backend_tensor_set_async(backend_, dst, l.slot_map.?.data, 0, ggml.types.ggml_nbytes(l.slot_map.?));
 
         return true;
     }
@@ -1494,11 +1495,11 @@ pub const MoeCache = struct {
         var res: std.ArrayList(mod.model.BuftSize) = .empty;
         for (self.devices.items) |d| {
             if (d.buf != null) {
-                mod.model.addBuftSize(&res, mod.impl.llama_c.ggml_backend_buffer_get_type(d.buf), d.buf_size);
+                mod.model.addBuftSize(&res, ggml.backend.ggml_backend_buffer_get_type(d.buf), d.buf_size);
             }
         }
         if (self.buf_host != null) {
-            mod.model.addBuftSize(&res, mod.impl.llama_c.ggml_backend_buffer_get_type(self.buf_host), self.buf_host_size);
+            mod.model.addBuftSize(&res, ggml.backend.ggml_backend_buffer_get_type(self.buf_host), self.buf_host_size);
         }
         return res.toOwnedSlice(std.heap.c_allocator) catch oom();
     }

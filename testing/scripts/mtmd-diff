@@ -9,7 +9,7 @@
 #   MTMD_DIFF_OUT=<dir>   keep every transcript
 #   MTMD_DIFF_O=safe      build the harness ReleaseSafe (the libraries stay
 #                         as built)
-#   Requires: zig build reference mtmd-ref --release=fast and
+#   Requires: testing/scripts/sync-build reference mtmd-ref --release=fast and
 #             testing/scripts/gen-mmproj-fixtures
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -21,8 +21,8 @@ FILTER="${2:-}"
 ZOUT="${MTMD_ZOUT:-zig-out}"
 MANIFEST="${MTMD_MANIFEST:-$ZOUT/mmproj-fixtures/manifest.txt}"
 
-for f in "$ZOUT/lib/libmtmd-ref.a" "$ZOUT/lib/libllama-ref.a" "$ZOUT/lib/libggml.a" "$MANIFEST"; do
-    [ -f "$f" ] || { echo "missing $f -- run 'zig build reference mtmd-ref --release=fast' and testing/scripts/gen-mmproj-fixtures" >&2; exit 2; }
+for f in "$ZOUT/lib/mtmd-ref.o" "$ZOUT/lib/llama-ref.o" "$MANIFEST"; do
+    [ -f "$f" ] || { echo "missing $f -- run 'testing/scripts/sync-build reference mtmd-ref --release=fast' and testing/scripts/gen-mmproj-fixtures" >&2; exit 2; }
 done
 
 # An abort's backtrace is gdb's on Linux, whose "already traced by process N"
@@ -36,10 +36,8 @@ mkdir -p "$OUT"
 
 . testing/scripts/platform-libs
 platform_libs exe
+ggml_module "$tmp"
 
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 printf '#include "mtmd.h"\n#include "mtmd-helper.h"\n' >"$tmp/mtmd_c.h"
 zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include -I llama.cpp/tools/mtmd \
     "$tmp/mtmd_c.h" >"$tmp/mtmd_c.zig" 2>"$tmp/terr" \
@@ -50,11 +48,11 @@ OPT=-OReleaseFast
 zig build-exe -mcpu baseline -femit-bin="$tmp/mtmd_diff" "$OPT" -lc \
     -I llama.cpp/include -I llama.cpp/ggml/include -I llama.cpp/tools/mtmd \
     -cflags -std=c++17 -- testing/harness/mtmd_mem_ref.cpp \
-    --dep llama --dep mtmd_port --dep llama_c --dep mtmd_c -Mroot=testing/harness/mtmd_diff.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig \
-    --dep llama --dep stdlib -Mmtmd_port=src/mtmd/module.zig \
-    -Mllama_c="$tmp/llama_c.zig" -Mmtmd_c="$tmp/mtmd_c.zig" \
-    "$ZOUT/lib/libmtmd-ref.a" "$ZOUT/lib/libllama-ref.a" "$ZOUT/lib/libggml.a" -lc++ \
+    --dep llama --dep mtmd_port --dep ggml --dep mtmd_c -Mroot=testing/harness/mtmd_diff.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig \
+    --dep llama --dep ggml --dep stdlib -Mmtmd_port=src/mtmd/module.zig \
+    "${GGML_MODULE[@]}" -Mmtmd_c="$tmp/mtmd_c.zig" \
+    "$ZOUT/lib/mtmd-ref.o" "$ZOUT/lib/llama-ref.o" -lc++ \
     "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -60 "$tmp/berr" >&2; exit 1; }
 

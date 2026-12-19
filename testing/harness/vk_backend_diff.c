@@ -5,7 +5,7 @@
  *
  * One binary links both -- the port through `ggml_backend_vk_*`, the
  * reference through `ref_ggml_backend_vk_*` (upstream's `ggml-vulkan.cpp`
- * with its exports renamed, in `libggml-vulkan-ref.a`) -- but each run asks
+ * with its exports renamed, in `ggml-vulkan-ref.o`) -- but each run asks
  * **one** side, named by `argv[1]`, and prints every answer and every log
  * line. The instance initialises once per process and prints while it does,
  * and some of the C++'s messages go straight to `stderr`; only a process of

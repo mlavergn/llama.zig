@@ -8,11 +8,11 @@
 const ggml = @import("../module.zig");
 /// Ports `ggml_cuda_argmax` (argmax.cu:69 @1579b0254), which launches with
 /// `<<<>>>`.
-pub fn opArgmax(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn opArgmax(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_I32, " dst->type == GGML_TYPE_I32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_I32, " dst->type == GGML_TYPE_I32");
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(src0)");
 

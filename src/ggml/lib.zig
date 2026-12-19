@@ -794,31 +794,21 @@ comptime {
     @export(&mod.quantize.ggml_quantize_free, .{ .name = "ggml_quantize_free" });
     @export(&mod.quantize.ggml_quantize_requires_imatrix, .{ .name = "ggml_quantize_requires_imatrix" });
     @export(&mod.quantize.ggml_quantize_chunk, .{ .name = "ggml_quantize_chunk" });
+    for (mod.quantize.quantizers) |entry| @export(entry[2], .{ .name = entry[1] });
     // quants/chunks.zig
-    @export(&mod.quants.chunks.quantize_q1_0, .{ .name = "quantize_q1_0" });
-    @export(&mod.quants.chunks.quantize_q2_0, .{ .name = "quantize_q2_0" });
     // quants/codebook.zig
     @export(&mod.quants.codebook.iq2xs_init_impl, .{ .name = "iq2xs_init_impl" });
     @export(&mod.quants.codebook.iq2xs_free_impl, .{ .name = "iq2xs_free_impl" });
     @export(&mod.quants.codebook.iq3xs_init_impl, .{ .name = "iq3xs_init_impl" });
     @export(&mod.quants.codebook.iq3xs_free_impl, .{ .name = "iq3xs_free_impl" });
     // quants/iq1.zig
-    @export(&mod.quants.iq1.quantize_iq1_s, .{ .name = "quantize_iq1_s" });
-    @export(&mod.quants.iq1.quantize_iq1_m, .{ .name = "quantize_iq1_m" });
     // quants/iq2.zig
-    @export(&mod.quants.iq2.quantize_iq2_xxs, .{ .name = "quantize_iq2_xxs" });
-    @export(&mod.quants.iq2.quantize_iq2_xs, .{ .name = "quantize_iq2_xs" });
-    @export(&mod.quants.iq2.quantize_iq2_s, .{ .name = "quantize_iq2_s" });
     @export(&mod.quants.iq2.quantize_row_iq2_s_ref, .{ .name = "quantize_row_iq2_s_ref" });
     // quants/iq3.zig
-    @export(&mod.quants.iq3.quantize_iq3_xxs, .{ .name = "quantize_iq3_xxs" });
     @export(&mod.quants.iq3.quantize_row_iq3_xxs_ref, .{ .name = "quantize_row_iq3_xxs_ref" });
-    @export(&mod.quants.iq3.quantize_iq3_s, .{ .name = "quantize_iq3_s" });
     @export(&mod.quants.iq3.quantize_row_iq3_s_ref, .{ .name = "quantize_row_iq3_s_ref" });
     // quants/iq4.zig
     @export(&mod.quants.iq4.quantize_row_iq4_nl_ref, .{ .name = "quantize_row_iq4_nl_ref" });
-    @export(&mod.quants.iq4.quantize_iq4_nl, .{ .name = "quantize_iq4_nl" });
-    @export(&mod.quants.iq4.quantize_iq4_xs, .{ .name = "quantize_iq4_xs" });
     @export(&mod.quants.iq4.quantize_row_iq4_xs_ref, .{ .name = "quantize_row_iq4_xs_ref" });
     // quants/iq_dequant.zig
     @export(&mod.quants.iq_dequant.dequantize_row_iq2_xxs, .{ .name = "dequantize_row_iq2_xxs" });
@@ -904,6 +894,7 @@ comptime {
     @export(&mod.runtime.ggml_threadpool_params_match, .{ .name = "ggml_threadpool_params_match" });
     @export(&mod.runtime.ggml_fopen, .{ .name = "ggml_fopen" });
     // threading.zig
+    @export(&mod.threading.ggml_critical_section_mutex, .{ .name = "ggml_critical_section_mutex" });
     @export(&mod.threading.ggml_critical_section_start, .{ .name = "ggml_critical_section_start" });
     @export(&mod.threading.ggml_critical_section_end, .{ .name = "ggml_critical_section_end" });
     // types.zig
@@ -1108,6 +1099,83 @@ comptime {
         @export(&mod.metal.common.ggml_mem_ranges_add, .{ .name = "ggml_mem_ranges_add" });
         @export(&mod.metal.common.ggml_mem_ranges_check, .{ .name = "ggml_mem_ranges_check" });
         @export(&mod.metal.common.ggml_graph_optimize, .{ .name = "ggml_graph_optimize" });
+        // metal/context.zig
+        @export(&mod.metal.context.ggml_metal_capture_next_compute, .{ .name = "ggml_metal_capture_next_compute" });
+        @export(&mod.metal.context.ggml_metal_cpy_tensor_async, .{ .name = "ggml_metal_cpy_tensor_async" });
+        @export(&mod.metal.context.ggml_metal_event_record, .{ .name = "ggml_metal_event_record" });
+        @export(&mod.metal.context.ggml_metal_event_wait, .{ .name = "ggml_metal_event_wait" });
+        @export(&mod.metal.context.ggml_metal_free, .{ .name = "ggml_metal_free" });
+        @export(&mod.metal.context.ggml_metal_get_ev_cpy, .{ .name = "ggml_metal_get_ev_cpy" });
+        @export(&mod.metal.context.ggml_metal_get_name, .{ .name = "ggml_metal_get_name" });
+        @export(&mod.metal.context.ggml_metal_get_tensor_async, .{ .name = "ggml_metal_get_tensor_async" });
+        @export(&mod.metal.context.ggml_metal_graph_compute, .{ .name = "ggml_metal_graph_compute" });
+        @export(&mod.metal.context.ggml_metal_graph_optimize, .{ .name = "ggml_metal_graph_optimize" });
+        @export(&mod.metal.context.ggml_metal_init, .{ .name = "ggml_metal_init" });
+        @export(&mod.metal.context.ggml_metal_set_abort_callback, .{ .name = "ggml_metal_set_abort_callback" });
+        @export(&mod.metal.context.ggml_metal_set_n_cb, .{ .name = "ggml_metal_set_n_cb" });
+        @export(&mod.metal.context.ggml_metal_set_tensor_async, .{ .name = "ggml_metal_set_tensor_async" });
+        @export(&mod.metal.context.ggml_metal_supports_family, .{ .name = "ggml_metal_supports_family" });
+        @export(&mod.metal.context.ggml_metal_synchronize, .{ .name = "ggml_metal_synchronize" });
+        // metal/device.zig
+        @export(&mod.metal.device.ggml_metal_buffer_clear, .{ .name = "ggml_metal_buffer_clear" });
+        @export(&mod.metal.device.ggml_metal_buffer_cpy_tensor, .{ .name = "ggml_metal_buffer_cpy_tensor" });
+        @export(&mod.metal.device.ggml_metal_buffer_cpy_tensor_n, .{ .name = "ggml_metal_buffer_cpy_tensor_n" });
+        @export(&mod.metal.device.ggml_metal_buffer_free, .{ .name = "ggml_metal_buffer_free" });
+        @export(&mod.metal.device.ggml_metal_buffer_get_base, .{ .name = "ggml_metal_buffer_get_base" });
+        @export(&mod.metal.device.ggml_metal_buffer_get_id, .{ .name = "ggml_metal_buffer_get_id" });
+        @export(&mod.metal.device.ggml_metal_buffer_get_tensor, .{ .name = "ggml_metal_buffer_get_tensor" });
+        @export(&mod.metal.device.ggml_metal_buffer_get_tensor_n, .{ .name = "ggml_metal_buffer_get_tensor_n" });
+        @export(&mod.metal.device.ggml_metal_buffer_init, .{ .name = "ggml_metal_buffer_init" });
+        @export(&mod.metal.device.ggml_metal_buffer_is_shared, .{ .name = "ggml_metal_buffer_is_shared" });
+        @export(&mod.metal.device.ggml_metal_buffer_map, .{ .name = "ggml_metal_buffer_map" });
+        @export(&mod.metal.device.ggml_metal_buffer_memset_tensor, .{ .name = "ggml_metal_buffer_memset_tensor" });
+        @export(&mod.metal.device.ggml_metal_buffer_set_tensor, .{ .name = "ggml_metal_buffer_set_tensor" });
+        @export(&mod.metal.device.ggml_metal_buffer_set_tensor_n, .{ .name = "ggml_metal_buffer_set_tensor_n" });
+        @export(&mod.metal.device.ggml_metal_cv_free, .{ .name = "ggml_metal_cv_free" });
+        @export(&mod.metal.device.ggml_metal_cv_init, .{ .name = "ggml_metal_cv_init" });
+        @export(&mod.metal.device.ggml_metal_cv_set_bool, .{ .name = "ggml_metal_cv_set_bool" });
+        @export(&mod.metal.device.ggml_metal_cv_set_int16, .{ .name = "ggml_metal_cv_set_int16" });
+        @export(&mod.metal.device.ggml_metal_cv_set_int32, .{ .name = "ggml_metal_cv_set_int32" });
+        @export(&mod.metal.device.ggml_metal_device_event_free, .{ .name = "ggml_metal_device_event_free" });
+        @export(&mod.metal.device.ggml_metal_device_event_init, .{ .name = "ggml_metal_device_event_init" });
+        @export(&mod.metal.device.ggml_metal_device_event_synchronize, .{ .name = "ggml_metal_device_event_synchronize" });
+        @export(&mod.metal.device.ggml_metal_device_free, .{ .name = "ggml_metal_device_free" });
+        @export(&mod.metal.device.ggml_metal_device_get_fusion_info, .{ .name = "ggml_metal_device_get_fusion_info" });
+        @export(&mod.metal.device.ggml_metal_device_get_library, .{ .name = "ggml_metal_device_get_library" });
+        @export(&mod.metal.device.ggml_metal_device_get_memory, .{ .name = "ggml_metal_device_get_memory" });
+        @export(&mod.metal.device.ggml_metal_device_get_obj, .{ .name = "ggml_metal_device_get_obj" });
+        @export(&mod.metal.device.ggml_metal_device_get_props, .{ .name = "ggml_metal_device_get_props" });
+        @export(&mod.metal.device.ggml_metal_device_get_queue, .{ .name = "ggml_metal_device_get_queue" });
+        @export(&mod.metal.device.ggml_metal_device_id_token, .{ .name = "ggml_metal_device_id_token" });
+        @export(&mod.metal.device.ggml_metal_device_init, .{ .name = "ggml_metal_device_init" });
+        @export(&mod.metal.device.ggml_metal_device_rsets_add, .{ .name = "ggml_metal_device_rsets_add" });
+        @export(&mod.metal.device.ggml_metal_device_rsets_keep_alive, .{ .name = "ggml_metal_device_rsets_keep_alive" });
+        @export(&mod.metal.device.ggml_metal_device_rsets_rm, .{ .name = "ggml_metal_device_rsets_rm" });
+        @export(&mod.metal.device.ggml_metal_device_supports_op, .{ .name = "ggml_metal_device_supports_op" });
+        @export(&mod.metal.device.ggml_metal_encoder_debug_group_pop, .{ .name = "ggml_metal_encoder_debug_group_pop" });
+        @export(&mod.metal.device.ggml_metal_encoder_debug_group_push, .{ .name = "ggml_metal_encoder_debug_group_push" });
+        @export(&mod.metal.device.ggml_metal_encoder_dispatch_threadgroups, .{ .name = "ggml_metal_encoder_dispatch_threadgroups" });
+        @export(&mod.metal.device.ggml_metal_encoder_end_encoding, .{ .name = "ggml_metal_encoder_end_encoding" });
+        @export(&mod.metal.device.ggml_metal_encoder_free, .{ .name = "ggml_metal_encoder_free" });
+        @export(&mod.metal.device.ggml_metal_encoder_init, .{ .name = "ggml_metal_encoder_init" });
+        @export(&mod.metal.device.ggml_metal_encoder_memory_barrier, .{ .name = "ggml_metal_encoder_memory_barrier" });
+        @export(&mod.metal.device.ggml_metal_encoder_set_buffer, .{ .name = "ggml_metal_encoder_set_buffer" });
+        @export(&mod.metal.device.ggml_metal_encoder_set_bytes, .{ .name = "ggml_metal_encoder_set_bytes" });
+        @export(&mod.metal.device.ggml_metal_encoder_set_pipeline, .{ .name = "ggml_metal_encoder_set_pipeline" });
+        @export(&mod.metal.device.ggml_metal_encoder_set_threadgroup_memory_size, .{ .name = "ggml_metal_encoder_set_threadgroup_memory_size" });
+        @export(&mod.metal.device.ggml_metal_event_encode_signal, .{ .name = "ggml_metal_event_encode_signal" });
+        @export(&mod.metal.device.ggml_metal_event_encode_wait, .{ .name = "ggml_metal_event_encode_wait" });
+        @export(&mod.metal.device.ggml_metal_library_compile_pipeline, .{ .name = "ggml_metal_library_compile_pipeline" });
+        @export(&mod.metal.device.ggml_metal_library_free, .{ .name = "ggml_metal_library_free" });
+        @export(&mod.metal.device.ggml_metal_library_get_device, .{ .name = "ggml_metal_library_get_device" });
+        @export(&mod.metal.device.ggml_metal_library_get_pipeline, .{ .name = "ggml_metal_library_get_pipeline" });
+        @export(&mod.metal.device.ggml_metal_library_init, .{ .name = "ggml_metal_library_init" });
+        @export(&mod.metal.device.ggml_metal_library_init_from_source, .{ .name = "ggml_metal_library_init_from_source" });
+        @export(&mod.metal.device.ggml_metal_pipeline_free, .{ .name = "ggml_metal_pipeline_free" });
+        @export(&mod.metal.device.ggml_metal_pipeline_init, .{ .name = "ggml_metal_pipeline_init" });
+        @export(&mod.metal.device.ggml_metal_pipeline_max_theads_per_threadgroup, .{ .name = "ggml_metal_pipeline_max_theads_per_threadgroup" });
+        @export(&mod.metal.device.ggml_metal_rsets_free, .{ .name = "ggml_metal_rsets_free" });
+        @export(&mod.metal.device.ggml_metal_rsets_init, .{ .name = "ggml_metal_rsets_init" });
         // metal/device_c.zig
         @export(&mod.metal.device_c.zz_props_sizeof, .{ .name = "zz_props_sizeof" });
         @export(&mod.metal.device_c.zz_pwp_sizeof, .{ .name = "zz_pwp_sizeof" });
@@ -1416,30 +1484,12 @@ comptime {
     // opt.zig
     for (mod.opt.exported_names) |name| @export(&@field(mod.opt, name), .{ .name = name });
     // quants/chunks.zig
-    @export(&mod.quants.chunks.forwardingChunk(mod.quants.blocks.Q8_0, mod.impl.ggml_c.QK8_0, mod.quants.legacy.quantize_row_q8_0_ref), .{ .name = "quantize_q8_0" });
-    @export(&mod.quants.chunks.forwardingChunk(mod.quants.blocks.MXFP4, mod.impl.ggml_c.QK_MXFP4, mod.quants.legacy.quantize_row_mxfp4_ref), .{ .name = "quantize_mxfp4" });
-    @export(&mod.quants.chunks.forwardingChunk(mod.quants.blocks.NVFP4, mod.impl.ggml_c.QK_NVFP4, mod.quants.legacy.quantize_row_nvfp4_ref), .{ .name = "quantize_nvfp4" });
-    @export(&mod.quants.chunks.forwardingChunk(mod.impl.ggml_c.ggml_fp8_e4m3_t, 1, mod.quants.legacy.quantize_row_f8_e4m3_ref), .{ .name = "quantize_f8_e4m3" });
-    @export(&mod.quants.chunks.forwardingChunk(mod.quants.blocks.TQ1_0, mod.impl.ggml_c.QK_K, mod.quants.ternary.quantize_row_tq1_0_ref), .{ .name = "quantize_tq1_0" });
-    @export(&mod.quants.chunks.forwardingChunk(mod.quants.blocks.TQ2_0, mod.impl.ggml_c.QK_K, mod.quants.ternary.quantize_row_tq2_0_ref), .{ .name = "quantize_tq2_0" });
     // quants/chunks.zig
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q4_0, mod.impl.ggml_c.QK4_0, mod.quants.legacy.quantize_row_q4_0_ref, mod.quants.chunks.q4_0Impl), .{ .name = "quantize_q4_0" });
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q4_1, mod.impl.ggml_c.QK4_1, mod.quants.legacy.quantize_row_q4_1_ref, mod.quants.chunks.q4_1Impl), .{ .name = "quantize_q4_1" });
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q5_0, mod.impl.ggml_c.QK5_0, mod.quants.legacy.quantize_row_q5_0_ref, mod.quants.chunks.q5_0Impl), .{ .name = "quantize_q5_0" });
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q5_1, mod.impl.ggml_c.QK5_1, mod.quants.legacy.quantize_row_q5_1_ref, mod.quants.chunks.q5_1Impl), .{ .name = "quantize_q5_1" });
     // quants/chunks.zig
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q2_K, mod.impl.ggml_c.QK_K, mod.quants.k.quantize_row_q2_K_ref, mod.quants.chunks.q2_KImpl), .{ .name = "quantize_q2_K" });
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q3_K, mod.impl.ggml_c.QK_K, mod.quants.k.quantize_row_q3_K_ref, mod.quants.chunks.q3_KImpl), .{ .name = "quantize_q3_K" });
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q4_K, mod.impl.ggml_c.QK_K, mod.quants.k.quantize_row_q4_K_ref, mod.quants.chunks.q4_KImpl), .{ .name = "quantize_q4_K" });
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q5_K, mod.impl.ggml_c.QK_K, mod.quants.k.quantize_row_q5_K_ref, mod.quants.chunks.q5_KImpl), .{ .name = "quantize_q5_K" });
-    @export(&mod.quants.chunks.implChunk(mod.quants.blocks.Q6_K, mod.impl.ggml_c.QK_K, mod.quants.k.quantize_row_q6_K_ref, mod.quants.chunks.q6_KImpl), .{ .name = "quantize_q6_K" });
     // runtime.zig
     if (mod.impl.zig_varargs) {
         @export(&mod.runtime.ggmlAbort, .{ .name = "ggml_abort" });
         @export(&mod.runtime.ggmlLogInternal, .{ .name = "ggml_log_internal" });
-    } else {
-        @export(&mod.runtime.abortWith, .{ .name = "ggml_zig_abort_message" });
-        @export(&mod.runtime.logEmit, .{ .name = "ggml_zig_log_emit" });
     }
     // vulkan/backend.zig
     if (config.vulkan_port) {

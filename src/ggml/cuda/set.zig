@@ -10,16 +10,16 @@
 const ggml = @import("../module.zig");
 /// `(size_t) ((int32_t *) dst->op_params)[i]`: sign-extended, then
 /// reinterpreted.
-fn opParamSize(dst: *const ggml.impl.ggml_c.ggml_tensor, i: usize) usize {
+fn opParamSize(dst: *const ggml.types.ggml_tensor, i: usize) usize {
     return @bitCast(@as(i64, ggml.impl.getOpParamsI32(dst, i)));
 }
 
 /// Ports `ggml_cuda_op_set` (set.cu:4 @1579b0254).
-pub fn opSet(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn opSet(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
-    ggml.impl.assert((src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_I32), "(src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_I32)");
+    ggml.impl.assert((src0.type == ggml.types.GGML_TYPE_F32 or src0.type == ggml.types.GGML_TYPE_I32), "(src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_I32)");
     ggml.impl.assert(src1.type == src0.type, "src1->type == src0->type");
     ggml.impl.assert(dst.type == src0.type, "dst ->type == src0->type");
 
@@ -37,7 +37,7 @@ pub fn opSet(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor)
         ggml.cuda.cpy.cpy(ctx, src0, dst);
     }
 
-    var dst_view: ggml.impl.ggml_c.ggml_tensor = dst.*;
+    var dst_view: ggml.types.ggml_tensor = dst.*;
     dst_view.data = @ptrFromInt(@intFromPtr(dst.data) +% offset);
     dst_view.ne[0] = src1.ne[0];
     dst_view.ne[1] = src1.ne[1];

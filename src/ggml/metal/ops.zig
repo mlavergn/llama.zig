@@ -41,13 +41,13 @@ const min_threadgroups: i64 = 128;
 /// `op.src[i]` is a `[*c]ggml_tensor`, and Zig 0.16 types `p.*.ne[0]` on a
 /// C pointer as the whole `[4]i64`, a miscompile.
 /// `.?` does **not** narrow a `[*c]`; `impl.one` does.
-inline fn src(op: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *const ggml.impl.ggml_c.ggml_tensor {
-    return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, op.src[i]);
+inline fn src(op: *const ggml.types.ggml_tensor, i: usize) *const ggml.types.ggml_tensor {
+    return ggml.impl.one(ggml.types.ggml_tensor, op.src[i]);
 }
 
 /// `op->src[i]` when it may be absent.
-inline fn srcOpt(op: *const ggml.impl.ggml_c.ggml_tensor, i: usize) ?*const ggml.impl.ggml_c.ggml_tensor {
-    return if (op.src[i] == null) null else ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, op.src[i]);
+inline fn srcOpt(op: *const ggml.types.ggml_tensor, i: usize) ?*const ggml.types.ggml_tensor {
+    return if (op.src[i] == null) null else ggml.impl.one(ggml.types.ggml_tensor, op.src[i]);
 }
 
 // Where the C reads a possibly-absent source through
@@ -62,13 +62,13 @@ inline fn srcOpt(op: *const ggml.impl.ggml_c.ggml_tensor, i: usize) ?*const ggml
 ///
 /// Return: the Metal buffer and offset backing `t`, or a null handle when
 /// `t` is absent. A view reads its source's buffer.
-fn getBufferId(t: ?*const ggml.impl.ggml_c.ggml_tensor) ggml.metal.device_c.BufferId {
+fn getBufferId(t: ?*const ggml.types.ggml_tensor) ggml.metal.device_c.BufferId {
     const tensor = t orelse return .{ .metal = null, .offs = 0 };
 
-    const buffer: *ggml.impl.ggml_c.ggml_backend_buffer = if (tensor.view_src != null)
-        ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor.view_src).buffer)
+    const buffer: *ggml.backend.ggml_backend_buffer = if (tensor.view_src != null)
+        ggml.impl.one(ggml.backend.ggml_backend_buffer, ggml.impl.one(ggml.types.ggml_tensor, tensor.view_src).buffer)
     else
-        ggml.impl.one(ggml.impl.ggml_c.ggml_backend_buffer, tensor.buffer);
+        ggml.impl.one(ggml.backend.ggml_backend_buffer, tensor.buffer);
 
     const ctx: *ggml.metal.device_c.Buffer = @ptrCast(@alignCast(buffer.context.?));
 
@@ -86,7 +86,7 @@ inline fn setBytes(enc: *ggml.metal.device_c.Encoder, args: anytype, idx: c_int)
 }
 
 /// `ggml_metal_encoder_set_buffer(enc, ggml_metal_get_buffer_id(t), idx)`.
-inline fn setBuffer(enc: *ggml.metal.device_c.Encoder, t: ?*const ggml.impl.ggml_c.ggml_tensor, idx: c_int) void {
+inline fn setBuffer(enc: *ggml.metal.device_c.Encoder, t: ?*const ggml.types.ggml_tensor, idx: c_int) void {
     ggml.metal.device_c.ggml_metal_encoder_set_buffer(enc, getBufferId(t), idx);
 }
 
@@ -162,7 +162,7 @@ pub const Op = struct {
         //       https://github.com/ggml-org/llama.cpp/pull/16130#issuecomment-3327905830
         var i = idx_start;
         while (i < idx_end) : (i += 1) {
-            const n = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, ggml.graph.ggml_graph_node(@ptrCast(gf), i));
+            const n = ggml.impl.one(ggml.types.ggml_tensor, ggml.graph.ggml_graph_node(@ptrCast(gf), i));
             if (!ggml.impl.opIsEmpty(n.op) and !ggml.types.ggml_is_empty(n)) {
                 self.idxs[self.n_idxs] = i;
                 self.n_idxs += 1;
@@ -188,9 +188,9 @@ pub const Op = struct {
     }
 
     /// Ports `node` (ggml-metal-ops.cpp:79 @1579b0254).
-    fn node(self: *const Op, i: c_int) *ggml.impl.ggml_c.ggml_tensor {
+    fn node(self: *const Op, i: c_int) *ggml.types.ggml_tensor {
         ggml.impl.assert(i >= 0 and i < self.nNodes(), "i >= 0 && i < (int) idxs.size()");
-        return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, ggml.graph.ggml_graph_node(@ptrCast(self.gf), self.idxs[@intCast(i)]));
+        return ggml.impl.one(ggml.types.ggml_tensor, ggml.graph.ggml_graph_node(@ptrCast(self.gf), self.idxs[@intCast(i)]));
     }
 
     /// Ports `can_fuse` (ggml-metal-ops.cpp:86 @1579b0254): the
@@ -280,7 +280,7 @@ fn concurrencyReset(ctx: *Op) bool {
 
 /// Ports `ggml_metal_op_concurrency_check` (ggml-metal-ops.cpp:171
 /// @1579b0254).
-fn concurrencyCheck(ctx: *Op, node: *const ggml.impl.ggml_c.ggml_tensor) bool {
+fn concurrencyCheck(ctx: *Op, node: *const ggml.types.ggml_tensor) bool {
     const mr = ctx.mem_ranges orelse return false;
 
     return ggml.metal.common.ggml_mem_ranges_check(mr, node);
@@ -311,7 +311,7 @@ pub fn ggml_metal_op_encode(ctx: *Op, idx: c_int) callconv(.c) c_int {
 
 /// Ports `ggml_metal_op_concurrency_add` (ggml-metal-ops.cpp:179
 /// @1579b0254).
-fn concurrencyAdd(ctx: *Op, node: *const ggml.impl.ggml_c.ggml_tensor) bool {
+fn concurrencyAdd(ctx: *Op, node: *const ggml.types.ggml_tensor) bool {
     const mr = ctx.mem_ranges orelse return true;
 
     return ggml.metal.common.ggml_mem_ranges_add(mr, node);
@@ -323,75 +323,75 @@ fn concurrencyAdd(ctx: *Op, node: *const ggml.impl.ggml_c.ggml_tensor) bool {
 /// Each arm is written as `=> encodeX(ctx, idx)` rather than the C's
 /// `n_fuse = …; break;`, so a missing arm is a compile error here where
 /// the C would fall to its `default` and abort at run time.
-fn dispatch(ctx: *Op, node: *const ggml.impl.ggml_c.ggml_tensor, idx: c_int) c_int {
+fn dispatch(ctx: *Op, node: *const ggml.types.ggml_tensor, idx: c_int) c_int {
     return switch (node.op) {
-        ggml.impl.ggml_c.GGML_OP_CONCAT => ggml_metal_op_concat(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_DIV => ggml_metal_op_bin(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_ADD_ID => ggml_metal_op_add_id(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_REPEAT => ggml_metal_op_repeat(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_ACC => ggml_metal_op_acc(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SCALE,
-        ggml.impl.ggml_c.GGML_OP_FILL,
-        ggml.impl.ggml_c.GGML_OP_CLAMP,
-        ggml.impl.ggml_c.GGML_OP_LEAKY_RELU,
-        ggml.impl.ggml_c.GGML_OP_SQR,
-        ggml.impl.ggml_c.GGML_OP_SQRT,
-        ggml.impl.ggml_c.GGML_OP_SIN,
-        ggml.impl.ggml_c.GGML_OP_COS,
-        ggml.impl.ggml_c.GGML_OP_LOG,
-        ggml.impl.ggml_c.GGML_OP_UNARY,
+        ggml.types.GGML_OP_CONCAT => ggml_metal_op_concat(ctx, idx),
+        ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_SUB, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_DIV => ggml_metal_op_bin(ctx, idx),
+        ggml.types.GGML_OP_ADD_ID => ggml_metal_op_add_id(ctx, idx),
+        ggml.types.GGML_OP_REPEAT => ggml_metal_op_repeat(ctx, idx),
+        ggml.types.GGML_OP_ACC => ggml_metal_op_acc(ctx, idx),
+        ggml.types.GGML_OP_SCALE,
+        ggml.types.GGML_OP_FILL,
+        ggml.types.GGML_OP_CLAMP,
+        ggml.types.GGML_OP_LEAKY_RELU,
+        ggml.types.GGML_OP_SQR,
+        ggml.types.GGML_OP_SQRT,
+        ggml.types.GGML_OP_SIN,
+        ggml.types.GGML_OP_COS,
+        ggml.types.GGML_OP_LOG,
+        ggml.types.GGML_OP_UNARY,
         => ggml_metal_op_unary(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SILU_BACK => ggml_metal_op_silu_back(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_GLU => ggml_metal_op_glu(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SUM => ggml_metal_op_sum(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_MEAN => ggml_metal_op_sum_rows(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_CUMSUM => ggml_metal_op_cumsum(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER => ggml_metal_op_lightning_indexer(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_TOP_K_MASK => ggml_metal_op_top_k_mask(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_COMB,
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_PRE,
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST,
+        ggml.types.GGML_OP_SILU_BACK => ggml_metal_op_silu_back(ctx, idx),
+        ggml.types.GGML_OP_GLU => ggml_metal_op_glu(ctx, idx),
+        ggml.types.GGML_OP_SUM => ggml_metal_op_sum(ctx, idx),
+        ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_MEAN => ggml_metal_op_sum_rows(ctx, idx),
+        ggml.types.GGML_OP_CUMSUM => ggml_metal_op_cumsum(ctx, idx),
+        ggml.types.GGML_OP_LIGHTNING_INDEXER => ggml_metal_op_lightning_indexer(ctx, idx),
+        ggml.types.GGML_OP_TOP_K_MASK => ggml_metal_op_top_k_mask(ctx, idx),
+        ggml.types.GGML_OP_DSV4_HC_COMB,
+        ggml.types.GGML_OP_DSV4_HC_PRE,
+        ggml.types.GGML_OP_DSV4_HC_POST,
         => ggml_metal_op_dsv4_hc(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SOFT_MAX => ggml_metal_op_soft_max(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SSM_CONV => ggml_metal_op_ssm_conv(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SSM_SCAN => ggml_metal_op_ssm_scan(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_RWKV_WKV6, ggml.impl.ggml_c.GGML_OP_RWKV_WKV7 => ggml_metal_op_rwkv(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET => ggml_metal_op_gated_delta_net(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SOLVE_TRI => ggml_metal_op_solve_tri(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT => ggml_metal_op_mul_mat(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID => ggml_metal_op_mul_mat_id(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS => ggml_metal_op_get_rows(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SET_ROWS => ggml_metal_op_set_rows(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_DIAG => ggml_metal_op_diag(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_L2_NORM => ggml_metal_op_l2_norm(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_GROUP_NORM => ggml_metal_op_group_norm(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_RMS_NORM => ggml_metal_op_norm(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_ROPE_BACK => ggml_metal_op_rope(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_IM2COL => ggml_metal_op_im2col(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_CONV_2D => ggml_metal_op_conv_2d(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_CONV_2D_DW => ggml_metal_op_conv_2d_dw(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D => ggml_metal_op_conv_transpose_1d(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D => ggml_metal_op_conv_transpose_2d(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_COL2IM_1D => ggml_metal_op_col2im_1d(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_CONV_3D => ggml_metal_op_conv_3d(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_UPSCALE => ggml_metal_op_upscale(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_PAD => ggml_metal_op_pad(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D => ggml_metal_op_pad_reflect_1d(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_ROLL => ggml_metal_op_roll(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_ARANGE => ggml_metal_op_arange(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING => ggml_metal_op_timestep_embedding(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_ARGSORT => ggml_metal_op_argsort(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_TOP_K => ggml_metal_op_top_k(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_TRI => ggml_metal_op_tri(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT => ggml_metal_op_flash_attn_ext(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_SET => ggml_metal_op_set(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_DUP, ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_CONT => ggml_metal_op_cpy(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_POOL_1D => ggml_metal_op_pool_1d(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_POOL_2D => ggml_metal_op_pool_2d(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_ARGMAX => ggml_metal_op_argmax(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW => ggml_metal_op_opt_step_adamw(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD => ggml_metal_op_opt_step_sgd(ctx, idx),
-        ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL => ggml_metal_op_count_equal(ctx, idx),
+        ggml.types.GGML_OP_SOFT_MAX => ggml_metal_op_soft_max(ctx, idx),
+        ggml.types.GGML_OP_SSM_CONV => ggml_metal_op_ssm_conv(ctx, idx),
+        ggml.types.GGML_OP_SSM_SCAN => ggml_metal_op_ssm_scan(ctx, idx),
+        ggml.types.GGML_OP_RWKV_WKV6, ggml.types.GGML_OP_RWKV_WKV7 => ggml_metal_op_rwkv(ctx, idx),
+        ggml.types.GGML_OP_GATED_DELTA_NET => ggml_metal_op_gated_delta_net(ctx, idx),
+        ggml.types.GGML_OP_SOLVE_TRI => ggml_metal_op_solve_tri(ctx, idx),
+        ggml.types.GGML_OP_MUL_MAT => ggml_metal_op_mul_mat(ctx, idx),
+        ggml.types.GGML_OP_MUL_MAT_ID => ggml_metal_op_mul_mat_id(ctx, idx),
+        ggml.types.GGML_OP_GET_ROWS => ggml_metal_op_get_rows(ctx, idx),
+        ggml.types.GGML_OP_SET_ROWS => ggml_metal_op_set_rows(ctx, idx),
+        ggml.types.GGML_OP_DIAG => ggml_metal_op_diag(ctx, idx),
+        ggml.types.GGML_OP_L2_NORM => ggml_metal_op_l2_norm(ctx, idx),
+        ggml.types.GGML_OP_GROUP_NORM => ggml_metal_op_group_norm(ctx, idx),
+        ggml.types.GGML_OP_NORM, ggml.types.GGML_OP_RMS_NORM => ggml_metal_op_norm(ctx, idx),
+        ggml.types.GGML_OP_ROPE, ggml.types.GGML_OP_ROPE_BACK => ggml_metal_op_rope(ctx, idx),
+        ggml.types.GGML_OP_IM2COL => ggml_metal_op_im2col(ctx, idx),
+        ggml.types.GGML_OP_CONV_2D => ggml_metal_op_conv_2d(ctx, idx),
+        ggml.types.GGML_OP_CONV_2D_DW => ggml_metal_op_conv_2d_dw(ctx, idx),
+        ggml.types.GGML_OP_CONV_TRANSPOSE_1D => ggml_metal_op_conv_transpose_1d(ctx, idx),
+        ggml.types.GGML_OP_CONV_TRANSPOSE_2D => ggml_metal_op_conv_transpose_2d(ctx, idx),
+        ggml.types.GGML_OP_COL2IM_1D => ggml_metal_op_col2im_1d(ctx, idx),
+        ggml.types.GGML_OP_CONV_3D => ggml_metal_op_conv_3d(ctx, idx),
+        ggml.types.GGML_OP_UPSCALE => ggml_metal_op_upscale(ctx, idx),
+        ggml.types.GGML_OP_PAD => ggml_metal_op_pad(ctx, idx),
+        ggml.types.GGML_OP_PAD_REFLECT_1D => ggml_metal_op_pad_reflect_1d(ctx, idx),
+        ggml.types.GGML_OP_ROLL => ggml_metal_op_roll(ctx, idx),
+        ggml.types.GGML_OP_ARANGE => ggml_metal_op_arange(ctx, idx),
+        ggml.types.GGML_OP_TIMESTEP_EMBEDDING => ggml_metal_op_timestep_embedding(ctx, idx),
+        ggml.types.GGML_OP_ARGSORT => ggml_metal_op_argsort(ctx, idx),
+        ggml.types.GGML_OP_TOP_K => ggml_metal_op_top_k(ctx, idx),
+        ggml.types.GGML_OP_TRI => ggml_metal_op_tri(ctx, idx),
+        ggml.types.GGML_OP_FLASH_ATTN_EXT => ggml_metal_op_flash_attn_ext(ctx, idx),
+        ggml.types.GGML_OP_SET => ggml_metal_op_set(ctx, idx),
+        ggml.types.GGML_OP_DUP, ggml.types.GGML_OP_CPY, ggml.types.GGML_OP_CONT => ggml_metal_op_cpy(ctx, idx),
+        ggml.types.GGML_OP_POOL_1D => ggml_metal_op_pool_1d(ctx, idx),
+        ggml.types.GGML_OP_POOL_2D => ggml_metal_op_pool_2d(ctx, idx),
+        ggml.types.GGML_OP_ARGMAX => ggml_metal_op_argmax(ctx, idx),
+        ggml.types.GGML_OP_OPT_STEP_ADAMW => ggml_metal_op_opt_step_adamw(ctx, idx),
+        ggml.types.GGML_OP_OPT_STEP_SGD => ggml_metal_op_opt_step_sgd(ctx, idx),
+        ggml.types.GGML_OP_COUNT_EQUAL => ggml_metal_op_count_equal(ctx, idx),
         else => {
             ggml.impl.logError("%s: error: node %3d, op = %8s not implemented\n", .{
                 "ggml_metal_op_encode_impl", idx, ggml.types.ggml_op_name(node.op),
@@ -410,11 +410,11 @@ fn encodeImpl(ctx: *Op, idx: c_int) c_int {
     }
 
     switch (node.op) {
-        ggml.impl.ggml_c.GGML_OP_NONE,
-        ggml.impl.ggml_c.GGML_OP_RESHAPE,
-        ggml.impl.ggml_c.GGML_OP_VIEW,
-        ggml.impl.ggml_c.GGML_OP_TRANSPOSE,
-        ggml.impl.ggml_c.GGML_OP_PERMUTE,
+        ggml.types.GGML_OP_NONE,
+        ggml.types.GGML_OP_RESHAPE,
+        ggml.types.GGML_OP_VIEW,
+        ggml.types.GGML_OP_TRANSPOSE,
+        ggml.types.GGML_OP_PERMUTE,
         => {
             // noop -> next node
             if (ctx.debug_graph > 0) {
@@ -434,7 +434,7 @@ fn encodeImpl(ctx: *Op, idx: c_int) c_int {
         ggml.impl.abort("unsupported op");
     }
 
-    if ((node.flags & ggml.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE) == 0) {
+    if ((node.flags & ggml.types.GGML_TENSOR_FLAG_COMPUTE) == 0) {
         return 1;
     }
 
@@ -506,7 +506,7 @@ fn encodeImpl(ctx: *Op, idx: c_int) c_int {
 ///
 /// The C expands ten `GGML_TENSOR_LOCALS` here and prints four sources
 /// and the node; the loop is equivalent and spells the same format.
-fn debugLogShapes(node: *const ggml.impl.ggml_c.ggml_tensor) void {
+fn debugLogShapes(node: *const ggml.types.ggml_tensor) void {
     for (0..4) |j| {
         const s = srcOpt(node, j) orelse continue;
         ggml.impl.logDebug(
@@ -838,10 +838,10 @@ pub fn ggml_metal_op_add_id(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const s1 = src(op, 1);
     const s2 = src(op, 2);
 
-    ggml.impl.assert(s0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[0]->type == GGML_TYPE_F32");
-    ggml.impl.assert(s1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
-    ggml.impl.assert(s2.type == ggml.impl.ggml_c.GGML_TYPE_I32, "op->src[2]->type == GGML_TYPE_I32");
-    ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+    ggml.impl.assert(s0.type == ggml.types.GGML_TYPE_F32, "op->src[0]->type == GGML_TYPE_F32");
+    ggml.impl.assert(s1.type == ggml.types.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
+    ggml.impl.assert(s2.type == ggml.types.GGML_TYPE_I32, "op->src[2]->type == GGML_TYPE_I32");
+    ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous_rows(s0), "ggml_is_contiguous_rows(op->src[0])");
 
@@ -854,7 +854,7 @@ pub fn ggml_metal_op_add_id(ctx: *Op, idx: c_int) callconv(.c) c_int {
         .nb21 = s2.nb[1],
     };
 
-    const pipeline = ggml.metal.library.ggml_metal_library_get_pipeline_base(lib, ggml.impl.ggml_c.GGML_OP_ADD_ID);
+    const pipeline = ggml.metal.library.ggml_metal_library_get_pipeline_base(lib, ggml.types.GGML_OP_ADD_ID);
 
     ggml.metal.device_c.ggml_metal_encoder_set_pipeline(enc, pipeline);
     setBytes(enc, &args, 0);
@@ -943,9 +943,9 @@ pub fn ggml_metal_op_acc(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const s0 = src(op, 0);
     const s1 = src(op, 1);
 
-    ggml.impl.assert(s0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[0]->type == GGML_TYPE_F32");
-    ggml.impl.assert(s1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
-    ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+    ggml.impl.assert(s0.type == ggml.types.GGML_TYPE_F32, "op->src[0]->type == GGML_TYPE_F32");
+    ggml.impl.assert(s1.type == ggml.types.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
+    ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous_rows(s0), "ggml_is_contiguous_rows(op->src[0])");
     ggml.impl.assert(ggml.types.ggml_is_contiguous_rows(s1), "ggml_is_contiguous_rows(op->src[1])");
@@ -1033,7 +1033,7 @@ pub fn ggml_metal_op_acc(ctx: *Op, idx: c_int) callconv(.c) c_int {
         .o1 = .{ 0, 0, 0, 0, 0, 0, 0, 0 },
     };
 
-    const pipeline = ggml.metal.library.ggml_metal_library_get_pipeline_bin_one(lib, ggml.impl.ggml_c.GGML_OP_ADD);
+    const pipeline = ggml.metal.library.ggml_metal_library_get_pipeline_bin_one(lib, ggml.types.GGML_OP_ADD);
 
     ggml.metal.device_c.ggml_metal_encoder_set_pipeline(enc, pipeline);
     setBytes(enc, &args, 0);
@@ -1074,8 +1074,8 @@ pub fn ggml_metal_op_unary(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const op = ctx.node(idx);
 
     // the sigmoid and sqrt(softplus) TOPK_MOE fusions anchor at the gating unary node
-    if (op.op == ggml.impl.ggml_c.GGML_OP_UNARY and ctx.useFusion() and
-        (ggml.types.ggml_get_unary_op(op) == ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS or ggml.types.ggml_get_unary_op(op) == ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID))
+    if (op.op == ggml.types.GGML_OP_UNARY and ctx.useFusion() and
+        (ggml.types.ggml_get_unary_op(op) == ggml.types.GGML_UNARY_OP_SOFTPLUS or ggml.types.ggml_get_unary_op(op) == ggml.types.GGML_UNARY_OP_SIGMOID))
     {
         var n: c_int = 1;
         if (ctx.canFuse(idx, .full, &n)) |f| {
@@ -1123,25 +1123,25 @@ pub fn ggml_metal_op_unary(ctx: *Op, idx: c_int) callconv(.c) c_int {
         .max = 0.0,
     };
 
-    if (op.op == ggml.impl.ggml_c.GGML_OP_LEAKY_RELU) {
+    if (op.op == ggml.types.GGML_OP_LEAKY_RELU) {
         args.slope = ggml.impl.getOpParamsF32(op, 0);
     }
 
-    if (op.op == ggml.impl.ggml_c.GGML_OP_SCALE) {
+    if (op.op == ggml.types.GGML_OP_SCALE) {
         args.scale = ggml.impl.getOpParamsF32(op, 0);
         args.bias = ggml.impl.getOpParamsF32(op, 1);
     }
 
-    if (op.op == ggml.impl.ggml_c.GGML_OP_FILL) {
+    if (op.op == ggml.types.GGML_OP_FILL) {
         args.val = ggml.impl.getOpParamsF32(op, 0);
     }
 
-    if (op.op == ggml.impl.ggml_c.GGML_OP_CLAMP) {
+    if (op.op == ggml.types.GGML_OP_CLAMP) {
         args.min = ggml.impl.getOpParamsF32(op, 0);
         args.max = ggml.impl.getOpParamsF32(op, 1);
     }
 
-    if (op.op == ggml.impl.ggml_c.GGML_OP_UNARY and ggml.types.ggml_get_unary_op(op) == ggml.impl.ggml_c.GGML_UNARY_OP_XIELU) {
+    if (op.op == ggml.types.GGML_OP_UNARY and ggml.types.ggml_get_unary_op(op) == ggml.types.GGML_UNARY_OP_XIELU) {
         args.slope = ggml.impl.getOpParamsF32(op, 1); // alpha_n
         args.scale = ggml.impl.getOpParamsF32(op, 2); // alpha_p
         args.bias = ggml.impl.getOpParamsF32(op, 3); // beta
@@ -1611,28 +1611,28 @@ pub fn ggml_metal_op_lightning_indexer(ctx: *Op, idx: c_int) callconv(.c) c_int 
 
     const enc = ctx.enc;
 
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER, "op->op == GGML_OP_LIGHTNING_INDEXER");
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_LIGHTNING_INDEXER, "op->op == GGML_OP_LIGHTNING_INDEXER");
 
     const q = src(op, 0);
     const k = src(op, 1);
     const w = src(op, 2);
     const m = src(op, 3);
 
-    ggml.impl.assert(q.type == ggml.impl.ggml_c.GGML_TYPE_F32, "q->type == GGML_TYPE_F32");
+    ggml.impl.assert(q.type == ggml.types.GGML_TYPE_F32, "q->type == GGML_TYPE_F32");
     ggml.impl.assert(
-        k.type == ggml.impl.ggml_c.GGML_TYPE_F32 or
-            k.type == ggml.impl.ggml_c.GGML_TYPE_F16 or
-            k.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or
-            k.type == ggml.impl.ggml_c.GGML_TYPE_Q4_0 or
-            k.type == ggml.impl.ggml_c.GGML_TYPE_Q4_1 or
-            k.type == ggml.impl.ggml_c.GGML_TYPE_Q5_0 or
-            k.type == ggml.impl.ggml_c.GGML_TYPE_Q5_1 or
-            k.type == ggml.impl.ggml_c.GGML_TYPE_Q8_0,
+        k.type == ggml.types.GGML_TYPE_F32 or
+            k.type == ggml.types.GGML_TYPE_F16 or
+            k.type == ggml.types.GGML_TYPE_BF16 or
+            k.type == ggml.types.GGML_TYPE_Q4_0 or
+            k.type == ggml.types.GGML_TYPE_Q4_1 or
+            k.type == ggml.types.GGML_TYPE_Q5_0 or
+            k.type == ggml.types.GGML_TYPE_Q5_1 or
+            k.type == ggml.types.GGML_TYPE_Q8_0,
         "k->type is one of f32, f16, bf16, q4_0, q4_1, q5_0, q5_1, q8_0",
     );
-    ggml.impl.assert(w.type == ggml.impl.ggml_c.GGML_TYPE_F32, "w->type == GGML_TYPE_F32");
-    ggml.impl.assert(m.type == ggml.impl.ggml_c.GGML_TYPE_F16, "m->type == GGML_TYPE_F16");
-    ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+    ggml.impl.assert(w.type == ggml.types.GGML_TYPE_F32, "w->type == GGML_TYPE_F32");
+    ggml.impl.assert(m.type == ggml.types.GGML_TYPE_F16, "m->type == GGML_TYPE_F16");
+    ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
 
     ggml.impl.assert(q.ne[0] == ggml.metal.impl_c.OP_LIGHTNING_INDEXER_DK, "q->ne[0] == OP_LIGHTNING_INDEXER_DK");
 
@@ -1700,12 +1700,12 @@ pub fn ggml_metal_op_top_k_mask(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const blocks = srcOpt(op, 3);
     const extra = srcOpt(op, 4);
 
-    ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F16 or op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F16 || op->type == GGML_TYPE_F32");
+    ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F16 or op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F16 || op->type == GGML_TYPE_F32");
     ggml.impl.assert(mask.type == op.type, "mask->type == op->type");
-    ggml.impl.assert(top_k.type == ggml.impl.ggml_c.GGML_TYPE_I32, "top_k->type == GGML_TYPE_I32");
-    ggml.impl.assert(score == null or score.?.type == ggml.impl.ggml_c.GGML_TYPE_F32, "!score  || score->type  == GGML_TYPE_F32");
-    ggml.impl.assert(blocks == null or blocks.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!blocks || blocks->type == GGML_TYPE_I32");
-    ggml.impl.assert(extra == null or extra.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!extra  || extra->type  == GGML_TYPE_I32");
+    ggml.impl.assert(top_k.type == ggml.types.GGML_TYPE_I32, "top_k->type == GGML_TYPE_I32");
+    ggml.impl.assert(score == null or score.?.type == ggml.types.GGML_TYPE_F32, "!score  || score->type  == GGML_TYPE_F32");
+    ggml.impl.assert(blocks == null or blocks.?.type == ggml.types.GGML_TYPE_I32, "!blocks || blocks->type == GGML_TYPE_I32");
+    ggml.impl.assert(extra == null or extra.?.type == ggml.types.GGML_TYPE_I32, "!extra  || extra->type  == GGML_TYPE_I32");
 
     const n_kv: i32 = @truncate(mask.ne[0]);
     const n_top: i32 = @truncate(top_k.ne[0]);
@@ -1823,15 +1823,15 @@ pub fn ggml_metal_op_dsv4_hc(ctx: *Op, idx: c_int) callconv(.c) c_int {
     ggml.metal.device_c.ggml_metal_encoder_set_pipeline(enc, pipeline);
 
     switch (op.op) {
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_COMB => {
+        ggml.types.GGML_OP_DSV4_HC_COMB => {
             const mixes = src(op, 0);
             const scale = src(op, 1);
             const base = src(op, 2);
 
-            ggml.impl.assert(mixes.type == ggml.impl.ggml_c.GGML_TYPE_F32, "mixes->type == GGML_TYPE_F32");
-            ggml.impl.assert(scale.type == ggml.impl.ggml_c.GGML_TYPE_F32, "scale->type == GGML_TYPE_F32");
-            ggml.impl.assert(base.type == ggml.impl.ggml_c.GGML_TYPE_F32, "base->type == GGML_TYPE_F32");
-            ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+            ggml.impl.assert(mixes.type == ggml.types.GGML_TYPE_F32, "mixes->type == GGML_TYPE_F32");
+            ggml.impl.assert(scale.type == ggml.types.GGML_TYPE_F32, "scale->type == GGML_TYPE_F32");
+            ggml.impl.assert(base.type == ggml.types.GGML_TYPE_F32, "base->type == GGML_TYPE_F32");
+            ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
             ggml.impl.assert(mixes.ne[0] == 24, "mixes->ne[0] == 24");
             ggml.impl.assert(op.ne[0] == 4 and op.ne[1] == 4, "op->ne[0] == 4 && op->ne[1] == 4");
 
@@ -1868,13 +1868,13 @@ pub fn ggml_metal_op_dsv4_hc(ctx: *Op, idx: c_int) callconv(.c) c_int {
                 1,
             );
         },
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_PRE => {
+        ggml.types.GGML_OP_DSV4_HC_PRE => {
             const x = src(op, 0);
             const weights = src(op, 1);
 
-            ggml.impl.assert(x.type == ggml.impl.ggml_c.GGML_TYPE_F32, "x->type == GGML_TYPE_F32");
-            ggml.impl.assert(weights.type == ggml.impl.ggml_c.GGML_TYPE_F32, "weights->type == GGML_TYPE_F32");
-            ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+            ggml.impl.assert(x.type == ggml.types.GGML_TYPE_F32, "x->type == GGML_TYPE_F32");
+            ggml.impl.assert(weights.type == ggml.types.GGML_TYPE_F32, "weights->type == GGML_TYPE_F32");
+            ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
 
             var args: ggml.metal.kargs.dsv4_hc_pre = .{
                 .n_embd = @intCast(x.ne[0]),
@@ -1907,16 +1907,16 @@ pub fn ggml_metal_op_dsv4_hc(ctx: *Op, idx: c_int) callconv(.c) c_int {
                 1,
             );
         },
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST => {
+        ggml.types.GGML_OP_DSV4_HC_POST => {
             const x = src(op, 0);
             const residual = src(op, 1);
             const post = src(op, 2);
             const comb = srcOpt(op, 3);
 
-            ggml.impl.assert(x.type == ggml.impl.ggml_c.GGML_TYPE_F32, "x->type == GGML_TYPE_F32");
-            ggml.impl.assert(residual.type == ggml.impl.ggml_c.GGML_TYPE_F32, "residual->type == GGML_TYPE_F32");
-            ggml.impl.assert(post.type == ggml.impl.ggml_c.GGML_TYPE_F32, "post->type == GGML_TYPE_F32");
-            ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+            ggml.impl.assert(x.type == ggml.types.GGML_TYPE_F32, "x->type == GGML_TYPE_F32");
+            ggml.impl.assert(residual.type == ggml.types.GGML_TYPE_F32, "residual->type == GGML_TYPE_F32");
+            ggml.impl.assert(post.type == ggml.types.GGML_TYPE_F32, "post->type == GGML_TYPE_F32");
+            ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
             ggml.impl.assert(residual.ne[1] == 4, "residual->ne[1] == 4");
 
             var args: ggml.metal.kargs.dsv4_hc_post = .{
@@ -2282,7 +2282,7 @@ pub fn ggml_metal_op_ssm_scan(ctx: *Op, idx: c_int) callconv(.c) c_int {
     // The C's `dispatch` lambda, which captures `args` by reference: the
     // tail reads the token count and offset set just before it.
     const Dispatch = struct {
-        fn run(o: *const ggml.impl.ggml_c.ggml_tensor, e: *ggml.metal.device_c.Encoder, props: *const ggml.metal.device_c.DeviceProps, a: *const ggml.metal.kargs.ssm_scan, pipeline: ggml.metal.device_c.PipelineWithParams, nth: i64, n_tg_x: i64, nh: i64, ns: i64) void {
+        fn run(o: *const ggml.types.ggml_tensor, e: *ggml.metal.device_c.Encoder, props: *const ggml.metal.device_c.DeviceProps, a: *const ggml.metal.kargs.ssm_scan, pipeline: ggml.metal.device_c.PipelineWithParams, nth: i64, n_tg_x: i64, nh: i64, ns: i64) void {
             ggml.impl.assert(nth <= maxThreads(pipeline), "nth <= ggml_metal_pipeline_max_theads_per_threadgroup(pipeline)");
             ggml.impl.assert(pipeline.smem <= props.max_theadgroup_memory_size, "pipeline.smem <= props_dev->max_theadgroup_memory_size");
 
@@ -2328,7 +2328,7 @@ pub fn ggml_metal_op_rwkv(ctx: *Op, idx: c_int) callconv(.c) c_int {
 
     const s0 = src(op, 0);
 
-    const B: i64 = if (op.op == ggml.impl.ggml_c.GGML_OP_RWKV_WKV6) src(op, 5).ne[1] else src(op, 6).ne[1];
+    const B: i64 = if (op.op == ggml.types.GGML_OP_RWKV_WKV6) src(op, 5).ne[1] else src(op, 6).ne[1];
     const T: i64 = s0.ne[2];
     const C: i64 = op.ne[0];
     const H: i64 = s0.ne[1];
@@ -2342,7 +2342,7 @@ pub fn ggml_metal_op_rwkv(ctx: *Op, idx: c_int) callconv(.c) c_int {
         setBuffer(enc, src(op, j), ida);
         ida += 1;
     }
-    if (op.op == ggml.impl.ggml_c.GGML_OP_RWKV_WKV7) {
+    if (op.op == ggml.types.GGML_OP_RWKV_WKV7) {
         setBuffer(enc, src(op, 6), ida);
         ida += 1;
     }
@@ -2635,8 +2635,8 @@ fn mulMatMma(ctx: *Op, idx: c_int) c_int {
     const n_fuse = tryFusion(ctx, idx, .mul_mat_add);
     const fuse_add = n_fuse > 1;
 
-    var dst: *const ggml.impl.ggml_c.ggml_tensor = op;
-    var res: *const ggml.impl.ggml_c.ggml_tensor = dst;
+    var dst: *const ggml.types.ggml_tensor = op;
+    var res: *const ggml.types.ggml_tensor = dst;
 
     if (fuse_add) {
         dst = ctx.node(idx + n_fuse - 1);
@@ -2753,10 +2753,10 @@ fn mulMatMv(ctx: *Op, idx: c_int) c_int {
 
     ggml.metal.device_c.ggml_metal_encoder_set_threadgroup_memory_size(enc, smem, 0);
 
-    if (s0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q8_0)
+    if (s0.type == ggml.types.GGML_TYPE_F32 or
+        s0.type == ggml.types.GGML_TYPE_F16 or
+        s0.type == ggml.types.GGML_TYPE_BF16 or
+        s0.type == ggml.types.GGML_TYPE_Q8_0)
     {
         ggml.metal.device_c.ggml_metal_encoder_dispatch_threadgroups(
             enc,
@@ -2789,18 +2789,18 @@ fn mulMatMv(ctx: *Op, idx: c_int) c_int {
 /// `ggml_mul_mat_ext` / `ggml_mul_mat_id_ext`: the matmul kernels write the
 /// unscaled result, so this pass runs after them with a barrier. A
 /// skipped MoE slot (id < 0) keeps its zeroed output.
-fn mulMatScale(ctx: *Op, op: *const ggml.impl.ggml_c.ggml_tensor) void {
+fn mulMatScale(ctx: *Op, op: *const ggml.types.ggml_tensor) void {
     const scale = ggml.impl.getSrcScale(op, 0) orelse return;
 
     const lib = ctx.lib;
     const enc = ctx.enc;
 
-    ggml.impl.assert(scale.type == ggml.impl.ggml_c.GGML_TYPE_F32, "scale->type == GGML_TYPE_F32");
-    ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type    == GGML_TYPE_F32");
+    ggml.impl.assert(scale.type == ggml.types.GGML_TYPE_F32, "scale->type == GGML_TYPE_F32");
+    ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type    == GGML_TYPE_F32");
     ggml.impl.assert(ggml.types.ggml_is_contiguous_rows(op), "ggml_is_contiguous_rows(op)");
 
     const s0 = src(op, 0);
-    const ids: ?*const ggml.impl.ggml_c.ggml_tensor = if (op.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) src(op, 2) else null;
+    const ids: ?*const ggml.types.ggml_tensor = if (op.op == ggml.types.GGML_OP_MUL_MAT_ID) src(op, 2) else null;
 
     const has_ids = ids != null;
     const per_channel_expert = has_ids and scale.ne[0] == op.ne[0] and scale.ne[1] == s0.ne[2];
@@ -2903,26 +2903,26 @@ fn mulMatImpl(ctx: *Op, idx: c_int) c_int {
     // the C writes this as one nested condition; it is split into its
     // two type groups here, which are the only things that differ
     // between them besides the `ne11` window.
-    const t0_bs2 = s0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or // TODO: helper function
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q1_0 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q2_0 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q4_0 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q4_1 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q5_0 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q5_1 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q8_0 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_MXFP4 or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_IQ4_NL;
+    const t0_bs2 = s0.type == ggml.types.GGML_TYPE_F32 or // TODO: helper function
+        s0.type == ggml.types.GGML_TYPE_F16 or
+        s0.type == ggml.types.GGML_TYPE_BF16 or
+        s0.type == ggml.types.GGML_TYPE_Q1_0 or
+        s0.type == ggml.types.GGML_TYPE_Q2_0 or
+        s0.type == ggml.types.GGML_TYPE_Q4_0 or
+        s0.type == ggml.types.GGML_TYPE_Q4_1 or
+        s0.type == ggml.types.GGML_TYPE_Q5_0 or
+        s0.type == ggml.types.GGML_TYPE_Q5_1 or
+        s0.type == ggml.types.GGML_TYPE_Q8_0 or
+        s0.type == ggml.types.GGML_TYPE_MXFP4 or
+        s0.type == ggml.types.GGML_TYPE_IQ4_NL;
 
-    const t0_bs4 = s0.type == ggml.impl.ggml_c.GGML_TYPE_Q4_K or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q5_K or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q6_K or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q2_K or
-        s0.type == ggml.impl.ggml_c.GGML_TYPE_Q3_K;
+    const t0_bs4 = s0.type == ggml.types.GGML_TYPE_Q4_K or
+        s0.type == ggml.types.GGML_TYPE_Q5_K or
+        s0.type == ggml.types.GGML_TYPE_Q6_K or
+        s0.type == ggml.types.GGML_TYPE_Q2_K or
+        s0.type == ggml.types.GGML_TYPE_Q3_K;
 
-    const small_batch = s1.type == ggml.impl.ggml_c.GGML_TYPE_F32 and (@rem(ne00, 128) == 0) and
+    const small_batch = s1.type == ggml.types.GGML_TYPE_F32 and (@rem(ne00, 128) == 0) and
         ((t0_bs2 and (ne11 >= 2 and ne11 <= 8)) or
             (t0_bs4 and (ne11 >= 4 and ne11 <= 8)));
 
@@ -3107,7 +3107,7 @@ fn mulMatIdImpl(ctx: *Op, idx: c_int) c_int {
     const ne21: c_int = @intCast(s2.ne[1]);
 
     // src2 = ids
-    ggml.impl.assert(s2.type == ggml.impl.ggml_c.GGML_TYPE_I32, "op->src[2]->type == GGML_TYPE_I32");
+    ggml.impl.assert(s2.type == ggml.types.GGML_TYPE_I32, "op->src[2]->type == GGML_TYPE_I32");
 
     ggml.impl.assert(!ggml.types.ggml_is_transposed(s0), "!ggml_is_transposed(op->src[0])");
     ggml.impl.assert(!ggml.types.ggml_is_transposed(s1), "!ggml_is_transposed(op->src[1])");
@@ -3276,10 +3276,10 @@ fn mulMatIdImpl(ctx: *Op, idx: c_int) c_int {
 
         ggml.metal.device_c.ggml_metal_encoder_set_threadgroup_memory_size(enc, smem, 0);
 
-        if (s0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or
-            s0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or
-            s0.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or
-            s0.type == ggml.impl.ggml_c.GGML_TYPE_Q8_0)
+        if (s0.type == ggml.types.GGML_TYPE_F32 or
+            s0.type == ggml.types.GGML_TYPE_F16 or
+            s0.type == ggml.types.GGML_TYPE_BF16 or
+            s0.type == ggml.types.GGML_TYPE_Q8_0)
         {
             ggml.metal.device_c.ggml_metal_encoder_dispatch_threadgroups(
                 enc,
@@ -3964,7 +3964,7 @@ pub fn ggml_metal_op_im2col(ctx: *Op, idx: c_int) callconv(.c) c_int {
 /// - `nk`: when given, receives the reduction length per split.
 ///
 /// Return: the number of splits, at least 1.
-fn conv2dNsplit(op: *const ggml.impl.ggml_c.ggml_tensor, nk: ?*i32) c_int {
+fn conv2dNsplit(op: *const ggml.types.ggml_tensor, nk: ?*i32) c_int {
     const src0 = src(op, 0);
     const K: i64 = src0.ne[0] * src0.ne[1] * src0.ne[2];
     const nsteps: i64 = @divTrunc(K + 31, 32);
@@ -3989,7 +3989,7 @@ fn conv2dNsplit(op: *const ggml.impl.ggml_c.ggml_tensor, nk: ?*i32) c_int {
 /// - `op`: the `CONV_2D` node; borrowed for the call.
 ///
 /// Return: the extra bytes the buffer type allocates after `dst`.
-pub fn ggml_metal_op_conv_2d_extra_tmp(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+pub fn ggml_metal_op_conv_2d_extra_tmp(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
     const nsplit = conv2dNsplit(op, null);
 
     // partial sums of the reduction splits
@@ -4012,10 +4012,10 @@ pub fn ggml_metal_op_conv_2d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const src1 = src(op, 1);
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(op->src[0])");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
-    ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
+    ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
     ggml.impl.assert(
-        src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32,
+        src0.type == ggml.types.GGML_TYPE_F16 or src0.type == ggml.types.GGML_TYPE_F32,
         "op->src[0]->type is f16 or f32",
     );
 
@@ -4171,10 +4171,10 @@ pub fn ggml_metal_op_conv_2d_dw(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const src0 = src(op, 0);
     const src1 = src(op, 1);
 
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
-    ggml.impl.assert(op.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "op->src[1]->type == GGML_TYPE_F32");
+    ggml.impl.assert(op.type == ggml.types.GGML_TYPE_F32, "op->type == GGML_TYPE_F32");
     ggml.impl.assert(
-        src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F32,
+        src0.type == ggml.types.GGML_TYPE_F16 or src0.type == ggml.types.GGML_TYPE_F32,
         "op->src[0]->type is f16 or f32",
     );
 
@@ -4508,7 +4508,7 @@ pub fn ggml_metal_op_upscale(ctx: *Op, idx: c_int) callconv(.c) c_int {
 
     var poffs: f32 = 0.5;
 
-    if ((mode_flags & ggml.impl.ggml_c.GGML_SCALE_FLAG_ALIGN_CORNERS) != 0) {
+    if ((mode_flags & ggml.types.GGML_SCALE_FLAG_ALIGN_CORNERS) != 0) {
         poffs = 0.0;
         sf0 = if (ne0 > 1 and ne00 > 1)
             @as(f32, @floatFromInt(ne0 - 1)) / @as(f32, @floatFromInt(ne00 - 1))
@@ -4951,19 +4951,19 @@ pub fn ggml_metal_op_topk_moe(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const logits = src(first, 0);
 
     // the unary chains score with sigmoid or sqrt(softplus) and rank biased scores
-    const with_unary = first.op == ggml.impl.ggml_c.GGML_OP_UNARY;
-    const gating: i32 = if (!with_unary) 0 else if (ggml.types.ggml_get_unary_op(first) == ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS) 1 else 2;
+    const with_unary = first.op == ggml.types.GGML_OP_UNARY;
+    const gating: i32 = if (!with_unary) 0 else if (ggml.types.ggml_get_unary_op(first) == ggml.types.GGML_UNARY_OP_SOFTPLUS) 1 else 2;
 
-    var get_rows: ?*ggml.impl.ggml_c.ggml_tensor = null;
-    var sum_rows: ?*ggml.impl.ggml_c.ggml_tensor = null;
-    var prob_bias: ?*ggml.impl.ggml_c.ggml_tensor = null;
+    var get_rows: ?*ggml.types.ggml_tensor = null;
+    var sum_rows: ?*ggml.types.ggml_tensor = null;
+    var prob_bias: ?*ggml.types.ggml_tensor = null;
     var sum_rows_pos: c_int = -1;
     var j: c_int = 0;
     while (j < n_fuse) : (j += 1) {
         const node = ctx.node(idx + j);
-        if (node.op == ggml.impl.ggml_c.GGML_OP_GET_ROWS) get_rows = node;
-        if (node.op == ggml.impl.ggml_c.GGML_OP_ADD) prob_bias = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, node.src[1]);
-        if (node.op == ggml.impl.ggml_c.GGML_OP_SUM_ROWS) {
+        if (node.op == ggml.types.GGML_OP_GET_ROWS) get_rows = node;
+        if (node.op == ggml.types.GGML_OP_ADD) prob_bias = ggml.impl.one(ggml.types.ggml_tensor, node.src[1]);
+        if (node.op == ggml.types.GGML_OP_SUM_ROWS) {
             sum_rows = node;
             sum_rows_pos = j;
         }
@@ -4973,7 +4973,7 @@ pub fn ggml_metal_op_topk_moe(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const weights = ctx.node(idx + n_fuse - 1);
 
     const with_norm = sum_rows != null;
-    const with_scale = weights.op == ggml.impl.ggml_c.GGML_OP_SCALE;
+    const with_scale = weights.op == ggml.types.GGML_OP_SCALE;
 
     const n_expert: i64 = logits.ne[0];
     const n_tokens: i64 = logits.ne[1];
@@ -4983,7 +4983,7 @@ pub fn ggml_metal_op_topk_moe(ctx: *Op, idx: c_int) callconv(.c) c_int {
     var bias: f32 = 0.0;
     if (with_norm) {
         const denom_node = ctx.node(idx + sum_rows_pos + 1);
-        if (denom_node.op == ggml.impl.ggml_c.GGML_OP_SCALE) {
+        if (denom_node.op == ggml.types.GGML_OP_SCALE) {
             bias = ggml.impl.getOpParamsF32(denom_node, 1);
         } else {
             clamp = ggml.impl.getOpParamsF32(denom_node, 0);
@@ -5088,8 +5088,8 @@ fn topKBitonicNcolsThold() c_int {
 ///
 /// Return: true when the rows are longer than the bitonic threshold and
 /// radix-select takes them.
-pub fn ggml_metal_op_top_k_use_radix(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_TOP_K, "op->op == GGML_OP_TOP_K");
+pub fn ggml_metal_op_top_k_use_radix(op: *const ggml.types.ggml_tensor) callconv(.c) bool {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_TOP_K, "op->op == GGML_OP_TOP_K");
 
     const ncols: c_int = @truncate(src(op, 0).ne[0]);
 
@@ -5104,8 +5104,8 @@ pub fn ggml_metal_op_top_k_use_radix(op: *const ggml.impl.ggml_c.ggml_tensor) ca
 /// Return: the scratch bytes past `dst` the chosen path works in: two
 /// `int32` per input element for the bitonic sort; for radix-select, room
 /// for a bitonic pass over threshold-length rows, if `dst` is smaller.
-pub fn ggml_metal_op_top_k_extra(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_TOP_K, "op->op == GGML_OP_TOP_K");
+pub fn ggml_metal_op_top_k_extra(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_TOP_K, "op->op == GGML_OP_TOP_K");
 
     const nrows: i64 = ggml.types.ggml_nrows(src(op, 0));
     const tensor_bytes: usize = ggml.types.ggml_nbytes(op);
@@ -5433,13 +5433,13 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
 
     ggml.impl.assert(@rem(ne00, 4) == 0, "ne00 % 4 == 0");
 
-    ggml.impl.assert(s0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "op->src[0]->type == GGML_TYPE_F32");
+    ggml.impl.assert(s0.type == ggml.types.GGML_TYPE_F32, "op->src[0]->type == GGML_TYPE_F32");
     ggml.impl.assert(s1.type == s2.type, "op->src[1]->type == op->src[2]->type");
 
     ggml.impl.assert(ne11 == ne21, "ne11 == ne21");
     ggml.impl.assert(ne12 == ne22, "ne12 == ne22");
 
-    ggml.impl.assert(s3o == null or s3o.?.type == ggml.impl.ggml_c.GGML_TYPE_F16, "!op->src[3] || op->src[3]->type == GGML_TYPE_F16");
+    ggml.impl.assert(s3o == null or s3o.?.type == ggml.types.GGML_TYPE_F16, "!op->src[3] || op->src[3]->type == GGML_TYPE_F16");
     ggml.impl.assert(
         s3o == null or s3o.?.ne[1] >= s0.ne[1],
         "the Flash-Attention Metal kernel requires the mask to be at least n_queries big",
@@ -5450,7 +5450,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const kv_rows_opt = srcOpt(op, 5);
     const has_rows = kv_rows_opt != null;
 
-    ggml.impl.assert(!has_rows or (kv_rows_opt.?.type == ggml.impl.ggml_c.GGML_TYPE_I32 and ggml.types.ggml_is_contiguous(kv_rows_opt.?)), "!has_rows || (kv_rows->type == GGML_TYPE_I32 && ggml_is_contiguous(kv_rows))");
+    ggml.impl.assert(!has_rows or (kv_rows_opt.?.type == ggml.types.GGML_TYPE_I32 and ggml.types.ggml_is_contiguous(kv_rows_opt.?)), "!has_rows || (kv_rows->type == GGML_TYPE_I32 && ggml_is_contiguous(kv_rows))");
     ggml.impl.assert(!has_rows or (kv_rows_opt.?.ne[1] == ne03 and kv_rows_opt.?.ne[2] == 1 and kv_rows_opt.?.ne[3] == 1), "!has_rows || (kv_rows->ne[1] == ne03 && kv_rows->ne[2] == 1 && kv_rows->ne[3] == 1)");
     ggml.impl.assert(!has_rows or op.src[3] != null, "!has_rows || op->src[3]");
 
@@ -5611,7 +5611,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
         bid_v = if (v_is_view_of_k) bid_k else bid_v_f16;
 
         // contiguous F16 layout of the dequantized K
-        nb10_attn = @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
+        nb10_attn = @sizeOf(ggml.types.ggml_fp16_t);
         nb11_attn = nb10_attn * @as(u64, @intCast(ne10));
         nb12_attn = nb11_attn * @as(u64, @intCast(ne11));
         nb13_attn = nb12_attn * @as(u64, @intCast(ne12));
@@ -5624,7 +5624,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
             nb23_attn = nb13_attn;
         } else {
             // contiguous F16 layout of the dequantized V
-            nb20_attn = @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
+            nb20_attn = @sizeOf(ggml.types.ggml_fp16_t);
             nb21_attn = nb20_attn * @as(u64, @intCast(ne20));
             nb22_attn = nb21_attn * @as(u64, @intCast(ne21));
             nb23_attn = nb22_attn * @as(u64, @intCast(ne22));
@@ -5640,7 +5640,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
 
         ggml.impl.assert(@rem(ne20, 4) == 0, "ne20 % 4 == 0");
 
-        const k_size: usize = stdlib.num.pad(usize, @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) * @as(usize, @intCast(ne10)) * @as(usize, @intCast(ne11_attn)) * @as(usize, @intCast(ne12)) * @as(usize, @intCast(ne03)), 16);
+        const k_size: usize = stdlib.num.pad(usize, @sizeOf(ggml.types.ggml_fp16_t) * @as(usize, @intCast(ne10)) * @as(usize, @intCast(ne11_attn)) * @as(usize, @intCast(ne12)) * @as(usize, @intCast(ne03)), 16);
 
         var args0: ggml.metal.kargs.flash_attn_ext_rows = .{
             .ne11 = @intCast(ne11_attn),
@@ -5671,7 +5671,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
         // contiguous F16 layout of the gathered rows: [DK, n_rows, n_head_kv, n_streams]
         bid_k = bid_rows;
 
-        nb10_attn = @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
+        nb10_attn = @sizeOf(ggml.types.ggml_fp16_t);
         nb11_attn = nb10_attn * @as(u64, @intCast(ne10));
         nb12_attn = nb11_attn * @as(u64, @intCast(ne11_attn));
         nb13_attn = nb12_attn * @as(u64, @intCast(ne12));
@@ -5688,7 +5688,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
             bid_v = bid_rows;
             bid_v.offs += k_size;
 
-            nb20_attn = @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
+            nb20_attn = @sizeOf(ggml.types.ggml_fp16_t);
             nb21_attn = nb20_attn * @as(u64, @intCast(ne20));
             nb22_attn = nb21_attn * @as(u64, @intCast(ne11_attn));
             nb23_attn = nb22_attn * @as(u64, @intCast(ne22));
@@ -5772,8 +5772,8 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
         const q: usize = @intCast(nqptg);
         const smem = stdlib.num.pad(
             usize,
-            q * @as(usize, @intCast(ne00)) * @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) +
-                q * @as(usize, @intCast(ncpsg)) * (@sizeOf(f32) + @sizeOf(ggml.impl.ggml_c.ggml_fp16_t)) +
+            q * @as(usize, @intCast(ne00)) * @sizeOf(ggml.types.ggml_fp16_t) +
+                q * @as(usize, @intCast(ncpsg)) * (@sizeOf(f32) + @sizeOf(ggml.types.ggml_fp16_t)) +
                 q * @sizeOf(f32) + @sizeOf(i32),
             16,
         );
@@ -5897,7 +5897,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
         const faSmem = struct {
             fn f(ne00_: c_int, dv_pad_: i64, ncpsg_: c_int, nqptg_: c_int, is_q_: c_int, nsg_: i32) usize {
                 const smem_half: usize = @intCast(nqptg_ * (ne00_ + 2 * dv_pad_ + 4 * ncpsg_) + is_q_ * (16 * 32 * nsg_));
-                return stdlib.num.pad(usize, smem_half * @sizeOf(ggml.impl.ggml_c.ggml_fp16_t), 16);
+                return stdlib.num.pad(usize, smem_half * @sizeOf(ggml.types.ggml_fp16_t), 16);
             }
         }.f;
 
@@ -6104,7 +6104,7 @@ pub fn ggml_metal_op_flash_attn_ext(ctx: *Op, idx: c_int) callconv(.c) c_int {
             fn f(dk_pad_: usize, dv_pad_: usize, ncpsg_: c_int, use_sparse_: bool, nsg_: i64, nqptg_: i32) usize {
                 const smem_half: usize = (dk_pad_ + @as(usize, @intCast(4 * ncpsg_)) + 2 * dv_pad_) * @as(usize, @intCast(nqptg_)) * @as(usize, @intCast(nsg_));
                 const smem_idx: usize = if (use_sparse_) @as(usize, @intCast(nsg_)) * @as(usize, @intCast(ncpsg_)) * @sizeOf(c_int) else 0;
-                return stdlib.num.pad(usize, smem_half * @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) + smem_idx, 16);
+                return stdlib.num.pad(usize, smem_half * @sizeOf(ggml.types.ggml_fp16_t) + smem_idx, 16);
             }
         }.f;
 
@@ -6546,7 +6546,7 @@ pub fn ggml_metal_op_pool_1d(ctx: *Op, idx: c_int) callconv(.c) c_int {
 
     const src0 = src(op, 0);
 
-    const op_pool: ggml.impl.ggml_c.enum_ggml_op_pool = @intCast(ggml.impl.getOpParamsI32(op, 0));
+    const op_pool: ggml.types.ggml_op_pool = @intCast(ggml.impl.getOpParamsI32(op, 0));
 
     const k0 = ggml.impl.getOpParamsI32(op, 1);
     const s0 = ggml.impl.getOpParamsI32(op, 2);
@@ -6571,7 +6571,7 @@ pub fn ggml_metal_op_pool_1d(ctx: *Op, idx: c_int) callconv(.c) c_int {
     const nth = @min(@as(c_int, 256), @max(@as(c_int, 1), k0));
     const ntg: c_int = @truncate(np);
 
-    const smem: usize = if (op_pool == ggml.impl.ggml_c.GGML_OP_POOL_AVG)
+    const smem: usize = if (op_pool == ggml.types.GGML_OP_POOL_AVG)
         2 * 32 * @sizeOf(f32)
     else
         32 * @sizeOf(f32);
@@ -6596,7 +6596,7 @@ pub fn ggml_metal_op_pool_2d(ctx: *Op, idx: c_int) callconv(.c) c_int {
 
     const src0 = src(op, 0);
 
-    const op_pool: ggml.impl.ggml_c.enum_ggml_op_pool = @intCast(ggml.impl.getOpParamsI32(op, 0));
+    const op_pool: ggml.types.ggml_op_pool = @intCast(ggml.impl.getOpParamsI32(op, 0));
 
     const k0 = ggml.impl.getOpParamsI32(op, 1);
     const k1 = ggml.impl.getOpParamsI32(op, 2);
@@ -6660,7 +6660,7 @@ fn argmaxNpart(ne00: i64) c_int {
 /// a partial max and a partial argmax per part of every row, after `dst`,
 /// and nothing for a row short enough to take one pass. The C's `assert`
 /// on the op compiles out in the reference and is not ported.
-pub fn ggml_metal_op_argmax_extra(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+pub fn ggml_metal_op_argmax_extra(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
     const ne00: i64 = src(op, 0).ne[0];
     const ne01: i64 = src(op, 0).ne[1];
 
@@ -7011,7 +7011,7 @@ pub fn ggml_metal_op_snake_fused(ctx: *Op, idx: c_int) callconv(.c) c_int {
 /// emits: the full 32-row tiles over all `ne20*ne21` entries plus at most
 /// one partial tile per expert, and never more tiles than entries. It
 /// sizes both the row map in scratch and the matrix kernel's grid.
-fn mulMatIdMaxTiles(op: *const ggml.impl.ggml_c.ggml_tensor) i64 {
+fn mulMatIdMaxTiles(op: *const ggml.types.ggml_tensor) i64 {
     const ne02: i64 = src(op, 0).ne[2]; // n_expert
     const ne20: i64 = src(op, 2).ne[0]; // n_expert_used
     const ne21: i64 = src(op, 2).ne[1]; // n_token
@@ -7029,11 +7029,11 @@ fn mulMatIdMaxTiles(op: *const ggml.impl.ggml_c.ggml_tensor) i64 {
 /// `backend.zig`'s `get_alloc_size`: the total tile count, then one
 /// (expert, first entry, valid rows) descriptor per tile. The C's `assert`
 /// on the op compiles out in the reference and is not ported.
-pub fn ggml_metal_op_mul_mat_id_extra_tpe(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+pub fn ggml_metal_op_mul_mat_id_extra_tpe(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
     const max_tiles = mulMatIdMaxTiles(op);
 
     // size_t * int64_t: the C converts the signed operand to unsigned
-    return ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_I32) *% @as(usize, @bitCast(1 + 3 * max_tiles));
+    return ggml.types.ggml_type_size(ggml.types.GGML_TYPE_I32) *% @as(usize, @bitCast(1 + 3 * max_tiles));
 }
 
 /// Ports `ggml_metal_op_mul_mat_id_extra_ids` (ggml-metal-ops.cpp:3045
@@ -7042,18 +7042,18 @@ pub fn ggml_metal_op_mul_mat_id_extra_tpe(op: *const ggml.impl.ggml_c.ggml_tenso
 /// One entry per (expert used, token) pair of ids plus one padding slot
 /// per expert (see `kernel_mul_mm_id_map0`). The C's `assert` on the op
 /// compiles out in the reference and is not ported.
-pub fn ggml_metal_op_mul_mat_id_extra_ids(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+pub fn ggml_metal_op_mul_mat_id_extra_ids(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
     const ne02: i64 = src(op, 0).ne[2]; // n_expert
     const ne20: i64 = src(op, 2).ne[0]; // n_expert_used
     const ne21: i64 = src(op, 2).ne[1]; // n_token
 
-    return ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_I32) *% @as(usize, @bitCast(ne20 * ne21 + ne02));
+    return ggml.types.ggml_type_size(ggml.types.GGML_TYPE_I32) *% @as(usize, @bitCast(ne20 * ne21 + ne02));
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_use_vec` (ggml-metal-ops.cpp:3318
 /// @1579b0254).
-pub fn ggml_metal_op_flash_attn_ext_use_vec(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+pub fn ggml_metal_op_flash_attn_ext_use_vec(op: *const ggml.types.ggml_tensor) callconv(.c) bool {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     const s0 = src(op, 0);
 
@@ -7069,8 +7069,8 @@ pub fn ggml_metal_op_flash_attn_ext_use_vec(op: *const ggml.impl.ggml_c.ggml_ten
 ///
 /// ref: https://github.com/ggml-org/llama.cpp/pull/27390
 /// dequantize the quantized KV cache to F16 before running the F16 flash attention kernels
-fn useKvF16(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+fn useKvF16(op: *const ggml.types.ggml_tensor) bool {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     // depending on compute/bandwidth ratio, dequant to f16 kv is not always beneficial
     // ref: https://github.com/ggml-org/llama.cpp/pull/27390#issuecomment-5355152767
@@ -7083,11 +7083,11 @@ fn useKvF16(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
     }
 
     return switch (src(op, 1).type) {
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0,
+        ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_1,
+        ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q8_0,
         => true,
         else => false,
     };
@@ -7105,7 +7105,7 @@ fn useKvF16(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
 /// of the `kv_rows` lists when `src[5]` holds them, since the attention then
 /// runs over the gathered rows. The C's `assert` on the op compiles out in
 /// the reference and is not ported.
-fn useTensor(op: *const ggml.impl.ggml_c.ggml_tensor, has_tensor: bool) bool {
+fn useTensor(op: *const ggml.types.ggml_tensor, has_tensor: bool) bool {
     if (!has_tensor or ggml_metal_op_flash_attn_ext_use_vec(op)) {
         return false;
     }
@@ -7137,7 +7137,7 @@ fn useTensor(op: *const ggml.impl.ggml_c.ggml_tensor, has_tensor: bool) bool {
         return false;
     }
 
-    if (src(op, 1).type != ggml.impl.ggml_c.GGML_TYPE_F16 and src(op, 1).type != ggml.impl.ggml_c.GGML_TYPE_BF16 and !useKvF16(op)) {
+    if (src(op, 1).type != ggml.types.GGML_TYPE_F16 and src(op, 1).type != ggml.types.GGML_TYPE_BF16 and !useKvF16(op)) {
         return false;
     }
 
@@ -7155,7 +7155,7 @@ fn useTensor(op: *const ggml.impl.ggml_c.ggml_tensor, has_tensor: bool) bool {
 /// are the valid KV positions, and `n_kv_max` only bounds their number per
 /// mask row, to size the index lists. Only the `(type, dk, dv)` the vector
 /// kernel is instantiated for qualify.
-fn nKvMaxSparse(op: *const ggml.impl.ggml_c.ggml_tensor) c_int {
+fn nKvMaxSparse(op: *const ggml.types.ggml_tensor) c_int {
     // K/V row lists are handled by the dense kernels, not by the sparse path
     if (op.src[5] != null) {
         return 0;
@@ -7199,14 +7199,14 @@ fn nKvMaxSparse(op: *const ggml.impl.ggml_c.ggml_tensor) c_int {
     }
 
     return switch (src(op, 1).type) {
-        ggml.impl.ggml_c.GGML_TYPE_F16,
-        ggml.impl.ggml_c.GGML_TYPE_BF16,
-        ggml.impl.ggml_c.GGML_TYPE_F32,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0,
+        ggml.types.GGML_TYPE_F16,
+        ggml.types.GGML_TYPE_BF16,
+        ggml.types.GGML_TYPE_F32,
+        ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_1,
+        ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q8_0,
         => n_kv_max,
         else => 0,
     };
@@ -7218,8 +7218,8 @@ fn nKvMaxSparse(op: *const ggml.impl.ggml_c.ggml_tensor) c_int {
 /// in some models (e.g. MLA-based), V is a view of K (the first ne20 elements of each K row);
 /// the dequantized V is then a view of the dequantized K and does not need its own dequant or scratch
 /// - ref: https://github.com/ggml-org/llama.cpp/pull/13435
-fn vIsViewOfK(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+fn vIsViewOfK(op: *const ggml.types.ggml_tensor) bool {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     const K = src(op, 1);
     const V = src(op, 2);
@@ -7227,28 +7227,28 @@ fn vIsViewOfK(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
     if (V.view_src == null) {
         return false;
     }
-    const v_view = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, V.view_src);
+    const v_view = ggml.impl.one(ggml.types.ggml_tensor, V.view_src);
 
     return v_view == K or
-        (K.view_src != null and v_view == ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, K.view_src) and V.view_offs == K.view_offs);
+        (K.view_src != null and v_view == ggml.impl.one(ggml.types.ggml_tensor, K.view_src) and V.view_offs == K.view_offs);
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_kv_f16_k_size`
 /// (ggml-metal-ops.cpp:3477 @1579b0254).
 ///
 /// size of the F16 dequantized K tensor; the dequantized V tensor follows it in the same scratch buffer
-fn kvF16KSize(op: *const ggml.impl.ggml_c.ggml_tensor) usize {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+fn kvF16KSize(op: *const ggml.types.ggml_tensor) usize {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     const s1 = src(op, 1);
 
-    return stdlib.num.pad(usize, @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) * @as(usize, @intCast(s1.ne[0] * s1.ne[1] * s1.ne[2] * s1.ne[3])), 16);
+    return stdlib.num.pad(usize, @sizeOf(ggml.types.ggml_fp16_t) * @as(usize, @intCast(s1.ne[0] * s1.ne[1] * s1.ne[2] * s1.ne[3])), 16);
 }
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_pad`
 /// (ggml-metal-ops.cpp:3485 @1579b0254).
-pub fn ggml_metal_op_flash_attn_ext_extra_pad(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+pub fn ggml_metal_op_flash_attn_ext_extra_pad(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     const s1 = src(op, 1);
     const s2 = src(op, 2);
@@ -7266,8 +7266,8 @@ pub fn ggml_metal_op_flash_attn_ext_extra_pad(op: *const ggml.impl.ggml_c.ggml_t
     var nb21_pad: u64 = s2.nb[1];
 
     if (use_kv_f16) {
-        nb11_pad = @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) * @as(u64, @intCast(s1.ne[0]));
-        nb21_pad = @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) * @as(u64, @intCast(if (v_is_view_of_k) s1.ne[0] else s2.ne[0]));
+        nb11_pad = @sizeOf(ggml.types.ggml_fp16_t) * @as(u64, @intCast(s1.ne[0]));
+        nb21_pad = @sizeOf(ggml.types.ggml_fp16_t) * @as(u64, @intCast(if (v_is_view_of_k) s1.ne[0] else s2.ne[0]));
     }
 
     // note: the non-vec kernel requires more extra memory, so always reserve for it
@@ -7287,7 +7287,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_pad(op: *const ggml.impl.ggml_c.ggml_t
     {
         const mask_term: u64 = if (has_mask) blk: {
             const m = s3.?;
-            break :blk @as(u64, @intCast(ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_F16))) *
+            break :blk @as(u64, @intCast(ggml.types.ggml_type_size(ggml.types.GGML_TYPE_F16))) *
                 @as(u64, @intCast(m.ne[1] * m.ne[2] * m.ne[3]));
         } else 0;
 
@@ -7302,8 +7302,8 @@ pub fn ggml_metal_op_flash_attn_ext_extra_pad(op: *const ggml.impl.ggml_c.ggml_t
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_blk`
 /// (ggml-metal-ops.cpp:3543 @1579b0254).
-pub fn ggml_metal_op_flash_attn_ext_extra_blk(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+pub fn ggml_metal_op_flash_attn_ext_extra_blk(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     const s0 = src(op, 0);
 
@@ -7329,7 +7329,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_blk(op: *const ggml.impl.ggml_c.ggml_t
     const ne1: i64 = @divTrunc(s0.ne[1] + nqptg - 1, nqptg);
     const ne0: i64 = @divTrunc(s3.ne[0] + ncpsg - 1, ncpsg);
 
-    res += stdlib.num.pad(usize, @as(usize, @intCast(ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_I8))) *
+    res += stdlib.num.pad(usize, @as(usize, @intCast(ggml.types.ggml_type_size(ggml.types.GGML_TYPE_I8))) *
         @as(usize, @intCast(ne0 * ne1 * s3.ne[2] * s3.ne[3])), 32);
 
     return res;
@@ -7337,8 +7337,8 @@ pub fn ggml_metal_op_flash_attn_ext_extra_blk(op: *const ggml.impl.ggml_c.ggml_t
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_tmp`
 /// (ggml-metal-ops.cpp:3582 @1579b0254).
-pub fn ggml_metal_op_flash_attn_ext_extra_tmp(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+pub fn ggml_metal_op_flash_attn_ext_extra_tmp(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     const s0 = src(op, 0);
     const s2 = src(op, 2);
@@ -7354,7 +7354,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_tmp(op: *const ggml.impl.ggml_c.ggml_t
         // temp buffer for writing the results from each workgroup
         // - ne20: the size of the Value head
         // -  + 2: the S and M values for each intermediate result
-        res += @as(usize, @intCast(ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_F32))) *
+        res += @as(usize, @intCast(ggml.types.ggml_type_size(ggml.types.GGML_TYPE_F32))) *
             @as(usize, @intCast(ne01_max * s0.ne[2] * s0.ne[3] * nwg * (s2.ne[0] + 2)));
     }
 
@@ -7363,8 +7363,8 @@ pub fn ggml_metal_op_flash_attn_ext_extra_tmp(op: *const ggml.impl.ggml_c.ggml_t
 
 /// Ports `ggml_metal_op_flash_attn_ext_extra_kv_f16`
 /// (ggml-metal-ops.cpp:3611 @1579b0254).
-pub fn ggml_metal_op_flash_attn_ext_extra_kv_f16(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+pub fn ggml_metal_op_flash_attn_ext_extra_kv_f16(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     // note: always reserve the temp buffer to avoid graph reallocations
     // (the C's `!use_kv_f16` early return is commented out)
@@ -7379,7 +7379,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_kv_f16(op: *const ggml.impl.ggml_c.ggm
         return k_size;
     }
 
-    const v_size = stdlib.num.pad(usize, @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) *
+    const v_size = stdlib.num.pad(usize, @sizeOf(ggml.types.ggml_fp16_t) *
         @as(usize, @intCast(s2.ne[0] * s2.ne[1] * s2.ne[2] * s2.ne[3])), 16);
 
     return k_size + v_size;
@@ -7391,8 +7391,8 @@ pub fn ggml_metal_op_flash_attn_ext_extra_kv_f16(op: *const ggml.impl.ggml_c.ggm
 /// The sparse index lists: one list of KV indices per mask row, padded with
 /// -1 to a multiple of `OP_FLASH_ATTN_EXT_VEC_NCPSG`. Zero when the op does
 /// not take the sparse path.
-pub fn ggml_metal_op_flash_attn_ext_extra_idx(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
-    ggml.impl.assert(op.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
+pub fn ggml_metal_op_flash_attn_ext_extra_idx(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
+    ggml.impl.assert(op.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "op->op == GGML_OP_FLASH_ATTN_EXT");
 
     const n_kv_max = nKvMaxSparse(op);
 
@@ -7420,7 +7420,7 @@ pub fn ggml_metal_op_flash_attn_ext_extra_idx(op: *const ggml.impl.ggml_c.ggml_t
 /// path the op takes, as the C does: the vec path reads the rows through
 /// the lists and never touches it. The C's `assert` on the op compiles out
 /// in the reference and is not ported.
-pub fn ggml_metal_op_flash_attn_ext_extra_rows(op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+pub fn ggml_metal_op_flash_attn_ext_extra_rows(op: *const ggml.types.ggml_tensor) callconv(.c) usize {
     const kv_rows = srcOpt(op, 5) orelse return 0;
 
     const s1 = src(op, 1);
@@ -7438,8 +7438,8 @@ pub fn ggml_metal_op_flash_attn_ext_extra_rows(op: *const ggml.impl.ggml_c.ggml_
     // note: when V is a view of K, the gathered V is read from the gathered K, so only K is gathered
     const v_is_view_of_k = vIsViewOfK(op);
 
-    const k_size: usize = stdlib.num.pad(usize, @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) * @as(usize, @intCast(ne10)) * @as(usize, @intCast(n_rows)) * @as(usize, @intCast(ne12)) * @as(usize, @intCast(n_slices)), 16);
-    const v_size: usize = if (v_is_view_of_k) 0 else stdlib.num.pad(usize, @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) * @as(usize, @intCast(ne20)) * @as(usize, @intCast(n_rows)) * @as(usize, @intCast(ne22)) * @as(usize, @intCast(n_slices)), 16);
+    const k_size: usize = stdlib.num.pad(usize, @sizeOf(ggml.types.ggml_fp16_t) * @as(usize, @intCast(ne10)) * @as(usize, @intCast(n_rows)) * @as(usize, @intCast(ne12)) * @as(usize, @intCast(n_slices)), 16);
+    const v_size: usize = if (v_is_view_of_k) 0 else stdlib.num.pad(usize, @sizeOf(ggml.types.ggml_fp16_t) * @as(usize, @intCast(ne20)) * @as(usize, @intCast(n_rows)) * @as(usize, @intCast(ne22)) * @as(usize, @intCast(n_slices)), 16);
 
     return k_size + v_size;
 }

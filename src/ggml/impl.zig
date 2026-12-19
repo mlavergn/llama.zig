@@ -1,4 +1,4 @@
-//! Internal ggml helpers that `@cImport` cannot reach.
+//! Internal ggml helpers: `ggml-impl.h`'s and `ggml.c`'s private half.
 //!
 //! # Provenance
 //!
@@ -24,14 +24,7 @@
 const std = @import("std");
 const stdlib = @import("stdlib");
 
-/// The importable half of ggml's headers.
-///
-/// `ggml-impl.h` is deliberately absent -- see the module doc comment. Ported
-/// code reaches every C type and symbol through here, so this list is the
-/// single place that changes when a new header is needed. The list is
-/// `c_import.h`, translated by `build/llamacpp.zig` (Zig 0.17 has no
-/// `@cImport`).
-pub const ggml_c = @import("ggml_c");
+const mod = @import("module.zig");
 
 /// Mirrors `GGML_USE_ACCELERATE`, which `build/llamacpp.zig` defines for every
 /// Darwin target and no other. Ported code that takes the C's Accelerate arm
@@ -83,15 +76,17 @@ pub inline fn cVaList(ap: *std.lang.VaList) CVaList {
 // Logging and assertions
 //
 // `ggml_log_internal` and `ggml_abort` are variadic C functions declared in
-// `ggml-impl.h` and `ggml.h`. They are redeclared here rather than reached
-// through the import so the format-string call sites stay explicit.
+// `ggml-impl.h` and `ggml.h`. Where Zig cannot define a C variadic
+// (`zig_varargs`), `varargs.c` defines them and this names its symbol.
 
-pub extern fn ggml_log_internal(level: c_uint, format: [*:0]const u8, ...) void;
+/// `ggml_log_internal` (ggml-impl.h:148 @1579b0254): `runtime.zig`'s, or
+/// `varargs.c`'s where Zig cannot define it.
+pub const ggml_log_internal = if (zig_varargs) mod.runtime.ggmlLogInternal else @extern(*const fn (c_uint, [*:0]const u8, ...) callconv(.c) void, .{ .name = "ggml_log_internal" });
 
 /// Ports the `GGML_LOG_ERROR` macro (ggml-impl.h:154 @1579b0254).
 pub const logError = struct {
     pub fn f(comptime fmt: [*:0]const u8, args: anytype) void {
-        @call(.auto, ggml_log_internal, .{ ggml_c.GGML_LOG_LEVEL_ERROR, fmt } ++ args);
+        @call(.auto, ggml_log_internal, .{ mod.types.GGML_LOG_LEVEL_ERROR, fmt } ++ args);
     }
 }.f;
 
@@ -114,21 +109,21 @@ pub const fprintfStderr = struct {
 /// Ports the `GGML_LOG_INFO` macro (ggml-impl.h:152 @1579b0254).
 pub const logInfo = struct {
     pub fn f(comptime fmt: [*:0]const u8, args: anytype) void {
-        @call(.auto, ggml_log_internal, .{ ggml_c.GGML_LOG_LEVEL_INFO, fmt } ++ args);
+        @call(.auto, ggml_log_internal, .{ mod.types.GGML_LOG_LEVEL_INFO, fmt } ++ args);
     }
 }.f;
 
 /// Ports the `GGML_LOG_WARN` macro (ggml-impl.h:153 @1579b0254).
 pub const logWarn = struct {
     pub fn f(comptime fmt: [*:0]const u8, args: anytype) void {
-        @call(.auto, ggml_log_internal, .{ ggml_c.GGML_LOG_LEVEL_WARN, fmt } ++ args);
+        @call(.auto, ggml_log_internal, .{ mod.types.GGML_LOG_LEVEL_WARN, fmt } ++ args);
     }
 }.f;
 
 /// Ports the `GGML_LOG_CONT` macro (ggml-impl.h:156 @1579b0254).
 pub const logCont = struct {
     pub fn f(comptime fmt: [*:0]const u8, args: anytype) void {
-        @call(.auto, ggml_log_internal, .{ ggml_c.GGML_LOG_LEVEL_CONT, fmt } ++ args);
+        @call(.auto, ggml_log_internal, .{ mod.types.GGML_LOG_LEVEL_CONT, fmt } ++ args);
     }
 }.f;
 
@@ -153,7 +148,7 @@ pub inline fn printDebug(comptime fmt: [*:0]const u8, args: anytype) void {
 /// Ports the `GGML_LOG_DEBUG` macro (ggml-impl.h:155 @1579b0254).
 pub const logDebug = struct {
     pub fn f(comptime fmt: [*:0]const u8, args: anytype) void {
-        @call(.auto, ggml_log_internal, .{ ggml_c.GGML_LOG_LEVEL_DEBUG, fmt } ++ args);
+        @call(.auto, ggml_log_internal, .{ mod.types.GGML_LOG_LEVEL_DEBUG, fmt } ++ args);
     }
 }.f;
 
@@ -168,7 +163,7 @@ pub const logDebug = struct {
 ///
 /// Return: never.
 pub fn abort(comptime msg: []const u8) noreturn {
-    ggml_c.ggml_abort("ggml-alloc.zig", 0, "%s", msg ++ "");
+    mod.runtime.ggml_abort("ggml-alloc.zig", 0, "%s", msg ++ "");
     unreachable;
 }
 
@@ -183,7 +178,7 @@ pub fn abort(comptime msg: []const u8) noreturn {
 ///
 /// Return: never.
 pub fn abortAt(comptime file: [:0]const u8, comptime line: c_int, comptime msg: [:0]const u8) noreturn {
-    ggml_c.ggml_abort(file.ptr, line, "%s", msg.ptr);
+    mod.runtime.ggml_abort(file.ptr, line, "%s", msg.ptr);
     unreachable;
 }
 
@@ -257,7 +252,7 @@ pub const tensor_alignment: usize = 32;
 // -----------------------------------------------------------------------------
 // C pointer narrowing
 //
-// `@cImport` gives array fields the `[*c]T` type, which carries "may be null"
+// The ported headers keep translate-C's `[*c]T` for array fields, which carries "may be null"
 // and "may be zero-address". Indexing one yields `*allowzero T`, which will not
 // coerce to a plain `*T`. Ported code knows these pointers are valid -- the C
 // asserted as much before storing them -- so these helpers assert that once,
@@ -289,7 +284,7 @@ pub inline fn one(comptime T: type, p: [*c]T) *T {
 // Tensor predicates
 
 /// Ports `ggml_impl_is_view` (ggml-impl.h:103 @1579b0254).
-pub inline fn isView(t: *const ggml_c.ggml_tensor) bool {
+pub inline fn isView(t: *const mod.types.ggml_tensor) bool {
     return t.view_src != null;
 }
 
@@ -305,11 +300,11 @@ pub inline fn isView(t: *const ggml_c.ggml_tensor) bool {
 ///
 /// Return: the F32 scale tensor, or null when there is none or `op` is not a
 /// matmul.
-pub fn getSrcScale(op: *const ggml_c.ggml_tensor, i: c_int) ?*ggml_c.ggml_tensor {
+pub fn getSrcScale(op: *const mod.types.ggml_tensor, i: c_int) ?*mod.types.ggml_tensor {
     assert(i == 0 or i == 1, "i == 0 || i == 1");
     return switch (op.op) {
-        ggml_c.GGML_OP_MUL_MAT => op.src[@intCast(2 + i)],
-        ggml_c.GGML_OP_MUL_MAT_ID => op.src[@intCast(3 + i)],
+        mod.types.GGML_OP_MUL_MAT => op.src[@intCast(2 + i)],
+        mod.types.GGML_OP_MUL_MAT_ID => op.src[@intCast(3 + i)],
         else => null,
     };
 }
@@ -317,8 +312,8 @@ pub fn getSrcScale(op: *const ggml_c.ggml_tensor, i: c_int) ?*ggml_c.ggml_tensor
 /// Ports `ggml_flash_attn_ext_has_bias` (ggml-impl.h:117 @1579b0254).
 ///
 /// Return: whether `a` is a flash attention with a bias in `src[6]`.
-pub fn flashAttnExtHasBias(a: *const ggml_c.ggml_tensor) bool {
-    if (a.op != ggml_c.GGML_OP_FLASH_ATTN_EXT) {
+pub fn flashAttnExtHasBias(a: *const mod.types.ggml_tensor) bool {
+    if (a.op != mod.types.GGML_OP_FLASH_ATTN_EXT) {
         return false;
     }
 
@@ -328,7 +323,7 @@ pub fn flashAttnExtHasBias(a: *const ggml_c.ggml_tensor) bool {
 /// Ports `ggml_flash_attn_ext_bias_is_indexed` (ggml-impl.h:125 @1579b0254).
 ///
 /// Return: whether `a`'s bias is a table read through the indices in `src[7]`.
-pub fn flashAttnExtBiasIsIndexed(a: *const ggml_c.ggml_tensor) bool {
+pub fn flashAttnExtBiasIsIndexed(a: *const mod.types.ggml_tensor) bool {
     if (!flashAttnExtHasBias(a)) {
         return false;
     }
@@ -349,13 +344,13 @@ pub fn flashAttnExtBiasIsIndexed(a: *const ggml_c.ggml_tensor) bool {
 /// - `op`: the op to test.
 ///
 /// Return: true when the op writes nothing.
-pub fn opIsEmpty(op: ggml_c.enum_ggml_op) bool {
+pub fn opIsEmpty(op: mod.types.ggml_op) bool {
     return switch (op) {
-        ggml_c.GGML_OP_NONE,
-        ggml_c.GGML_OP_RESHAPE,
-        ggml_c.GGML_OP_TRANSPOSE,
-        ggml_c.GGML_OP_VIEW,
-        ggml_c.GGML_OP_PERMUTE,
+        mod.types.GGML_OP_NONE,
+        mod.types.GGML_OP_RESHAPE,
+        mod.types.GGML_OP_TRANSPOSE,
+        mod.types.GGML_OP_VIEW,
+        mod.types.GGML_OP_PERMUTE,
         => true,
         else => false,
     };
@@ -363,9 +358,9 @@ pub fn opIsEmpty(op: ggml_c.enum_ggml_op) bool {
 
 ///
 /// Return: true when type, shape, and strides all match.
-pub fn areSameLayout(a: *const ggml_c.ggml_tensor, b: *const ggml_c.ggml_tensor) bool {
+pub fn areSameLayout(a: *const mod.types.ggml_tensor, b: *const mod.types.ggml_tensor) bool {
     if (a.type != b.type) return false;
-    for (0..ggml_c.GGML_MAX_DIMS) |i| {
+    for (0..mod.types.GGML_MAX_DIMS) |i| {
         if (a.ne[i] != b.ne[i]) return false;
         if (a.nb[i] != b.nb[i]) return false;
     }
@@ -384,8 +379,8 @@ pub fn areSameLayout(a: *const ggml_c.ggml_tensor, b: *const ggml_c.ggml_tensor)
 /// Parameters:
 /// - `tensor`: tensor whose parameters to set.
 /// - `params`: source bytes, at most `GGML_MAX_OP_PARAMS`.
-pub fn setOpParams(tensor: *ggml_c.ggml_tensor, params: []const u8) void {
-    std.debug.assert(params.len <= ggml_c.GGML_MAX_OP_PARAMS);
+pub fn setOpParams(tensor: *mod.types.ggml_tensor, params: []const u8) void {
+    std.debug.assert(params.len <= mod.types.GGML_MAX_OP_PARAMS);
     const dst: [*]u8 = @ptrCast(&tensor.op_params);
     @memcpy(dst[0..params.len], params);
 }
@@ -394,20 +389,20 @@ pub fn setOpParams(tensor: *ggml_c.ggml_tensor, params: []const u8) void {
 ///
 /// The C writes a local struct and passes its address and size; this takes the
 /// value directly so the size cannot disagree with the type.
-pub fn setOpParamsValue(tensor: *ggml_c.ggml_tensor, value: anytype) void {
+pub fn setOpParamsValue(tensor: *mod.types.ggml_tensor, value: anytype) void {
     const bytes = std.mem.asBytes(&value);
     setOpParams(tensor, bytes);
 }
 
 /// Ports `ggml_get_op_params_i32` (ggml-impl.h:186 @1579b0254).
-pub inline fn getOpParamsI32(tensor: *const ggml_c.ggml_tensor, i: usize) i32 {
-    std.debug.assert(i < ggml_c.GGML_MAX_OP_PARAMS / @sizeOf(i32));
+pub inline fn getOpParamsI32(tensor: *const mod.types.ggml_tensor, i: usize) i32 {
+    std.debug.assert(i < mod.types.GGML_MAX_OP_PARAMS / @sizeOf(i32));
     return tensor.op_params[i];
 }
 
 /// Ports `ggml_get_op_params_f32` (ggml-impl.h:191 @1579b0254).
-pub inline fn getOpParamsF32(tensor: *const ggml_c.ggml_tensor, i: usize) f32 {
-    std.debug.assert(i < ggml_c.GGML_MAX_OP_PARAMS / @sizeOf(f32));
+pub inline fn getOpParamsF32(tensor: *const mod.types.ggml_tensor, i: usize) f32 {
+    std.debug.assert(i < mod.types.GGML_MAX_OP_PARAMS / @sizeOf(f32));
     return @bitCast(tensor.op_params[i]);
 }
 
@@ -418,14 +413,14 @@ pub inline fn getOpParamsF32(tensor: *const ggml_c.ggml_tensor, i: usize) f32 {
 /// 1 the hint, 2 and 3 the precisions `src[0]` and `src[1]` may be
 /// converted to. `ops.zig`'s `ggml_prec_set_acc` and `ggml_prec_set_src`
 /// write them.
-pub inline fn setOpParamsI32(tensor: *ggml_c.ggml_tensor, i: usize, value: i32) void {
-    std.debug.assert(i < ggml_c.GGML_MAX_OP_PARAMS / @sizeOf(i32));
+pub inline fn setOpParamsI32(tensor: *mod.types.ggml_tensor, i: usize, value: i32) void {
+    std.debug.assert(i < mod.types.GGML_MAX_OP_PARAMS / @sizeOf(i32));
     tensor.op_params[i] = value;
 }
 
 /// Ports `ggml_set_op_params_f32` (ggml-impl.h:213 @1579b0254).
-pub inline fn setOpParamsF32(tensor: *ggml_c.ggml_tensor, i: usize, value: f32) void {
-    std.debug.assert(i < ggml_c.GGML_MAX_OP_PARAMS / @sizeOf(f32));
+pub inline fn setOpParamsF32(tensor: *mod.types.ggml_tensor, i: usize, value: f32) void {
+    std.debug.assert(i < mod.types.GGML_MAX_OP_PARAMS / @sizeOf(f32));
     tensor.op_params[i] = @bitCast(value);
 }
 
@@ -471,8 +466,8 @@ pub const CustomOpParams = extern struct {
 ///
 /// Return: the id, borrowed from the graph's builder, or null for any other
 /// node.
-pub fn internalOpId(tensor: *const ggml_c.ggml_tensor) ?[*:0]const u8 {
-    if (tensor.op != ggml_c.GGML_OP_CUSTOM) {
+pub fn internalOpId(tensor: *const mod.types.ggml_tensor) ?[*:0]const u8 {
+    if (tensor.op != mod.types.GGML_OP_CUSTOM) {
         return null;
     }
     var p: CustomOpParams = undefined;
@@ -493,13 +488,13 @@ const bitset_mask = @bitSizeOf(Bitset) - 1;
 pub const HashSet = extern struct {
     size: usize,
     used: [*c]Bitset,
-    keys: [*c]?*ggml_c.ggml_tensor,
+    keys: [*c]?*mod.types.ggml_tensor,
 };
 
 /// Ports `struct ggml_cgraph` (ggml-impl.h:384 @1579b0254).
 ///
-/// Declared here rather than imported: the definition is in `ggml-impl.h`, so
-/// `@cImport` only yields an opaque type. Layout must match the C exactly --
+/// Declared here, not in `types.zig`: the definition is in `ggml-impl.h`, and
+/// `ggml.h` has only the opaque type. Layout must match the C exactly --
 /// graphs are built by C and read here.
 /// Ports `struct ggml_object` (ggml.c:975 @1579b0254).
 ///
@@ -515,14 +510,13 @@ pub const Object = extern struct {
     offs: usize,
     size: usize,
     next: ?*Object,
-    type: ggml_c.enum_ggml_object_type,
+    type: mod.types.ggml_object_type,
     padding: [4]u8,
 };
 
 /// Ports `enum ggml_cgraph_eval_order` (ggml-impl.h:378 @1579b0254).
 ///
-/// The values are spelled out rather than imported: the enum is declared in
-/// `ggml-impl.h`, which `@cImport` cannot read.
+/// Here, not in `types.zig`: the enum is declared in `ggml-impl.h`.
 pub const EvalOrder = c_uint;
 pub const eval_order_left_to_right: EvalOrder = 0;
 pub const eval_order_right_to_left: EvalOrder = 1;
@@ -533,10 +527,10 @@ pub const CGraph = extern struct {
     n_nodes: c_int,
     n_leafs: c_int,
 
-    nodes: [*c]?*ggml_c.ggml_tensor,
-    grads: [*c]?*ggml_c.ggml_tensor,
-    grad_accs: [*c]?*ggml_c.ggml_tensor,
-    leafs: [*c]?*ggml_c.ggml_tensor,
+    nodes: [*c]?*mod.types.ggml_tensor,
+    grads: [*c]?*mod.types.ggml_tensor,
+    grad_accs: [*c]?*mod.types.ggml_tensor,
+    leafs: [*c]?*mod.types.ggml_tensor,
     use_counts: [*c]i32,
 
     visited_hash_set: HashSet,
@@ -572,7 +566,7 @@ pub inline fn bitsetSet(bitset: [*c]Bitset, i: usize) void {
 ///
 /// The low four bits are always zero because tensors are aligned, so the C
 /// version shifts them out before taking the modulus.
-pub inline fn hash(p: *const ggml_c.ggml_tensor) usize {
+pub inline fn hash(p: *const mod.types.ggml_tensor) usize {
     return @intFromPtr(p) >> 4;
 }
 
@@ -586,7 +580,7 @@ pub inline fn hash(p: *const ggml_c.ggml_tensor) usize {
 /// - `key`: tensor to look up.
 ///
 /// Return: the index of `key`, inserting it if it was absent.
-pub fn hashFindOrInsert(set: *HashSet, key: *ggml_c.ggml_tensor) usize {
+pub fn hashFindOrInsert(set: *HashSet, key: *mod.types.ggml_tensor) usize {
     const h = hash(key) % set.size;
     var i = h;
     while (true) {
@@ -608,7 +602,7 @@ pub fn hashFindOrInsert(set: *HashSet, key: *ggml_c.ggml_tensor) usize {
 /// table holds neither it nor a free slot. A returned index is only a *hit*
 /// if the used bit is also set -- callers must check both, which is the
 /// asymmetry that makes this easy to get wrong.
-pub fn hashFind(set: *const HashSet, key: *const ggml_c.ggml_tensor) usize {
+pub fn hashFind(set: *const HashSet, key: *const mod.types.ggml_tensor) usize {
     const h = hash(key) % set.size;
     var i = h;
     while (bitsetGet(set.used, i) and set.keys[i] != key) {
@@ -622,7 +616,7 @@ pub fn hashFind(set: *const HashSet, key: *const ggml_c.ggml_tensor) usize {
 ///
 /// Return: the index it was inserted at, or `hashset_already_exists` when the
 /// key was already present. Aborts when the table is full.
-pub fn hashInsert(set: *HashSet, key: *ggml_c.ggml_tensor) usize {
+pub fn hashInsert(set: *HashSet, key: *mod.types.ggml_tensor) usize {
     const h = hash(key) % set.size;
     var i = h;
     while (true) {
@@ -639,7 +633,7 @@ pub fn hashInsert(set: *HashSet, key: *ggml_c.ggml_tensor) usize {
 }
 
 /// Ports `ggml_hash_contains` (ggml-impl.h:329 @1579b0254).
-pub fn hashContains(set: *const HashSet, key: *const ggml_c.ggml_tensor) bool {
+pub fn hashContains(set: *const HashSet, key: *const mod.types.ggml_tensor) bool {
     const i = hashFind(set, key);
     return i != hashset_full and bitsetGet(set.used, i);
 }

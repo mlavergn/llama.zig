@@ -2,11 +2,11 @@
 //! and `mtmd-helper.h`, on every mmproj fixture.
 //!
 //! **Not a port.** This is test harness. It links `src/mtmd/module.zig`
-//! (which exports nothing) beside `libmtmd-ref.a` and calls one side per
+//! (which exports nothing) beside `mtmd-ref.o` and calls one side per
 //! process -- `ref` or `port` -- through a table of C function pointers with
 //! the same types, so both sides run the same script and print the same
 //! transcript, and `testing/scripts/mtmd-diff` diffs the two. A side links its own
-//! libllama too: the reference libmtmd calls `libllama-ref.a`'s `llama_*`,
+//! libllama too: the reference libmtmd calls `llama-ref.o`'s `llama_*`,
 //! the port calls `src/llama/`'s through its `api`, and the harness loads
 //! the text model through the side's own.
 //!
@@ -32,8 +32,14 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd_port = @import("mtmd_port");
-const llama_c = @import("llama_c");
 const mtmd_c = @import("mtmd_c");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 // -----------------------------------------------------------------------------
 // struct layout: the port's hand-declared mtmd.h structs against the C
@@ -120,10 +126,10 @@ const Api = struct {
     mtmd_tokenize: *const fn (P, P, *const mtmd_port.mtmd.InputText, ?[*]const P, usize) callconv(.c) i32,
     mtmd_tokenize_from_parts: *const fn (P, P, ?[*]const *const mtmd_port.mtmd.InputPart, usize, bool) callconv(.c) i32,
     mtmd_input_chunk_get_type: *const fn (P) callconv(.c) c_int,
-    mtmd_input_chunk_get_tokens_text: *const fn (P, *usize) callconv(.c) ?[*]const llama_c.llama_token,
+    mtmd_input_chunk_get_tokens_text: *const fn (P, *usize) callconv(.c) ?[*]const llama.api.types.llama_token,
     mtmd_input_chunk_get_tokens_image: *const fn (P) callconv(.c) OptP,
     mtmd_input_chunk_get_n_tokens: *const fn (P) callconv(.c) usize,
-    mtmd_input_chunk_get_n_pos: *const fn (P) callconv(.c) llama_c.llama_pos,
+    mtmd_input_chunk_get_n_pos: *const fn (P) callconv(.c) llama.api.types.llama_pos,
     mtmd_input_chunk_get_id: *const fn (P) callconv(.c) ?[*:0]const u8,
     mtmd_input_chunk_copy: *const fn (P) callconv(.c) P,
     mtmd_input_chunk_free: *const fn (OptP) callconv(.c) void,
@@ -134,8 +140,8 @@ const Api = struct {
     mtmd_image_tokens_get_nx: *const fn (P) callconv(.c) usize,
     mtmd_image_tokens_get_ny: *const fn (P) callconv(.c) usize,
     mtmd_image_tokens_get_id: *const fn (P) callconv(.c) [*:0]const u8,
-    mtmd_image_tokens_get_n_pos: *const fn (P) callconv(.c) llama_c.llama_pos,
-    mtmd_image_tokens_get_decoder_pos: *const fn (P, llama_c.llama_pos, usize) callconv(.c) mtmd_port.mtmd.DecoderPos,
+    mtmd_image_tokens_get_n_pos: *const fn (P) callconv(.c) llama.api.types.llama_pos,
+    mtmd_image_tokens_get_decoder_pos: *const fn (P, llama.api.types.llama_pos, usize) callconv(.c) mtmd_port.mtmd.DecoderPos,
     mtmd_encode_chunk: *const fn (P, P) callconv(.c) i32,
     mtmd_get_output_embd: *const fn (P) callconv(.c) ?[*]f32,
     mtmd_batch_init: *const fn (P) callconv(.c) P,
@@ -145,14 +151,14 @@ const Api = struct {
     mtmd_batch_get_output_embd: *const fn (P, OptP) callconv(.c) ?[*]f32,
     mtmd_get_cap_from_file: *const fn ([*:0]const u8) callconv(.c) mtmd_port.mtmd.Caps,
     mtmd_test_create_input_chunks: *const fn () callconv(.c) OptP,
-    mtmd_helper_log_set: *const fn (llama_c.ggml_log_callback, OptP) callconv(.c) void,
+    mtmd_helper_log_set: *const fn (ggml.types.ggml_log_callback, OptP) callconv(.c) void,
     mtmd_helper_init_opt_default: *const fn () callconv(.c) mtmd_port.helper.InitOpt,
     mtmd_helper_bitmap_init_from_file: *const fn (P, [*:0]const u8, bool, mtmd_port.helper.InitOpt) callconv(.c) mtmd_port.helper.BitmapWrapper,
     mtmd_helper_bitmap_init_from_buf: *const fn (P, ?[*]const u8, usize, bool, mtmd_port.helper.InitOpt) callconv(.c) mtmd_port.helper.BitmapWrapper,
     mtmd_helper_get_n_tokens: *const fn (P) callconv(.c) usize,
-    mtmd_helper_get_n_pos: *const fn (P) callconv(.c) llama_c.llama_pos,
-    mtmd_helper_eval_chunks: *const fn (P, OptP, P, llama_c.llama_pos, llama_c.llama_seq_id, i32, bool, *llama_c.llama_pos) callconv(.c) i32,
-    mtmd_helper_decode_image_chunk: *const fn (P, OptP, P, ?[*]f32, llama_c.llama_pos, llama_c.llama_seq_id, i32, *llama_c.llama_pos, mtmd_port.helper.PostDecodeCallback, OptP) callconv(.c) i32,
+    mtmd_helper_get_n_pos: *const fn (P) callconv(.c) llama.api.types.llama_pos,
+    mtmd_helper_eval_chunks: *const fn (P, OptP, P, llama.api.types.llama_pos, llama.api.types.llama_seq_id, i32, bool, *llama.api.types.llama_pos) callconv(.c) i32,
+    mtmd_helper_decode_image_chunk: *const fn (P, OptP, P, ?[*]f32, llama.api.types.llama_pos, llama.api.types.llama_seq_id, i32, *llama.api.types.llama_pos, mtmd_port.helper.PostDecodeCallback, OptP) callconv(.c) i32,
     mtmd_helper_model_can_chat: *const fn (OptP, OptP) callconv(.c) bool,
     // null when the backbone context cannot run the pipeline (v1.1.0)
     mtmd_helper_gen_audio_init: *const fn (OptP, P) callconv(.c) OptP,
@@ -160,14 +166,14 @@ const Api = struct {
     mtmd_helper_gen_audio_free: *const fn (OptP) callconv(.c) void,
     mtmd_helper_gen_audio_set_input: *const fn (P, *const mtmd_port.helper_gen.Inp) callconv(.c) i32,
     mtmd_helper_gen_audio_step_prompt: *const fn (P, i32) callconv(.c) i32,
-    mtmd_helper_gen_audio_step_gen: *const fn (P, llama_c.llama_token, ?[*]const f32, *?[*]const f32, ?*bool) callconv(.c) i32,
+    mtmd_helper_gen_audio_step_gen: *const fn (P, llama.api.types.llama_token, ?[*]const f32, *?[*]const f32, ?*bool) callconv(.c) i32,
     mtmd_helper_gen_audio_get_output: *const fn (P, *i32, *?[*]const u8, *usize, ?*i64) callconv(.c) i32,
     mtmd_helper_gen_audio_flush: *const fn (P) callconv(.c) i32,
     mtmd_helper_gen_audio_inp_default: *const fn () callconv(.c) mtmd_port.helper_gen.Inp,
     mtmd_helper_gen_audio_next_is_text: *const fn (P) callconv(.c) bool,
-    mtmd_helper_gen_audio_get_logit_bias: *const fn (P, *usize) callconv(.c) ?[*]const llama_c.llama_logit_bias,
-    mtmd_helper_audio_stream_get_logit_bias: *const fn (P, ?*const llama_c.llama_model, ?[*]llama_c.llama_logit_bias, i32) callconv(.c) i32,
-    mtmd_helper_get_capabilities: *const fn (?*const llama_c.llama_model, OptP) callconv(.c) mtmd_port.helper.Cap,
+    mtmd_helper_gen_audio_get_logit_bias: *const fn (P, *usize) callconv(.c) ?[*]const llama.api.types.llama_logit_bias,
+    mtmd_helper_audio_stream_get_logit_bias: *const fn (P, ?*const llama.api.types.llama_model, ?[*]llama.api.types.llama_logit_bias, i32) callconv(.c) i32,
+    mtmd_helper_get_capabilities: *const fn (?*const llama.api.types.llama_model, OptP) callconv(.c) mtmd_port.helper.Cap,
     mtmd_helper_support_video: *const fn (OptP) callconv(.c) bool,
     mtmd_gen_state_params_default: *const fn () callconv(.c) mtmd_port.mtmd.GenStateParams,
     mtmd_gen_state_init: *const fn (P, mtmd_port.mtmd.GenStateParams) callconv(.c) OptP,
@@ -180,7 +186,7 @@ const Api = struct {
     mtmd_audio_stream_free: *const fn (OptP) callconv(.c) void,
     mtmd_audio_stream_push: *const fn (P, ?[*]const f32, usize) callconv(.c) i32,
     mtmd_audio_stream_flush: *const fn (P, bool) callconv(.c) i32,
-    mtmd_audio_stream_step: *const fn (P, llama_c.llama_token) callconv(.c) i32,
+    mtmd_audio_stream_step: *const fn (P, llama.api.types.llama_token) callconv(.c) i32,
     mtmd_audio_stream_get_output_embd: *const fn (P) callconv(.c) ?[*]const f32,
     mtmd_audio_stream_is_seq_start: *const fn (P) callconv(.c) bool,
     mtmd_audio_stream_get_n_rows: *const fn (P) callconv(.c) i64,
@@ -189,30 +195,30 @@ const Api = struct {
     mtmd_bitmap_set_is_video: *const fn (P, bool) callconv(.c) void,
     mtmd_bitmap_init_lazy: *const fn (OptP, ?[*:0]const u8, OptP, ?*const anyopaque) callconv(.c) P,
 
-    llama_log_set: *const fn (llama_c.ggml_log_callback, OptP) callconv(.c) void,
-    llama_model_default_params: *const fn () callconv(.c) llama_c.llama_model_params,
-    llama_model_load_from_file: *const fn ([*:0]const u8, llama_c.llama_model_params) callconv(.c) ?*llama_c.llama_model,
-    llama_model_free: *const fn (?*llama_c.llama_model) callconv(.c) void,
-    llama_context_default_params: *const fn () callconv(.c) llama_c.llama_context_params,
-    llama_init_from_model: *const fn (?*llama_c.llama_model, llama_c.llama_context_params) callconv(.c) ?*llama_c.llama_context,
-    llama_free: *const fn (?*llama_c.llama_context) callconv(.c) void,
-    llama_get_logits_ith: *const fn (?*llama_c.llama_context, i32) callconv(.c) ?[*]f32,
-    llama_get_embeddings_ith: *const fn (?*llama_c.llama_context, i32) callconv(.c) ?[*]f32,
-    llama_get_memory: *const fn (?*const llama_c.llama_context) callconv(.c) llama_c.llama_memory_t,
-    llama_memory_clear: *const fn (llama_c.llama_memory_t, bool) callconv(.c) void,
-    llama_model_n_embd: *const fn (?*const llama_c.llama_model) callconv(.c) i32,
-    llama_model_n_embd_inp: *const fn (?*const llama_c.llama_model) callconv(.c) i32,
-    llama_model_get_vocab: *const fn (?*const llama_c.llama_model) callconv(.c) ?*const llama_c.llama_vocab,
-    llama_vocab_n_tokens: *const fn (?*const llama_c.llama_vocab) callconv(.c) i32,
-    llama_vocab_get_text: *const fn (?*const llama_c.llama_vocab, llama_c.llama_token) callconv(.c) [*c]const u8,
-    llama_vocab_eos: *const fn (?*const llama_c.llama_vocab) callconv(.c) llama_c.llama_token,
+    llama_log_set: *const fn (ggml.types.ggml_log_callback, OptP) callconv(.c) void,
+    llama_model_default_params: *const fn () callconv(.c) llama.api.types.llama_model_params,
+    llama_model_load_from_file: *const fn ([*:0]const u8, llama.api.types.llama_model_params) callconv(.c) ?*llama.api.types.llama_model,
+    llama_model_free: *const fn (?*llama.api.types.llama_model) callconv(.c) void,
+    llama_context_default_params: *const fn () callconv(.c) llama.api.types.llama_context_params,
+    llama_init_from_model: *const fn (?*llama.api.types.llama_model, llama.api.types.llama_context_params) callconv(.c) ?*llama.api.types.llama_context,
+    llama_free: *const fn (?*llama.api.types.llama_context) callconv(.c) void,
+    llama_get_logits_ith: *const fn (?*llama.api.types.llama_context, i32) callconv(.c) ?[*]f32,
+    llama_get_embeddings_ith: *const fn (?*llama.api.types.llama_context, i32) callconv(.c) ?[*]f32,
+    llama_get_memory: *const fn (?*const llama.api.types.llama_context) callconv(.c) llama.api.types.llama_memory_t,
+    llama_memory_clear: *const fn (llama.api.types.llama_memory_t, bool) callconv(.c) void,
+    llama_model_n_embd: *const fn (?*const llama.api.types.llama_model) callconv(.c) i32,
+    llama_model_n_embd_inp: *const fn (?*const llama.api.types.llama_model) callconv(.c) i32,
+    llama_model_get_vocab: *const fn (?*const llama.api.types.llama_model) callconv(.c) ?*const llama.api.types.llama_vocab,
+    llama_vocab_n_tokens: *const fn (?*const llama.api.types.llama_vocab) callconv(.c) i32,
+    llama_vocab_get_text: *const fn (?*const llama.api.types.llama_vocab, llama.api.types.llama_token) callconv(.c) [*c]const u8,
+    llama_vocab_eos: *const fn (?*const llama.api.types.llama_vocab) callconv(.c) llama.api.types.llama_token,
     // full duplex: the harness drives the backbone with embedding rows
-    llama_batch_ext_init: *const fn (?*llama_c.llama_context) callconv(.c) ?*llama_c.struct_llama_batch_ext,
-    llama_batch_ext_free: *const fn (?*llama_c.struct_llama_batch_ext) callconv(.c) void,
-    llama_batch_ext_add_embd: *const fn (?*llama_c.struct_llama_batch_ext, llama_c.llama_seq_id, llama_c.struct_llama_embd) callconv(.c) i32,
-    llama_batch_ext_set_pos: *const fn (?*llama_c.struct_llama_batch_ext, i32, [*c]const llama_c.llama_pos) callconv(.c) bool,
-    llama_batch_ext_set_output_embd: *const fn (?*llama_c.struct_llama_batch_ext, i32, bool) callconv(.c) bool,
-    llama_process: *const fn (?*llama_c.llama_context, llama_c.enum_llama_process_type, ?*llama_c.struct_llama_batch_ext) callconv(.c) i32,
+    llama_batch_ext_init: *const fn (?*llama.api.types.llama_context) callconv(.c) ?*llama.api.types.llama_batch_ext,
+    llama_batch_ext_free: *const fn (?*llama.api.types.llama_batch_ext) callconv(.c) void,
+    llama_batch_ext_add_embd: *const fn (?*llama.api.types.llama_batch_ext, llama.api.types.llama_seq_id, llama.api.types.llama_embd) callconv(.c) i32,
+    llama_batch_ext_set_pos: *const fn (?*llama.api.types.llama_batch_ext, i32, [*c]const llama.api.types.llama_pos) callconv(.c) bool,
+    llama_batch_ext_set_output_embd: *const fn (?*llama.api.types.llama_batch_ext, i32, bool) callconv(.c) bool,
+    llama_process: *const fn (?*llama.api.types.llama_context, llama.api.types.llama_process_type, ?*llama.api.types.llama_batch_ext) callconv(.c) i32,
 };
 
 /// The port's definition of `name`: libmtmd's three files, then libllama's
@@ -261,7 +267,7 @@ fn flush() void {
     w().flush() catch {};
 }
 
-fn logCb(level: llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(level: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     print("[log {d}] {s}", .{ level, std.mem.span(@as([*:0]const u8, @ptrCast(text))) });
     flush();
 }
@@ -279,20 +285,20 @@ fn hashF32(p: ?[*]const f32, n: usize) u64 {
 var node_mode = false;
 
 /// Every node the encoder computes: what it is and a hash of what it holds.
-fn cbEval(t: [*c]llama_c.struct_ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
+fn cbEval(t: [*c]ggml.types.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
     if (ask) return true;
-    const tensor: *llama_c.struct_ggml_tensor = t;
-    const nbytes = llama_c.ggml_nbytes(tensor);
+    const tensor: *ggml.types.ggml_tensor = t;
+    const nbytes = reference.c("ggml_nbytes")(tensor);
     var h: u64 = 0;
     if (nbytes > 0 and tensor.buffer != null) {
         const buf = std.heap.c_allocator.alloc(u8, nbytes) catch return true;
         defer std.heap.c_allocator.free(buf);
-        llama_c.ggml_backend_tensor_get(tensor, buf.ptr, 0, nbytes);
+        reference.c("ggml_backend_tensor_get")(tensor, buf.ptr, 0, nbytes);
         h = hashBytes(buf);
     }
     print("node {s} {s} {s} [{d},{d},{d},{d}] {x:0>16}\n", .{
-        std.mem.sliceTo(&tensor.name, 0), std.mem.span(llama_c.ggml_op_desc(tensor)), std.mem.span(llama_c.ggml_type_name(tensor.type)),
-        tensor.ne[0],                     tensor.ne[1],                               tensor.ne[2],
+        std.mem.sliceTo(&tensor.name, 0), std.mem.span(reference.c("ggml_op_desc")(tensor)), std.mem.span(reference.c("ggml_type_name")(tensor.type)),
+        tensor.ne[0],                     tensor.ne[1],                                      tensor.ne[2],
         tensor.ne[3],                     h,
     });
     return true;
@@ -371,8 +377,8 @@ const Ctx = struct {
     a: std.mem.Allocator,
     api: *const Api,
     mctx: P,
-    model: *llama_c.llama_model,
-    lctx: ?*llama_c.llama_context,
+    model: *llama.api.types.llama_model,
+    lctx: ?*llama.api.types.llama_context,
 };
 
 fn dumpChunks(x: *const Ctx, chunks: P) void {
@@ -470,7 +476,7 @@ fn encodeChunks(x: *const Ctx, chunks: P) void {
 fn evalChunks(x: *const Ctx, chunks: P) void {
     const api = x.api;
     const lctx = x.lctx orelse return;
-    var n_past: llama_c.llama_pos = 0;
+    var n_past: llama.api.types.llama_pos = 0;
     const rc = api.mtmd_helper_eval_chunks(x.mctx, lctx, chunks, 0, 0, 512, true, &n_past);
     print("eval rc {d} n_past {d}", .{ rc, n_past });
     if (rc == 0) {
@@ -506,7 +512,7 @@ fn decodeMediaChunks(x: *const Ctx, chunks: P) void {
         if (api.mtmd_input_chunk_get_type(ch) == 0) continue;
         if (api.mtmd_encode_chunk(x.mctx, ch) != 0) continue;
         api.llama_memory_clear(api.llama_get_memory(lctx), true);
-        var new_n_past: llama_c.llama_pos = -1;
+        var new_n_past: llama.api.types.llama_pos = -1;
         print("decode-chunk {d}\n", .{i});
         const rc = api.mtmd_helper_decode_image_chunk(x.mctx, lctx, ch, api.mtmd_get_output_embd(x.mctx), 3, 0, 5, &new_n_past, postDecode, null);
         print("decode-chunk {d} rc {d} n_past {d}\n", .{ i, rc, new_n_past });
@@ -517,10 +523,10 @@ fn decodeMediaChunks(x: *const Ctx, chunks: P) void {
 /// `mtmd_get_memory_usage` (C++ linkage upstream, so the reference is
 /// reached through `testing/harness/mtmd_mem_ref.cpp`): per device, the image token
 /// budget and whether the image decodes non-causally.
-extern fn ref_mtmd_get_memory_usage(fname: [*:0]const u8, params: mtmd_port.mtmd.ContextParams, devs: [*]llama_c.ggml_backend_dev_t, sizes: [*]usize, cap: c_int, image_max_tokens: *c_int, use_non_causal: *bool) c_int;
+extern fn ref_mtmd_get_memory_usage(fname: [*:0]const u8, params: mtmd_port.mtmd.ContextParams, devs: [*]ggml.backend.ggml_backend_dev_t, sizes: [*]usize, cap: c_int, image_max_tokens: *c_int, use_non_causal: *bool) c_int;
 
 fn memoryUsage(port: bool, fname: [*:0]const u8, params: mtmd_port.mtmd.ContextParams) void {
-    var devs: [16]llama_c.ggml_backend_dev_t = undefined;
+    var devs: [16]ggml.backend.ggml_backend_dev_t = undefined;
     var sizes: [16]usize = undefined;
     var n: usize = 0;
     var imt: c_int = 0;
@@ -543,7 +549,7 @@ fn memoryUsage(port: bool, fname: [*:0]const u8, params: mtmd_port.mtmd.ContextP
     print("memory-usage n {d} image_max_tokens {d} non_causal {}", .{ n, imt, nc });
     // the weights are keyed by their buffer type's device, which
     // is null for the CPU buffer type (ggml-cpu.cpp's FIXME): name it so
-    for (0..@min(n, devs.len)) |k| print(" {s}={d}", .{ if (devs[k] != null) std.mem.span(llama_c.ggml_backend_dev_name(devs[k])) else "(null)", sizes[k] });
+    for (0..@min(n, devs.len)) |k| print(" {s}={d}", .{ if (devs[k] != null) std.mem.span(reference.c("ggml_backend_dev_name")(devs[k])) else "(null)", sizes[k] });
     print("\n", .{});
     flush();
 }
@@ -935,7 +941,7 @@ fn runTtsPromptRef(x: *const Ctx, modality: []const u8, steps: c_int, prompt: [:
 
 /// Chatterbox's backbone token at step `s`: speech tokens, a text
 /// token (decoded, but no speech code) at step 2, the end of speech at 5.
-fn cbxToken(x: *const Ctx, s: c_int) llama_c.llama_token {
+fn cbxToken(x: *const Ctx, s: c_int) llama.api.types.llama_token {
     if (s == 5) return x.api.llama_vocab_eos(x.api.llama_model_get_vocab(x.model));
     if (s == 2) return tokenOf(x, "h");
     return tokenOf(x, "<|speech_0|>") + 5 * s + 3;
@@ -976,9 +982,9 @@ fn runTtsPromptRefLang(x: *const Ctx, modality: []const u8, steps: c_int, prompt
     }
     // chatterbox's multilingual cfg mixes into the last logits row
     if (cbx) print("tts prompt logits {x:0>16}\n", .{hashF32(api.llama_get_logits_ith(lctx, -1), n_vocab)});
-    var codec_0: llama_c.llama_token = -1;
+    var codec_0: llama.api.types.llama_token = -1;
     if (qwen) {
-        var t: llama_c.llama_token = 0;
+        var t: llama.api.types.llama_token = 0;
         while (t < api.llama_vocab_n_tokens(vocab)) : (t += 1) {
             if (std.mem.eql(u8, std.mem.span(@as([*:0]const u8, @ptrCast(api.llama_vocab_get_text(vocab, t)))), "<|codec_0|>")) {
                 codec_0 = t;
@@ -990,7 +996,7 @@ fn runTtsPromptRefLang(x: *const Ctx, modality: []const u8, steps: c_int, prompt
     var h: ?[*]const f32 = api.llama_get_embeddings_ith(lctx, -1);
     var s: c_int = 0;
     while (s < steps) : (s += 1) {
-        const sampled: llama_c.llama_token = if (qwen) codec_0 + 7 * (s + 1) else if (soprano) 10 + s else if (cbx) cbxToken(x, s) else -1;
+        const sampled: llama.api.types.llama_token = if (qwen) codec_0 + 7 * (s + 1) else if (soprano) 10 + s else if (cbx) cbxToken(x, s) else -1;
         var h_next: ?[*]const f32 = null;
         var stop = false;
         rc = api.mtmd_helper_gen_audio_step_gen(gen, sampled, h, &h_next, &stop);
@@ -1012,10 +1018,10 @@ fn runTtsPromptRefLang(x: *const Ctx, modality: []const u8, steps: c_int, prompt
 // audio streams, gen state and the soundtrack of a video
 
 /// The token whose text is `text`, -1 if the vocabulary has none.
-fn tokenOf(x: *const Ctx, text: []const u8) llama_c.llama_token {
+fn tokenOf(x: *const Ctx, text: []const u8) llama.api.types.llama_token {
     const api = x.api;
     const vocab = api.llama_model_get_vocab(x.model);
-    var t: llama_c.llama_token = 0;
+    var t: llama.api.types.llama_token = 0;
     while (t < api.llama_vocab_n_tokens(vocab)) : (t += 1) {
         if (std.mem.eql(u8, std.mem.span(@as([*:0]const u8, @ptrCast(api.llama_vocab_get_text(vocab, t)))), text)) return t;
     }
@@ -1033,7 +1039,7 @@ const StreamScript = struct {
     text_len: usize = 0, // text tokens of a chunk before <|text_end|>
     mid_flush: usize = 0, // a flush(false) after this many samples
     no_end: bool = false, // leave the stream open, no flush(true)
-    bad_token: ?llama_c.llama_token = null, // pass this after the first rows
+    bad_token: ?llama.api.types.llama_token = null, // pass this after the first rows
 };
 
 /// Feeds PCM to a stream in pieces and prints every step: its return value,
@@ -1044,7 +1050,7 @@ fn runStream(x: *const Ctx, sc: StreamScript) void {
     const api = x.api;
     var sp = api.mtmd_audio_stream_params_default();
     sp.step_ms = sc.step_ms;
-    const prompt = [_]llama_c.llama_token{ 11, 12, 13, 14 };
+    const prompt = [_]llama.api.types.llama_token{ 11, 12, 13, 14 };
     if (sc.prompted) {
         sp.prompt = &prompt;
         sp.n_prompt = prompt.len;
@@ -1064,7 +1070,7 @@ fn runStream(x: *const Ctx, sc: StreamScript) void {
     var piece = sc.piece;
     var flushed = false;
     var mid_done = sc.mid_flush == 0;
-    var tok: llama_c.llama_token = -1;
+    var tok: llama.api.types.llama_token = -1;
     var n_text: usize = 0;
     var bad_sent = false;
     var it: usize = 0;
@@ -1111,7 +1117,7 @@ fn runStream(x: *const Ctx, sc: StreamScript) void {
             tok = text_end;
             n_text = 0;
         } else {
-            tok = 20 + @as(llama_c.llama_token, @intCast(it % 7));
+            tok = 20 + @as(llama.api.types.llama_token, @intCast(it % 7));
             n_text += 1;
         }
     }
@@ -1125,7 +1131,7 @@ fn runStreams(x: *const Ctx, sizes: []const u8) !void {
     const api = x.api;
     const dp = api.mtmd_audio_stream_params_default();
     print("stream support {} default step_ms {d} prompt_null {} n_prompt {d}\n", .{ api.mtmd_support_audio_stream(x.mctx), dp.step_ms, dp.prompt == null, dp.n_prompt });
-    var bias: [8]llama_c.llama_logit_bias = undefined;
+    var bias: [8]llama.api.types.llama_logit_bias = undefined;
     const n_bias = api.mtmd_helper_audio_stream_get_logit_bias(x.mctx, x.model, &bias, bias.len);
     print("stream bias {d}\n", .{n_bias});
     for (bias[0..@intCast(@min(n_bias, 8))]) |b| print("bias {d} {x}\n", .{ b.token, @as(u32, @bitCast(b.bias)) });
@@ -1163,7 +1169,7 @@ fn runStreams(x: *const Ctx, sizes: []const u8) !void {
         runStream(x, .{ .label = "long", .n = 1400000, .piece = 16000 });
         const s = api.mtmd_audio_stream_params_default();
         var bad = s;
-        const p = [_]llama_c.llama_token{1};
+        const p = [_]llama.api.types.llama_token{1};
         bad.prompt = &p;
         bad.n_prompt = 1;
         print("prompted voxtral {}\n", .{api.mtmd_audio_stream_init(x.mctx, bad) == null});
@@ -1341,8 +1347,8 @@ fn runDuplex(x: *const Ctx, n_frames: c_int) void {
     @memset(fb, 0.0);
     const row = x.a.alloc(f32, n_embd) catch return;
     defer x.a.free(row);
-    var tok: llama_c.llama_token = -1;
-    var p: llama_c.llama_pos = 0;
+    var tok: llama.api.types.llama_token = -1;
+    var p: llama.api.types.llama_pos = 0;
     while (true) : (p += 1) {
         const r = api.mtmd_audio_stream_step(s, tok);
         if (r != 1) {
@@ -1352,11 +1358,11 @@ fn runDuplex(x: *const Ctx, n_frames: c_int) void {
         const e = api.mtmd_audio_stream_get_output_embd(s).?;
         for (row, 0..) |*v, i| v.* = e[i] + fb[i];
         const b = api.llama_batch_ext_init(lctx);
-        const emb: llama_c.struct_llama_embd = .{ .data = row.ptr, .n_rows = 1, .n_embd = n_embd };
+        const emb: llama.api.types.llama_embd = .{ .data = row.ptr, .n_rows = 1, .n_embd = n_embd };
         const idx = api.llama_batch_ext_add_embd(b, 0, emb);
         _ = api.llama_batch_ext_set_pos(b, idx, &p);
         _ = api.llama_batch_ext_set_output_embd(b, idx, true);
-        const rc = api.llama_process(lctx, llama_c.LLAMA_PROCESS_TYPE_DECODE, b);
+        const rc = api.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, b);
         api.llama_batch_ext_free(b);
         if (idx < 0 or rc != 0) {
             print("duplex decode failed at {d}\n", .{p});
@@ -1430,7 +1436,7 @@ fn runTtsStream(x: *const Ctx, modality: []const u8, out_type: mtmd_port.helper_
     };
     var s: c_int = 0;
     while (s < steps) : (s += 1) {
-        const sampled: llama_c.llama_token = if (qwen) codec_0 + 7 * (s + 1) else if (soprano) 10 + s else if (cbx) cbxToken(x, s) else -1;
+        const sampled: llama.api.types.llama_token = if (qwen) codec_0 + 7 * (s + 1) else if (soprano) 10 + s else if (cbx) cbxToken(x, s) else -1;
         var h_next: ?[*]const f32 = null;
         var stop = false;
         rc = api.mtmd_helper_gen_audio_step_gen(gen, sampled, h, &h_next, &stop);
@@ -1460,7 +1466,7 @@ fn runLfm3aContinue(x: *const Ctx) void {
     const t_audio = tokenOf(x, "<|audio_start|>");
     const t_mixed = tokenOf(x, "<|mixed_start|>");
     const modes = [_]mtmd_port.helper_gen.OutMode{ .auto, .auto, .text, .audio, .mixed };
-    const scripts = [_][]const llama_c.llama_token{
+    const scripts = [_][]const llama.api.types.llama_token{
         &.{ 30, 31, t_audio, 0, 0, 0, 0, 30, t_end },
         &.{ 30, t_mixed, 31, 32, 33, 34, 35, 36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 37, t_end, 0, 0, t_im_end },
         &.{ 30, 31, 32, 33, t_im_end },
@@ -1622,7 +1628,7 @@ pub fn main(init: std.process.Init) !u8 {
     out_writer = out_file.writer(g_io, &out_buf);
     defer flush();
 
-    llama_c.ggml_log_set(logCb, null);
+    reference.c("ggml_log_set")(logCb, null);
     api.llama_log_set(logCb, null);
     api.mtmd_helper_log_set(logCb, null); // and libmtmd's
 
@@ -1700,10 +1706,10 @@ pub fn main(init: std.process.Init) !u8 {
     // n_ctx_seq there is (llama-context.cpp:430 @171527522 pads to 256), so
     // the backbone is loaded again claiming 1024.
     if (std.mem.eql(u8, modality, "tts-yue2") or std.mem.eql(u8, modality, "tts-music3")) {
-        var ov: [2]llama_c.struct_llama_model_kv_override = @splat(std.mem.zeroes(llama_c.struct_llama_model_kv_override));
+        var ov: [2]llama.api.types.llama_model_kv_override = @splat(std.mem.zeroes(llama.api.types.llama_model_kv_override));
         const key = "qwen3.context_length";
         @memcpy(ov[0].key[0..key.len], key);
-        ov[0].tag = llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
+        ov[0].tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_INT;
         ov[0].unnamed_0.val_i64 = 1024;
         var mpl = mp;
         mpl.kv_overrides = &ov;

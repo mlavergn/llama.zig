@@ -97,7 +97,7 @@ def emit(cxx, zig):
             out.append("    " + v)
         elif kind == "tensor":
             name, comment = v
-            out.append(f"    {name}: ?*mod.impl.llama_c.ggml_tensor = null," + (f" {comment}" if comment else ""))
+            out.append(f"    {name}: ?*ggml.types.ggml_tensor = null," + (f" {comment}" if comment else ""))
         else:
             ty, name = v
             out.append(f"    {name}: {ZIG_NAME[ty]} = .{{}},")
@@ -155,10 +155,10 @@ for kind, v in members:
             out.append("")
             out.extend(pending)
             pending = []
-        out.append(f"    {name}: ?*mod.impl.llama_c.ggml_tensor = null," + (f" {comment}" if comment else ""))
+        out.append(f"    {name}: ?*ggml.types.ggml_tensor = null," + (f" {comment}" if comment else ""))
         mnames.add(name)
         morder.append(name)
-for name in re.findall(r"^\s+(\w+): \?\*mod\.impl\.llama_c\.ggml_tensor", mold, re.M):
+for name in re.findall(r"^\s+(\w+): \?\*ggml\.types\.ggml_tensor", mold, re.M):
     if name not in mnames:
         sys.exit(f"gen-layer: Model.{name} exists in {OUT} but not in {HDR}")
 src = mhead + MBEGIN + "\n" + "\n".join(out) + "\n" + MEND + mtail

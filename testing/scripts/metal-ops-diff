@@ -19,10 +19,9 @@
 # otherwise never dispatched. Measured: dropping the split from that
 # CONV_2D dispatch passed the first pass and failed only this one.
 #
-# METAL_OPS_PORT_LIB names another port library, for a private build.
 #
 # Usage: testing/scripts/metal-ops-diff
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast
 #             cd llama.cpp.zmake && zig build lib --release=fast
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -31,24 +30,25 @@ cd "$ROOT" || exit 2
 . "$ROOT/testing/scripts/check-reference-pin"
 
 REF_LIB=llama.cpp.zmake/zig-out/lib/libggml.a
-PORT_LIB="${METAL_OPS_PORT_LIB:-zig-out/lib/libggml.a}"
 [ -f "$REF_LIB" ] || { echo "missing $REF_LIB -- run 'make -C llama.cpp.zmake lib'" >&2; exit 2; }
-[ -f "$PORT_LIB" ] || { echo "missing $PORT_LIB -- run 'zig build reference --release=fast'" >&2; exit 2; }
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+# The port is compiled into each driver from source (testing/scripts/platform-libs,
+# `port_exe`).
+. testing/scripts/platform-libs
+
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 
-build() {
-    zig cc -mcpu=baseline testing/harness/metal_ops_dump.c -o "$1" -std=c11 -w -O2 \
-        -I llama.cpp/ggml/include -I llama.cpp/ggml/src "$2" \
-        -lc++ -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
-        -F "$SDK/System/Library/Frameworks" 2>"$tmp/cc.log" \
-        || { echo "FAIL: could not link against $2" >&2; tail -20 "$tmp/cc.log" >&2; exit 1; }
-}
-build "$tmp/ref" "$REF_LIB"
-build "$tmp/port" "$PORT_LIB"
+FW=(-lc++ -framework Foundation -framework Metal -framework MetalKit -framework Accelerate
+    -F "$SDK/System/Library/Frameworks")
+zig cc -mcpu=baseline testing/harness/metal_ops_dump.c -o "$tmp/ref" -std=c11 -w -O2 \
+    -I llama.cpp/ggml/include -I llama.cpp/ggml/src "$REF_LIB" "${FW[@]}" 2>"$tmp/cc.log" \
+    || { echo "FAIL: could not link against $REF_LIB" >&2; tail -20 "$tmp/cc.log" >&2; exit 1; }
+port_exe "$tmp/port" ggml -mcpu baseline -OReleaseFast -I llama.cpp/ggml/include -I llama.cpp/ggml/src \
+    -cflags -std=c11 -w -O2 -- testing/harness/metal_ops_dump.c "${FW[@]}" 2>"$tmp/cc.log" \
+    || { echo "FAIL: could not build the port side" >&2; tail -20 "$tmp/cc.log" >&2; exit 1; }
 
 # One pass: the reference twice, then the port. $1 names the pass's files,
 # $2 is the harness's argument (empty for all cases), the rest is a prefix

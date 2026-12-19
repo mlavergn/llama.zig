@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_command_r`'s `load_arch_hparams` (models/command-r.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -114,9 +115,9 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
-            ffn_inp = llama.impl.llama_c.ggml_get_rows(ctx, ffn_inp, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
+            ffn_inp = ggml.ops.ggml_get_rows(ctx, ffn_inp, inp_out_ids);
         }
         const attn_out = cur;
 
@@ -126,8 +127,8 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             b.cb(cur, "ffn_out", il);
         }
         // The residual, the feed-forward and the attention, added together.
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, attn_out);
+        cur = ggml.ops.ggml_add(ctx, cur, inpL);
+        cur = ggml.ops.ggml_add(ctx, cur, attn_out);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
@@ -146,7 +147,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     cur = b.buildLoraMm(model.output.?, cur);
 
     if (f_logit_scale != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, f_logit_scale);
+        cur = ggml.ops.ggml_scale(ctx, cur, f_logit_scale);
     }
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

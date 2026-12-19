@@ -8,7 +8,7 @@
 # on random blocks at eight lengths. The reference is `arch/x86/quants.c`
 # compiled here with every unmangled export renamed to `ref_*` -- the `-D`
 # rename `testing/scripts/repack-diff` uses -- with llama.cpp.zmake's Windows
-# defines, so both link into one process against the port's `ggml.lib`.
+# defines, so both link into one process against the port, compiled with them from source.
 # `ops-diff` reaches each kernel through one `mul_mat` per type; this names
 # the kernel.
 #
@@ -33,7 +33,7 @@ out="$ROOT/zig-out/x86-quants/$X86_CPU"
 mkdir -p "$out"
 
 port_flags=(--release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU")
-zig build reference "${port_flags[@]}" -p "$out/port" \
+testing/scripts/sync-build reference "${port_flags[@]}" -p "$out/port" \
     || { echo "FAIL: could not build the x86 port" >&2; exit 1; }
 
 # llama.cpp.zmake's flags for a ggml-cpu C source on Windows: its defines,
@@ -75,7 +75,11 @@ for src in "${SRCS[@]}"; do
 done
 
 exe="$out/x86_quants_diff.exe"
-"${CC[@]}" testing/harness/x86_quants_diff.c "${REF_OBJS[@]}" "$out/port/lib/ggml.lib" -o "$exe" -lc++ \
+# The harness and the port compiled together from source, for the target
+# (`port_exe`); the renamed reference objects beside them.
+. "$ROOT/testing/scripts/platform-libs"
+GATE_LIBDIR="$out/port/lib" port_exe "$exe" ggml -target "$TARGET" -mcpu "$X86_CPU" -OReleaseFast \
+    -cflags "${CC[@]:5}" -- testing/harness/x86_quants_diff.c "${REF_OBJS[@]}" \
     || { echo "FAIL: could not link the harness" >&2; exit 1; }
 [ -n "${X86_BUILD_ONLY:-}" ] && { echo "built $exe"; exit 0; }
 

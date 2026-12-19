@@ -56,9 +56,9 @@ fn absMax(srcv: *const [8]ggml.cpu.quants.arch.neon.f32x4) f32 {
 /// - `vy`: destination, `k / 32` blocks.
 /// - `k`: element count; must be a multiple of `QK8_0`.
 pub fn quantize_row_q8_0(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    comptime std.debug.assert(ggml.impl.ggml_c.QK8_0 == 32);
-    std.debug.assert(@rem(k, ggml.impl.ggml_c.QK8_0) == 0);
-    const nb: usize = @intCast(@divTrunc(k, ggml.impl.ggml_c.QK8_0));
+    comptime std.debug.assert(ggml.quants.blocks.QK8_0 == 32);
+    std.debug.assert(@rem(k, ggml.quants.blocks.QK8_0) == 0);
+    const nb: usize = @intCast(@divTrunc(k, ggml.quants.blocks.QK8_0));
 
     const y: [*]ggml.quants.blocks.Q8_0 = @ptrCast(@alignCast(vy.?));
 
@@ -97,8 +97,8 @@ pub fn quantize_row_q8_0(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c)
 /// - `vy`: destination, `k / 32` blocks.
 /// - `k`: element count; must be a multiple of `QK8_1`.
 pub fn quantize_row_q8_1(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    std.debug.assert(@rem(k, ggml.impl.ggml_c.QK8_1) == 0);
-    const nb: usize = @intCast(@divTrunc(k, ggml.impl.ggml_c.QK8_1));
+    std.debug.assert(@rem(k, ggml.quants.blocks.QK8_1) == 0);
+    const nb: usize = @intCast(@divTrunc(k, ggml.quants.blocks.QK8_1));
 
     const y: [*]ggml.quants.blocks.Q8_1 = @ptrCast(@alignCast(vy.?));
 

@@ -43,23 +43,102 @@ const std = @import("std");
 const input_tensor_order = @import("input_tensor_order.zig");
 const llama = @import("llama");
 const derive_hadamard = @import("derive_hadamard.zig");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
+/// The reference's side, for the functions that take a side as a namespace
+/// (`A`, `S`, `MA`): its C functions by name, typed as the port declares them.
+const Ref = struct {
+    pub const llama_batch_ext_add_embd = reference.c("llama_batch_ext_add_embd");
+    pub const llama_batch_ext_add_token = reference.c("llama_batch_ext_add_token");
+    pub const llama_batch_ext_clear = reference.c("llama_batch_ext_clear");
+    pub const llama_batch_ext_free = reference.c("llama_batch_ext_free");
+    pub const llama_batch_ext_init = reference.c("llama_batch_ext_init");
+    pub const llama_batch_ext_set_embd_state = reference.c("llama_batch_ext_set_embd_state");
+    pub const llama_batch_ext_set_output_embd = reference.c("llama_batch_ext_set_output_embd");
+    pub const llama_batch_ext_set_output_logits = reference.c("llama_batch_ext_set_output_logits");
+    pub const llama_batch_ext_set_pos = reference.c("llama_batch_ext_set_pos");
+    pub const llama_decode = reference.c("llama_decode");
+    pub const llama_encode = reference.c("llama_encode");
+    pub const llama_free = reference.c("llama_free");
+    pub const llama_get_causal_attn = reference.c("llama_get_causal_attn");
+    pub const llama_get_embeddings = reference.c("llama_get_embeddings");
+    pub const llama_get_embeddings_ith = reference.c("llama_get_embeddings_ith");
+    pub const llama_get_embeddings_nextn_rows = reference.c("llama_get_embeddings_nextn_rows");
+    pub const llama_get_embeddings_seq = reference.c("llama_get_embeddings_seq");
+    pub const llama_get_logits = reference.c("llama_get_logits");
+    pub const llama_get_logits_ith = reference.c("llama_get_logits_ith");
+    pub const llama_get_memory = reference.c("llama_get_memory");
+    pub const llama_init_from_model = reference.c("llama_init_from_model");
+    pub const llama_memory_can_shift = reference.c("llama_memory_can_shift");
+    pub const llama_memory_clear = reference.c("llama_memory_clear");
+    pub const llama_memory_seq_add = reference.c("llama_memory_seq_add");
+    pub const llama_memory_seq_cp = reference.c("llama_memory_seq_cp");
+    pub const llama_memory_seq_keep = reference.c("llama_memory_seq_keep");
+    pub const llama_memory_seq_pos_max = reference.c("llama_memory_seq_pos_max");
+    pub const llama_memory_seq_pos_min = reference.c("llama_memory_seq_pos_min");
+    pub const llama_memory_seq_rm = reference.c("llama_memory_seq_rm");
+    pub const llama_model_has_decoder = reference.c("llama_model_has_decoder");
+    pub const llama_model_has_encoder = reference.c("llama_model_has_encoder");
+    pub const llama_model_meta_val_str = reference.c("llama_model_meta_val_str");
+    pub const llama_model_n_embd = reference.c("llama_model_n_embd");
+    pub const llama_model_n_embd_inp = reference.c("llama_model_n_embd_inp");
+    pub const llama_model_n_embd_out = reference.c("llama_model_n_embd_out");
+    pub const llama_model_n_layer = reference.c("llama_model_n_layer");
+    pub const llama_model_rope_type = reference.c("llama_model_rope_type");
+    pub const llama_n_batch = reference.c("llama_n_batch");
+    pub const llama_n_ctx = reference.c("llama_n_ctx");
+    pub const llama_n_ctx_seq = reference.c("llama_n_ctx_seq");
+    pub const llama_n_rs_seq = reference.c("llama_n_rs_seq");
+    pub const llama_n_seq_max = reference.c("llama_n_seq_max");
+    pub const llama_n_threads = reference.c("llama_n_threads");
+    pub const llama_n_threads_batch = reference.c("llama_n_threads_batch");
+    pub const llama_n_ubatch = reference.c("llama_n_ubatch");
+    pub const llama_perf_context = reference.c("llama_perf_context");
+    pub const llama_pooling_type = reference.c("llama_pooling_type");
+    pub const llama_process = reference.c("llama_process");
+    pub const llama_set_causal_attn = reference.c("llama_set_causal_attn");
+    pub const llama_set_ctx_state_src = reference.c("llama_set_ctx_state_src");
+    pub const llama_set_embeddings = reference.c("llama_set_embeddings");
+    pub const llama_set_embeddings_nextn = reference.c("llama_set_embeddings_nextn");
+    pub const llama_set_embeddings_nextn_dev = reference.c("llama_set_embeddings_nextn_dev");
+    pub const llama_set_embeddings_nextn_rows = reference.c("llama_set_embeddings_nextn_rows");
+    pub const llama_state_get_data = reference.c("llama_state_get_data");
+    pub const llama_state_get_size = reference.c("llama_state_get_size");
+    pub const llama_state_load_file = reference.c("llama_state_load_file");
+    pub const llama_state_save_file = reference.c("llama_state_save_file");
+    pub const llama_state_seq_get_data = reference.c("llama_state_seq_get_data");
+    pub const llama_state_seq_get_data_ext = reference.c("llama_state_seq_get_data_ext");
+    pub const llama_state_seq_get_size = reference.c("llama_state_seq_get_size");
+    pub const llama_state_seq_get_size_ext = reference.c("llama_state_seq_get_size_ext");
+    pub const llama_state_seq_load_file = reference.c("llama_state_seq_load_file");
+    pub const llama_state_seq_save_file = reference.c("llama_state_seq_save_file");
+    pub const llama_state_seq_set_data = reference.c("llama_state_seq_set_data");
+    pub const llama_state_seq_set_data_ext = reference.c("llama_state_seq_set_data_ext");
+    pub const llama_state_set_data = reference.c("llama_state_set_data");
+};
 
 /// `llama_batch_ext_set_pool_span`, `llama_batch_ext_set_pool_span_type`
-/// and `llama_get_embeddings_pool_span` in `libllama-ref.a`, which
+/// and `llama_get_embeddings_pool_span` in `llama-ref.o`, which
 /// `llama-ext.h` declares with C++ linkage: the names are `nm`'s (the enum
 /// is passed as its `unsigned int`).
-extern fn _Z29llama_batch_ext_set_pool_spanP15llama_batch_extii(b: ?*llama.impl.llama_c.struct_llama_batch_ext, idx: i32, span: i32) bool;
-extern fn _Z34llama_batch_ext_set_pool_span_typeP15llama_batch_exti20llama_pool_span_type(b: ?*llama.impl.llama_c.struct_llama_batch_ext, span: i32, ty: c_uint) bool;
-extern fn _Z30llama_get_embeddings_pool_spanP13llama_contexti(ctx: ?*llama.impl.llama_c.struct_llama_context, span: i32) ?[*]f32;
+extern fn _Z29llama_batch_ext_set_pool_spanP15llama_batch_extii(b: ?*llama.api.types.llama_batch_ext, idx: i32, span: i32) bool;
+extern fn _Z34llama_batch_ext_set_pool_span_typeP15llama_batch_exti20llama_pool_span_type(b: ?*llama.api.types.llama_batch_ext, span: i32, ty: c_uint) bool;
+extern fn _Z30llama_get_embeddings_pool_spanP13llama_contexti(ctx: ?*llama.api.types.llama_context, span: i32) ?[*]f32;
 
 /// `llama_model_set_attn_rot` and `llama_memory_get_buffers` in
-/// `libllama-ref.a`, both `llama-ext.h`'s, so C++ linkage: the names are
+/// `llama-ref.o`, both `llama-ext.h`'s, so C++ linkage: the names are
 /// `nm`'s. The second returns a `std::vector<ggml_backend_buffer_t>`, which
 /// the aarch64 and x86_64 ABIs return through a hidden pointer as they
 /// return any 24-byte struct; its storage is freed with `operator delete`.
-extern fn _Z24llama_model_set_attn_rotP11llama_modelb(model: ?*llama.impl.llama_c.struct_llama_model, value: bool) void;
-const StdVector = extern struct { begin: [*c]llama.impl.llama_c.ggml_backend_buffer_t, end: [*c]llama.impl.llama_c.ggml_backend_buffer_t, cap: [*c]llama.impl.llama_c.ggml_backend_buffer_t };
-extern fn _Z24llama_memory_get_buffersP14llama_memory_i(mem: llama.impl.llama_c.llama_memory_t) StdVector;
+extern fn _Z24llama_model_set_attn_rotP11llama_modelb(model: ?*llama.api.types.llama_model, value: bool) void;
+const StdVector = extern struct { begin: [*c]ggml.backend.ggml_backend_buffer_t, end: [*c]ggml.backend.ggml_backend_buffer_t, cap: [*c]ggml.backend.ggml_backend_buffer_t };
+extern fn _Z24llama_memory_get_buffersP14llama_memory_i(mem: llama.api.types.llama_memory_t) StdVector;
 extern fn _ZdlPv(p: ?*anyopaque) void;
 // The NextN, layer input and embedding row entry points are in
 // `llama.h`, so the reference's are `c.*`.
@@ -72,22 +151,22 @@ const layer_inp_archs = [_][]const u8{ "bailingmoe3", "deepseek4", "deepseek41",
 /// Both sides' `llama_memory_get_buffers`, as the buffer names and sizes
 /// in the order returned -- which is the buffers' address order, so only
 /// a count and a sorted multiset are compared.
-fn noteMemoryBuffers(comptime A: type, mem: llama.impl.llama_c.llama_memory_t) void {
+fn noteMemoryBuffers(comptime A: type, mem: llama.api.types.llama_memory_t) void {
     if (mem == null) return;
     var names: std.ArrayList([]const u8) = .empty;
     defer {
         for (names.items) |n| std.heap.c_allocator.free(n);
         names.deinit(std.heap.c_allocator);
     }
-    if (A == llama.impl.llama_c) {
+    if (A == Ref) {
         const v = _Z24llama_memory_get_buffersP14llama_memory_i(mem);
-        const n: usize = (@intFromPtr(v.end) - @intFromPtr(v.begin)) / @sizeOf(llama.impl.llama_c.ggml_backend_buffer_t);
-        for (0..n) |i| names.append(std.heap.c_allocator, std.fmt.allocPrint(std.heap.c_allocator, "{s}:{d}", .{ std.mem.span(llama.impl.llama_c.ggml_backend_buffer_name(v.begin[i])), llama.impl.llama_c.ggml_backend_buffer_get_size(v.begin[i]) }) catch unreachable) catch unreachable;
+        const n: usize = (@intFromPtr(v.end) - @intFromPtr(v.begin)) / @sizeOf(ggml.backend.ggml_backend_buffer_t);
+        for (0..n) |i| names.append(std.heap.c_allocator, std.fmt.allocPrint(std.heap.c_allocator, "{s}:{d}", .{ std.mem.span(reference.c("ggml_backend_buffer_name")(v.begin[i])), reference.c("ggml_backend_buffer_get_size")(v.begin[i]) }) catch unreachable) catch unreachable;
         if (v.begin != null) _ZdlPv(@ptrCast(v.begin));
     } else {
         const bufs = llama.api.context.llama_memory_get_buffers(mem, std.heap.c_allocator) catch unreachable;
         defer std.heap.c_allocator.free(bufs);
-        for (bufs) |buf| names.append(std.heap.c_allocator, std.fmt.allocPrint(std.heap.c_allocator, "{s}:{d}", .{ std.mem.span(llama.impl.llama_c.ggml_backend_buffer_name(buf)), llama.impl.llama_c.ggml_backend_buffer_get_size(buf) }) catch unreachable) catch unreachable;
+        for (bufs) |buf| names.append(std.heap.c_allocator, std.fmt.allocPrint(std.heap.c_allocator, "{s}:{d}", .{ std.mem.span(reference.c("ggml_backend_buffer_name")(buf)), reference.c("ggml_backend_buffer_get_size")(buf) }) catch unreachable) catch unreachable;
     }
     std.mem.sort([]const u8, names.items, {}, struct {
         fn lt(_: void, a: []const u8, b: []const u8) bool {
@@ -127,10 +206,10 @@ fn note(comptime fmt: []const u8, args: anytype) void {
     flushStream();
 }
 
-fn logCb(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(level: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     const r = rec orelse return;
     // A warning level is recorded, which the text alone cannot show.
-    if (level == llama.impl.llama_c.GGML_LOG_LEVEL_WARN) r.appendSlice(std.heap.c_allocator, "[W] ") catch unreachable;
+    if (level == ggml.types.GGML_LOG_LEVEL_WARN) r.appendSlice(std.heap.c_allocator, "[W] ") catch unreachable;
     r.appendSlice(std.heap.c_allocator, std.mem.span(@as([*:0]const u8, @ptrCast(text)))) catch unreachable;
 }
 
@@ -150,25 +229,25 @@ var scratch: std.ArrayList(u8) = .empty;
 /// under `n_rs_seq 4` hashed them, and on the GB10 the port then differed
 /// from itself run to run while every node that reads the output matched.
 /// Only the written prefix is hashed.
-fn writtenBytes(t: *const llama.impl.llama_c.ggml_tensor) usize {
-    const n = llama.impl.llama_c.ggml_nbytes(t);
+fn writtenBytes(t: *const ggml.types.ggml_tensor) usize {
+    const n = reference.c("ggml_nbytes")(t);
     // SSM_SCAN's result is `y` then K state snapshots, snapshot-major
     // (ggml.c:5729 @171527522), of which a ubatch shorter than K writes only
     // the first min(n_seq_tokens, K) -- mamba-base.cpp:255's `n_written`.
     // The rest is unwritten, so on the CPU it differs run to run.
-    if (t.op == llama.impl.llama_c.GGML_OP_SSM_SCAN) {
+    if (t.op == ggml.types.GGML_OP_SSM_SCAN) {
         const k: i64 = t.op_params[0];
-        const s: *const llama.impl.llama_c.ggml_tensor = t.src[0];
-        const x: *const llama.impl.llama_c.ggml_tensor = t.src[1];
-        const ids: *const llama.impl.llama_c.ggml_tensor = t.src[6];
+        const s: *const ggml.types.ggml_tensor = t.src[0];
+        const x: *const ggml.types.ggml_tensor = t.src[1];
+        const ids: *const ggml.types.ggml_tensor = t.src[6];
         const n_seq_tokens = x.ne[2];
         if (k <= 1 or n_seq_tokens >= k) return n;
-        const elems = llama.impl.llama_c.ggml_nelements(x) + n_seq_tokens * s.ne[0] * s.ne[1] * s.ne[2] * ids.ne[0];
+        const elems = reference.c("ggml_nelements")(x) + n_seq_tokens * s.ne[0] * s.ne[1] * s.ne[2] * ids.ne[0];
         return @intCast(elems * @sizeOf(f32));
     }
-    if (t.op != llama.impl.llama_c.GGML_OP_GATED_DELTA_NET) return n;
+    if (t.op != ggml.types.GGML_OP_GATED_DELTA_NET) return n;
     const k: i64 = t.op_params[0];
-    const v: *const llama.impl.llama_c.ggml_tensor = t.src[2];
+    const v: *const ggml.types.ggml_tensor = t.src[2];
     const s_v = v.ne[0];
     const h = v.ne[1];
     const n_tokens = v.ne[2];
@@ -185,10 +264,10 @@ fn writtenBytes(t: *const llama.impl.llama_c.ggml_tensor) usize {
 /// its index value folded in -- a row written to the wrong place still
 /// differs. The indexing is upstream's
 /// `ggml_compute_forward_set_rows_impl` (ops.cpp:5430 @cd959bae9).
-fn setRowsHash(t: *const llama.impl.llama_c.ggml_tensor) u64 {
-    const src0: *const llama.impl.llama_c.ggml_tensor = t.src[0];
-    const src1: *const llama.impl.llama_c.ggml_tensor = t.src[1];
-    const rs = llama.impl.llama_c.ggml_row_size(t.type, t.ne[0]);
+fn setRowsHash(t: *const ggml.types.ggml_tensor) u64 {
+    const src0: *const ggml.types.ggml_tensor = t.src[0];
+    const src1: *const ggml.types.ggml_tensor = t.src[1];
+    const rs = reference.c("ggml_row_size")(t.type, t.ne[0]);
     scratch.resize(std.heap.c_allocator, rs) catch unreachable;
     var h = std.hash.Wyhash.init(0);
     var j03: i64 = 0;
@@ -201,17 +280,17 @@ fn setRowsHash(t: *const llama.impl.llama_c.ggml_tensor) u64 {
                     @as(usize, @intCast(@mod(j02, src1.ne[1]))) * src1.nb[1] +
                     @as(usize, @intCast(@mod(j03, src1.ne[2]))) * src1.nb[2];
                 var j1: i64 = 0;
-                if (src1.type == llama.impl.llama_c.GGML_TYPE_I64) {
-                    llama.impl.llama_c.ggml_backend_tensor_get(src1, &j1, off1, 8);
+                if (src1.type == ggml.types.GGML_TYPE_I64) {
+                    reference.c("ggml_backend_tensor_get")(src1, &j1, off1, 8);
                 } else {
                     var v: i32 = 0;
-                    llama.impl.llama_c.ggml_backend_tensor_get(src1, &v, off1, 4);
+                    reference.c("ggml_backend_tensor_get")(src1, &v, off1, 4);
                     j1 = v;
                 }
                 h.update(std.mem.asBytes(&j1));
                 if (j1 < 0 or j1 >= t.ne[1]) continue;
                 const off = @as(usize, @intCast(j1)) * t.nb[1] + @as(usize, @intCast(j02)) * t.nb[2] + @as(usize, @intCast(j03)) * t.nb[3];
-                llama.impl.llama_c.ggml_backend_tensor_get(t, scratch.items.ptr, off, rs);
+                reference.c("ggml_backend_tensor_get")(t, scratch.items.ptr, off, rs);
                 h.update(scratch.items[0..rs]);
             }
         }
@@ -219,25 +298,25 @@ fn setRowsHash(t: *const llama.impl.llama_c.ggml_tensor) u64 {
     return h.final();
 }
 
-fn tensorHash(t: *const llama.impl.llama_c.ggml_tensor) u64 {
-    if (t.op == llama.impl.llama_c.GGML_OP_SET_ROWS) return setRowsHash(t);
+fn tensorHash(t: *const ggml.types.ggml_tensor) u64 {
+    if (t.op == ggml.types.GGML_OP_SET_ROWS) return setRowsHash(t);
     const n = writtenBytes(t);
     scratch.resize(std.heap.c_allocator, n) catch unreachable;
-    llama.impl.llama_c.ggml_backend_tensor_get(t, scratch.items.ptr, 0, n);
+    reference.c("ggml_backend_tensor_get")(t, scratch.items.ptr, 0, n);
     return hashBytes(scratch.items.ptr, n);
 }
 
-fn nodeCb(t: [*c]llama.impl.llama_c.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
+fn nodeCb(t: [*c]ggml.types.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
     // Without hashing, each node's structure is recorded when the scheduler
     // asks, and declining keeps the graph whole.
     if (ask and hash_nodes) return true;
-    const node: *llama.impl.llama_c.ggml_tensor = t;
+    const node: *ggml.types.ggml_tensor = t;
     n_nodes_seen += 1;
     const r = rec orelse return hash_nodes;
     r.print(std.heap.c_allocator, "node {s} {s} {s} [{d},{d},{d},{d}] [{d},{d},{d},{d}] p", .{
         std.mem.sliceTo(&node.name, 0),
-        llama.impl.llama_c.ggml_op_desc(node),
-        llama.impl.llama_c.ggml_type_name(node.type),
+        reference.c("ggml_op_desc")(node),
+        reference.c("ggml_type_name")(node.type),
         node.ne[0],
         node.ne[1],
         node.ne[2],
@@ -251,11 +330,11 @@ fn nodeCb(t: [*c]llama.impl.llama_c.ggml_tensor, ask: bool, _: ?*anyopaque) call
     r.appendSlice(std.heap.c_allocator, " src") catch unreachable;
     for (node.src) |s| {
         if (s == null) continue;
-        const src: *llama.impl.llama_c.ggml_tensor = s;
-        r.print(std.heap.c_allocator, " {s}:{s}", .{ std.mem.sliceTo(&src.name, 0), llama.impl.llama_c.ggml_op_desc(src) }) catch unreachable;
+        const src: *ggml.types.ggml_tensor = s;
+        r.print(std.heap.c_allocator, " {s}:{s}", .{ std.mem.sliceTo(&src.name, 0), reference.c("ggml_op_desc")(src) }) catch unreachable;
     }
     if (node.view_src != null) {
-        const v: *llama.impl.llama_c.ggml_tensor = node.view_src;
+        const v: *ggml.types.ggml_tensor = node.view_src;
         r.print(std.heap.c_allocator, " view {s}+{d}", .{ std.mem.sliceTo(&v.name, 0), node.view_offs }) catch unreachable;
     }
     if (ask) {
@@ -269,7 +348,7 @@ fn nodeCb(t: [*c]llama.impl.llama_c.ggml_tensor, ask: bool, _: ?*anyopaque) call
     // ggml-metal-ops.cpp:218 @cd959bae9): its bytes are the allocator's
     // leftovers on either side. The flags above are compared, so a node one
     // side computes and the other does not still differs.
-    if ((node.flags & llama.impl.llama_c.GGML_TENSOR_FLAG_COMPUTE) == 0) {
+    if ((node.flags & ggml.types.GGML_TENSOR_FLAG_COMPUTE) == 0) {
         r.print(std.heap.c_allocator, " flags {x} h -\n", .{node.flags}) catch unreachable;
         return true;
     }
@@ -281,7 +360,7 @@ fn nodeCb(t: [*c]llama.impl.llama_c.ggml_tensor, ask: bool, _: ?*anyopaque) call
     // and read through a VIEW before its SET_ROWS, so on the GB10's CPU the reference differed from
     // itself run to run on `bailingmoe3-moe`'s "layer inputs, device".
     switch (node.op) {
-        llama.impl.llama_c.GGML_OP_NONE, llama.impl.llama_c.GGML_OP_RESHAPE, llama.impl.llama_c.GGML_OP_VIEW, llama.impl.llama_c.GGML_OP_PERMUTE, llama.impl.llama_c.GGML_OP_TRANSPOSE => {
+        ggml.types.GGML_OP_NONE, ggml.types.GGML_OP_RESHAPE, ggml.types.GGML_OP_VIEW, ggml.types.GGML_OP_PERMUTE, ggml.types.GGML_OP_TRANSPOSE => {
             r.print(std.heap.c_allocator, " flags {x} h view\n", .{node.flags}) catch unreachable;
             return true;
         },
@@ -361,7 +440,7 @@ fn firstDiff(name: []const u8, a: []const u8, b: []const u8) bool {
 
 const Case = struct {
     name: []const u8,
-    edit: *const fn (*llama.impl.llama_c.llama_context_params) void,
+    edit: *const fn (*llama.api.types.llama_context_params) void,
     /// The memory API and the interleaved sequences need n_seq_max >= 2.
     multi_seq: bool = false,
     /// Whether the C++ itself runs it under `LLAMA_SPLIT_MODE_TENSOR`.
@@ -409,7 +488,7 @@ fn argmax(row: [*]const f32, n: usize) i32 {
     return @intCast(best);
 }
 
-fn batchAdd(b: *llama.impl.llama_c.llama_batch, tok: i32, pos: i32, seqs: []const i32, logits: bool) void {
+fn batchAdd(b: *llama.api.types.llama_batch, tok: i32, pos: i32, seqs: []const i32, logits: bool) void {
     const i: usize = @intCast(b.n_tokens);
     b.token[i] = tok;
     b.pos[i] = pos;
@@ -437,13 +516,13 @@ var model_path: [:0]const u8 = "";
 const DraftKind = enum { none, eagle3, dflash };
 const Draft = struct { kind: DraftKind = .none, n_enc: usize = 0, n_embd: usize = 0, encodes: bool = true };
 
-fn metaStr(comptime MA: type, model: ?*llama.impl.llama_c.struct_llama_model, key: [*:0]const u8, buf: []u8) []const u8 {
+fn metaStr(comptime MA: type, model: ?*llama.api.types.llama_model, key: [*:0]const u8, buf: []u8) []const u8 {
     const n = MA.llama_model_meta_val_str(@ptrCast(model), key, buf.ptr, buf.len);
     if (n < 0) return "";
     return buf[0..@min(@as(usize, @intCast(n)), buf.len - 1)];
 }
 
-fn draftOf(comptime MA: type, model: ?*llama.impl.llama_c.struct_llama_model) Draft {
+fn draftOf(comptime MA: type, model: ?*llama.api.types.llama_model) Draft {
     var buf: [256]u8 = undefined;
     const arch = metaStr(MA, model, "general.architecture", &buf);
     const n_embd: usize = @intCast(MA.llama_model_n_embd(@ptrCast(model)));
@@ -455,12 +534,12 @@ fn draftOf(comptime MA: type, model: ?*llama.impl.llama_c.struct_llama_model) Dr
     if (std.mem.eql(u8, arch, "dflash")) {
         // Arrays are not in the model's string metadata, so the target
         // layer count is read from the file.
-        const g = llama.impl.llama_c.gguf_init_from_file(model_path.ptr, .{ .no_alloc = true, .ctx = null }) orelse return .{};
-        defer llama.impl.llama_c.gguf_free(g);
-        const k = llama.impl.llama_c.gguf_find_key(g, "dflash.target_layers");
+        const g = reference.c("gguf_init_from_file")(model_path.ptr, .{ .no_alloc = true, .ctx = null }) orelse return .{};
+        defer reference.c("gguf_free")(g);
+        const k = reference.c("gguf_find_key")(g, "dflash.target_layers");
         if (k < 0) return .{};
-        const n: usize = llama.impl.llama_c.gguf_get_arr_n(g, k);
-        const encodes = llama.impl.llama_c.gguf_find_tensor(g, "fc.weight") >= 0;
+        const n: usize = reference.c("gguf_get_arr_n")(g, k);
+        const encodes = reference.c("gguf_find_tensor")(g, "fc.weight") >= 0;
         return .{ .kind = .dflash, .n_enc = n * n_embd, .n_embd = n_embd, .encodes = encodes };
     }
     return .{};
@@ -474,8 +553,8 @@ fn fillFeatures(dst: []f32, salt: usize) void {
     }
 }
 
-fn draftBatch(n: usize, width: usize, pos0: i32, logits: bool, salt: usize) llama.impl.llama_c.llama_batch {
-    var eb = llama.impl.llama_c.llama_batch_init(@intCast(n), @intCast(width), 1);
+fn draftBatch(n: usize, width: usize, pos0: i32, logits: bool, salt: usize) llama.api.types.llama_batch {
+    var eb = reference.c("llama_batch_init")(@intCast(n), @intCast(width), 1);
     eb.n_tokens = @intCast(n);
     fillFeatures(eb.embd[0 .. n * width], salt);
     for (0..n) |i| {
@@ -499,12 +578,12 @@ fn layerInpArch(arch: []const u8) bool {
 /// on its predecessors, in the cache or in the batch, and lets those that
 /// agree through. No other case decodes a token with two sequences over
 /// diverged histories.
-fn sharedHistory(comptime A: type, ctx: ?*llama.impl.llama_c.struct_llama_context, t: []const i32) void {
+fn sharedHistory(comptime A: type, ctx: ?*llama.api.types.llama_context, t: []const i32) void {
     const Row = struct { tok: i32, pos: i32, seqs: []const i32 };
     const S = struct {
-        fn decode(what: []const u8, x: ?*llama.impl.llama_c.struct_llama_context, rows: []const Row) void {
-            var b = llama.impl.llama_c.llama_batch_init(@intCast(rows.len), 0, 2);
-            defer llama.impl.llama_c.llama_batch_free(b);
+        fn decode(what: []const u8, x: ?*llama.api.types.llama_context, rows: []const Row) void {
+            var b = reference.c("llama_batch_init")(@intCast(rows.len), 0, 2);
+            defer reference.c("llama_batch_free")(b);
             b.n_tokens = @intCast(rows.len);
             for (rows, 0..) |r, i| {
                 b.token[i] = r.tok;
@@ -555,11 +634,11 @@ var embd_out_wider = false;
 const dsv4_cache_archs = [_][]const u8{ "deepseek4", "deepseek41" };
 var dsv4_cache = false;
 
-extern fn context_ref_breakdown(ctx: ?*const llama.impl.llama_c.struct_llama_context, bufts: [*]llama.impl.llama_c.ggml_backend_buffer_type_t, sizes: [*]usize, cap: usize) usize;
+extern fn context_ref_breakdown(ctx: ?*const llama.api.types.llama_context, bufts: [*]ggml.backend.ggml_backend_buffer_type_t, sizes: [*]usize, cap: usize) usize;
 
 /// `llama_get_memory_breakdown`, by buffer type name, which unlike the
 /// `std::map`'s pointer keys is the same on both sides.
-fn noteBreakdown(comptime A: type, ctx: ?*llama.impl.llama_c.struct_llama_context) void {
+fn noteBreakdown(comptime A: type, ctx: ?*llama.api.types.llama_context) void {
     const Row = struct {
         name: []const u8,
         v: [3]usize,
@@ -569,16 +648,16 @@ fn noteBreakdown(comptime A: type, ctx: ?*llama.impl.llama_c.struct_llama_contex
     };
     var rows: [16]Row = undefined;
     var n: usize = 0;
-    if (A == llama.impl.llama_c) {
-        var bufts: [16]llama.impl.llama_c.ggml_backend_buffer_type_t = undefined;
+    if (A == Ref) {
+        var bufts: [16]ggml.backend.ggml_backend_buffer_type_t = undefined;
         var sizes: [48]usize = undefined;
         n = context_ref_breakdown(ctx, &bufts, &sizes, 16);
-        for (0..n) |i| rows[i] = .{ .name = std.mem.span(llama.impl.llama_c.ggml_backend_buft_name(bufts[i])), .v = sizes[3 * i ..][0..3].* };
+        for (0..n) |i| rows[i] = .{ .name = std.mem.span(reference.c("ggml_backend_buft_name")(bufts[i])), .v = sizes[3 * i ..][0..3].* };
     } else {
         const mb = llama.api.context.llama_get_memory_breakdown(ctx, std.heap.c_allocator) catch unreachable;
         defer std.heap.c_allocator.free(mb);
         n = mb.len;
-        for (mb, 0..) |e, i| rows[i] = .{ .name = std.mem.span(llama.impl.llama_c.ggml_backend_buft_name(e.buft)), .v = .{ e.model, e.context, e.compute } };
+        for (mb, 0..) |e, i| rows[i] = .{ .name = std.mem.span(reference.c("ggml_backend_buft_name")(e.buft)), .v = .{ e.model, e.context, e.compute } };
     }
     std.mem.sort(Row, rows[0..n], {}, Row.less);
     note("memory breakdown: {d} buffer types", .{n});
@@ -594,8 +673,8 @@ fn noteBreakdown(comptime A: type, ctx: ?*llama.impl.llama_c.struct_llama_contex
 /// no spans.
 var split_tensor = false;
 
-fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct_llama_model, cs: Case, tokens: []const i32, n_vocab: usize, n_embd: usize) void {
-    var params = llama.impl.llama_c.llama_context_default_params();
+fn script(comptime A: type, comptime S: type, model: ?*llama.api.types.llama_model, cs: Case, tokens: []const i32, n_vocab: usize, n_embd: usize) void {
+    var params = reference.c("llama_context_default_params")();
     params.cb_eval = nodeCb;
     params.cb_eval_user_data = null;
     params.no_perf = true;
@@ -604,10 +683,10 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
 
     // `--target`: a target model's context as `ctx_other`, which a DFlash
     // draft without its own output head reads its head from (#30111).
-    const target_model: ?*llama.impl.llama_c.struct_llama_model = if (A == llama.impl.llama_c) target_ref else @ptrCast(target_port);
-    var target_ctx: ?*llama.impl.llama_c.struct_llama_context = null;
+    const target_model: ?*llama.api.types.llama_model = if (A == Ref) target_ref else @ptrCast(target_port);
+    var target_ctx: ?*llama.api.types.llama_context = null;
     if (target_model) |tm| {
-        var tp = llama.impl.llama_c.llama_context_default_params();
+        var tp = reference.c("llama_context_default_params")();
         tp.n_ctx = 512;
         target_ctx = A.llama_init_from_model(tm, tp);
         note("target context: {}", .{target_ctx != null});
@@ -616,10 +695,10 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
     defer if (target_ctx) |tc| A.llama_free(tc);
 
     if (cs.attn_rot_off) {
-        if (A == llama.impl.llama_c) _Z24llama_model_set_attn_rotP11llama_modelb(model, false) else llama.api.model.llama_model_set_attn_rot(model, false);
+        if (A == Ref) _Z24llama_model_set_attn_rotP11llama_modelb(model, false) else llama.api.model.llama_model_set_attn_rot(model, false);
     }
     defer if (cs.attn_rot_off) {
-        if (A == llama.impl.llama_c) _Z24llama_model_set_attn_rotP11llama_modelb(model, true) else llama.api.model.llama_model_set_attn_rot(model, true);
+        if (A == Ref) _Z24llama_model_set_attn_rotP11llama_modelb(model, true) else llama.api.model.llama_model_set_attn_rot(model, true);
     };
 
     const ctx = A.llama_init_from_model(model, params) orelse {
@@ -647,23 +726,23 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
         return;
     }
 
-    const MAl = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.model;
+    const MAl = if (A == Ref) Ref else llama.api.model;
     const n_layer_inp: u32 = if (cs.layer_inp) @min(cs.layer_inp_max, @as(u32, @intCast(MAl.llama_model_n_layer(@ptrCast(model))))) else 0;
     const n_embd_row: usize = @intCast(MAl.llama_model_n_embd(@ptrCast(model)));
     for (0..n_layer_inp) |lid| {
-        if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_layer_inp(ctx, @intCast(lid), true) else llama.api.context.llama_set_embeddings_layer_inp(ctx, @intCast(lid), true);
+        if (A == Ref) reference.c("llama_set_embeddings_layer_inp")(ctx, @intCast(lid), true) else llama.api.context.llama_set_embeddings_layer_inp(ctx, @intCast(lid), true);
     }
     if (cs.layer_inp_dev) {
-        if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_layer_inp_dev(ctx, true) else llama.api.context.llama_set_embeddings_layer_inp_dev(ctx, true);
+        if (A == Ref) reference.c("llama_set_embeddings_layer_inp_dev")(ctx, true) else llama.api.context.llama_set_embeddings_layer_inp_dev(ctx, true);
     }
 
     const embeddings = params.embeddings;
-    const pooled = embeddings and A.llama_pooling_type(ctx) != llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE;
+    const pooled = embeddings and A.llama_pooling_type(ctx) != llama.api.types.LLAMA_POOLING_TYPE_NONE;
     const n_batch: usize = A.llama_n_batch(ctx);
-    var b = llama.impl.llama_c.llama_batch_init(@intCast(@max(n_batch, tokens.len + 8)), 0, 4);
-    defer llama.impl.llama_c.llama_batch_free(b);
+    var b = reference.c("llama_batch_init")(@intCast(@max(n_batch, tokens.len + 8)), 0, 4);
+    defer reference.c("llama_batch_free")(b);
 
-    const MAd = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.model;
+    const MAd = if (A == Ref) Ref else llama.api.model;
     const draft = draftOf(MAd, model);
     var g_embd: []f32 = &.{};
     if (draft.kind == .eagle3) {
@@ -687,7 +766,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
     };
 
     const State = struct {
-        fn positions(m: llama.impl.llama_c.llama_memory_t, n_seq: i32) void {
+        fn positions(m: llama.api.types.llama_memory_t, n_seq: i32) void {
             var s: i32 = 0;
             while (s < n_seq) : (s += 1) note("seq {d}: [{d}, {d}]", .{ s, A.llama_memory_seq_pos_min(m, s), A.llama_memory_seq_pos_max(m, s) });
         }
@@ -700,7 +779,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
     // must be called first" on both sides -- which compared nothing of
     // either graph. So each round encodes the prompt first, as upstream's
     // own test-llama-archs does, and the decoder then reads it.
-    const MA = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.model;
+    const MA = if (A == Ref) Ref else llama.api.model;
     const enc_dec = draft.kind == .none and MA.llama_model_has_encoder(@ptrCast(model)) and MA.llama_model_has_decoder(@ptrCast(model));
 
     for (0..2) |round| {
@@ -710,7 +789,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
         if (draft.kind != .none and draft.encodes and !pooled) {
             const n_enc_tok = @min(tokens.len, @as(usize, A.llama_n_ubatch(ctx)));
             const eb = draftBatch(n_enc_tok, draft.n_enc, 0, true, round);
-            defer llama.impl.llama_c.llama_batch_free(eb);
+            defer reference.c("llama_batch_free")(eb);
             note("draft encode {d}x{d}: {d}", .{ n_enc_tok, draft.n_enc, A.llama_encode(ctx, eb) });
         }
         if (enc_dec) {
@@ -734,7 +813,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
         // On the device, the rows are not copied out: the C++ asserts on a
         // read.
         for (0..if (cs.layer_inp_dev) 0 else n_layer_inp) |lid| {
-            const row: [*c]f32 = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_get_embeddings_layer_inp(ctx, @intCast(lid)) else llama.api.context.llama_get_embeddings_layer_inp(ctx, @intCast(lid));
+            const row: [*c]f32 = if (A == Ref) reference.c("llama_get_embeddings_layer_inp")(ctx, @intCast(lid)) else llama.api.context.llama_get_embeddings_layer_inp(ctx, @intCast(lid));
             Out.row("layer_inp", row, tokens.len * n_embd_row, @intCast(lid));
         }
         // `llama_memory_get_buffers`, on a memory holding the
@@ -805,14 +884,14 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
         // embeddings mixed, which an architecture that picks weights by the
         // input kind refuses.
         if (draft.kind == .none) {
-            const AB = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.batch;
+            const AB = if (A == Ref) Ref else llama.api.batch;
             note("causal_attn {}", .{A.llama_get_causal_attn(ctx)});
             const eb = AB.llama_batch_ext_init(ctx) orelse {
                 note("batch_ext_init failed", .{});
                 return;
             };
             defer AB.llama_batch_ext_free(eb);
-            const n_pos: usize = if (MA.llama_model_rope_type(@ptrCast(model)) == llama.impl.llama_c.LLAMA_ROPE_TYPE_MROPE or MA.llama_model_rope_type(@ptrCast(model)) == llama.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE) 4 else 1;
+            const n_pos: usize = if (MA.llama_model_rope_type(@ptrCast(model)) == llama.api.types.LLAMA_ROPE_TYPE_MROPE or MA.llama_model_rope_type(@ptrCast(model)) == llama.api.types.LLAMA_ROPE_TYPE_IMROPE) 4 else 1;
             // a question span (1), then two option spans (2, 3)
             const spans = [_]i32{ 1, 1, 0, 2, 2, 0, 3 };
             const span_types = [_]u32{ 0, 1, 4, 4 };
@@ -828,20 +907,20 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                 _ = AB.llama_batch_ext_set_output_logits(eb, idx, k != 0 and k != 2);
                 if (split_tensor) {
                     // see `split_tensor`
-                } else if (A == llama.impl.llama_c) {
+                } else if (A == Ref) {
                     _ = _Z29llama_batch_ext_set_pool_spanP15llama_batch_extii(eb, idx, spans[k]);
                 } else {
                     _ = llama.api.batch.llama_batch_ext_set_pool_span(eb, idx, spans[k]);
                 }
             }
             for (1..span_types.len) |sp| {
-                if (A == llama.impl.llama_c) {
+                if (A == Ref) {
                     _ = _Z34llama_batch_ext_set_pool_span_typeP15llama_batch_exti20llama_pool_span_type(eb, @intCast(sp), span_types[sp]);
                 } else {
                     _ = llama.api.batch.llama_batch_ext_set_pool_span_type(eb, @intCast(sp), @fromBackingInt(span_types[sp]));
                 }
             }
-            ret = A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, eb);
+            ret = A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, eb);
             note("process ext: {d}", .{ret});
             if (ret == 0) {
                 pos += 7;
@@ -855,7 +934,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                     // is wider, so no more than n_embd are read.
                     const n_span: usize = @intCast(@min(MA.llama_model_n_embd_out(@ptrCast(model)), MA.llama_model_n_embd(@ptrCast(model))));
                     for (1..span_types.len) |sp| {
-                        const v = if (A == llama.impl.llama_c) _Z30llama_get_embeddings_pool_spanP13llama_contexti(ctx, @intCast(sp)) else llama.api.context.llama_get_embeddings_pool_span(ctx, @intCast(sp));
+                        const v = if (A == Ref) _Z30llama_get_embeddings_pool_spanP13llama_contexti(ctx, @intCast(sp)) else llama.api.context.llama_get_embeddings_pool_span(ctx, @intCast(sp));
                         Out.row("embd_span", v, n_span, @intCast(sp));
                     }
                 } else {
@@ -882,7 +961,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                 _ = AB.llama_batch_ext_set_pos(eb, idx, &p);
                 _ = AB.llama_batch_ext_set_output_embd(eb, idx, true);
             }
-            ret = A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, eb);
+            ret = A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, eb);
             note("process mixed: {d}", .{ret});
             if (ret == 0) {
                 pos += 5;
@@ -900,11 +979,11 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
             // target with that buffer reads; everywhere else decode and
             // encode refuse the batch before touching the memory.
             {
-                const supports = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_supports_embd_row(ctx) else llama.api.context.llama_supports_embd_row(ctx);
+                const supports = if (A == Ref) reference.c("llama_supports_embd_row")(ctx) else llama.api.context.llama_supports_embd_row(ctx);
                 note("supports embd row: {}", .{supports});
                 AB.llama_batch_ext_clear(eb);
                 for (0..3) |k| {
-                    const idx = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_batch_ext_add_embd_row(eb, 0, @intCast(k)) else llama.api.batch.llama_batch_ext_add_embd_row(eb, 0, @intCast(k));
+                    const idx = if (A == Ref) reference.c("llama_batch_ext_add_embd_row")(eb, 0, @intCast(k)) else llama.api.batch.llama_batch_ext_add_embd_row(eb, 0, @intCast(k));
                     note("add embd row {d}: {d}", .{ k, idx });
                     if (idx < 0) continue;
                     const pk = pos + @as(i32, @intCast(k));
@@ -912,8 +991,8 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                     _ = AB.llama_batch_ext_set_pos(eb, idx, &p);
                     _ = AB.llama_batch_ext_set_output_logits(eb, idx, true);
                 }
-                note("process embd rows: {d}", .{A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, eb)});
-                note("encode embd rows: {d}", .{A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_ENCODE, eb)});
+                note("process embd rows: {d}", .{A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, eb)});
+                note("encode embd rows: {d}", .{A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_ENCODE, eb)});
                 State.positions(mem, n_seq);
             }
             // The cells the mixed batch wrote -- a row's token id among them,
@@ -1059,7 +1138,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
             // n_embd_inp_enc wide, and the decoder fuses them itself
             // (common/speculative.cpp, `batch_inject`).
             const ib = draftBatch(4, draft.n_enc, p0, false, 11 + round);
-            defer llama.impl.llama_c.llama_batch_free(ib);
+            defer reference.c("llama_batch_free")(ib);
             note("draft inject: {d}", .{A.llama_decode(ctx, ib)});
             State.positions(mem, n_seq);
             b.n_tokens = 0;
@@ -1080,27 +1159,27 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                 const n_li = draft.n_enc / t_embd;
                 if (draft.n_enc % t_embd == 0 and n_li >= 1 and n_li <= t_layer + 1) {
                     for (0..n_li) |lid| {
-                        if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_layer_inp(tc, @intCast(lid), true) else llama.api.context.llama_set_embeddings_layer_inp(tc, @intCast(lid), true);
+                        if (A == Ref) reference.c("llama_set_embeddings_layer_inp")(tc, @intCast(lid), true) else llama.api.context.llama_set_embeddings_layer_inp(tc, @intCast(lid), true);
                     }
-                    if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_layer_inp_dev(tc, true) else llama.api.context.llama_set_embeddings_layer_inp_dev(tc, true);
+                    if (A == Ref) reference.c("llama_set_embeddings_layer_inp_dev")(tc, true) else llama.api.context.llama_set_embeddings_layer_inp_dev(tc, true);
                     A.llama_memory_clear(A.llama_get_memory(tc), true);
-                    var tb = llama.impl.llama_c.llama_batch_init(8, 0, 1);
-                    defer llama.impl.llama_c.llama_batch_free(tb);
+                    var tb = reference.c("llama_batch_init")(8, 0, 1);
+                    defer reference.c("llama_batch_free")(tb);
                     for (0..4) |k| batchAdd(&tb, tokens[k], @intCast(k), &.{0}, k == 3);
                     note("target decode, layer inputs on the device: {d}", .{A.llama_decode(tc, tb)});
-                    const supports = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_supports_embd_row(ctx) else llama.api.context.llama_supports_embd_row(ctx);
+                    const supports = if (A == Ref) reference.c("llama_supports_embd_row")(ctx) else llama.api.context.llama_supports_embd_row(ctx);
                     note("draft supports embd row: {}", .{supports});
-                    const AB = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.batch;
+                    const AB = if (A == Ref) Ref else llama.api.batch;
                     if (AB.llama_batch_ext_init(ctx)) |rb| {
                         defer AB.llama_batch_ext_free(rb);
                         const q0: i32 = A.llama_memory_seq_pos_max(mem, 0) + 1;
                         for (0..4) |k| {
-                            const idx = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_batch_ext_add_embd_row(rb, 0, @intCast(k)) else llama.api.batch.llama_batch_ext_add_embd_row(rb, 0, @intCast(k));
+                            const idx = if (A == Ref) reference.c("llama_batch_ext_add_embd_row")(rb, 0, @intCast(k)) else llama.api.batch.llama_batch_ext_add_embd_row(rb, 0, @intCast(k));
                             const p = [_]i32{ q0 + @as(i32, @intCast(k)), 0, 0, 0 };
                             _ = AB.llama_batch_ext_set_pos(rb, idx, &p);
                             _ = AB.llama_batch_ext_set_output_logits(rb, idx, false);
                         }
-                        note("draft inject rows: {d}", .{A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, rb)});
+                        note("draft inject rows: {d}", .{A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, rb)});
                         State.positions(mem, n_seq);
                         b.n_tokens = 0;
                         batchAdd(&b, tokens[5], q0 + 4, &.{0}, true);
@@ -1108,7 +1187,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                         note("decode over injected rows: {d}", .{ret_r});
                         if (ret_r == 0) Out.row("logits", A.llama_get_logits_ith(ctx, 0), n_vocab, 0);
                     }
-                    if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_layer_inp_dev(tc, false) else llama.api.context.llama_set_embeddings_layer_inp_dev(tc, false);
+                    if (A == Ref) reference.c("llama_set_embeddings_layer_inp_dev")(tc, false) else llama.api.context.llama_set_embeddings_layer_inp_dev(tc, false);
                 } else {
                     note("draft features {d} are not a whole number of target layers of {d}", .{ draft.n_enc, t_embd });
                 }
@@ -1122,8 +1201,8 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
             if (metaStr(MA, model, "lilicorr.candidate_topk", &vb).len != 0 and ret_i == 0) {
                 const block_size = std.fmt.parseInt(usize, metaStr(MA, model, "dflash.block_size", &vb), 10) catch 0;
                 const n_state: usize = @intCast(MA.llama_model_n_embd_inp(@ptrCast(model)));
-                const AB = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.batch;
-                if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_nextn(ctx, true, false) else llama.api.context.llama_set_embeddings_nextn(ctx, true, false);
+                const AB = if (A == Ref) Ref else llama.api.batch;
+                if (A == Ref) reference.c("llama_set_embeddings_nextn")(ctx, true, false) else llama.api.context.llama_set_embeddings_nextn(ctx, true, false);
                 const state = std.heap.c_allocator.alloc(f32, @max(block_size, 1) * n_state) catch unreachable;
                 defer std.heap.c_allocator.free(state);
                 fillFeatures(state, 17 + round);
@@ -1139,14 +1218,14 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                         ok = ok and AB.llama_batch_ext_set_embd_state(lb, idx, .{ .data = state.ptr + k * n_state, .n_rows = 1, .n_embd = n_state });
                     }
                     note("lilicorr block {d}: state set {}", .{ block_size, ok });
-                    const rc = A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, lb);
+                    const rc = A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, lb);
                     note("lilicorr process: {d}", .{rc});
                     if (rc == 0) {
-                        const e = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_get_embeddings_nextn(ctx) else llama.api.context.llama_get_embeddings_nextn(ctx);
+                        const e = if (A == Ref) reference.c("llama_get_embeddings_nextn")(ctx) else llama.api.context.llama_get_embeddings_nextn(ctx);
                         if (e) |r| note("lilicorr lattice: {x}", .{hashBytes(@ptrCast(r), block_size * n_embd * @sizeOf(f32))}) else note("lilicorr lattice: null", .{});
                     }
                 }
-                if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_nextn(ctx, false, true) else llama.api.context.llama_set_embeddings_nextn(ctx, false, true);
+                if (A == Ref) reference.c("llama_set_embeddings_nextn")(ctx, false, true) else llama.api.context.llama_set_embeddings_nextn(ctx, false, true);
                 State.positions(mem, n_seq);
             }
 
@@ -1160,8 +1239,8 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
             // (`build_dspark_markov_head`, models/dspark.cpp:232 @171527522).
             if (std.mem.eql(u8, metaStr(MA, model, "dflash.has_markov_context", &vb), "true") and ret_i == 0) {
                 const block_size = std.fmt.parseInt(usize, metaStr(MA, model, "dflash.block_size", &vb), 10) catch 0;
-                const AB = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.batch;
-                if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_nextn(ctx, true, false) else llama.api.context.llama_set_embeddings_nextn(ctx, true, false);
+                const AB = if (A == Ref) Ref else llama.api.batch;
+                if (A == Ref) reference.c("llama_set_embeddings_nextn")(ctx, true, false) else llama.api.context.llama_set_embeddings_nextn(ctx, true, false);
                 const state = std.heap.c_allocator.alloc(f32, @max(block_size, 1) * n_embd) catch unreachable;
                 defer std.heap.c_allocator.free(state);
                 @memset(state, 0);
@@ -1184,15 +1263,15 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                         ok = ok and AB.llama_batch_ext_set_embd_state(rb, idx, .{ .data = state.ptr + k * n_embd, .n_rows = 1, .n_embd = n_embd });
                     }
                     note("dspark rnn block {d}: state set {}", .{ block_size, ok });
-                    const rc = A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, rb);
+                    const rc = A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, rb);
                     note("dspark rnn process: {d}", .{rc});
                     if (rc == 0) {
-                        const e = if (A == llama.impl.llama_c) llama.impl.llama_c.llama_get_embeddings_nextn(ctx) else llama.api.context.llama_get_embeddings_nextn(ctx);
+                        const e = if (A == Ref) reference.c("llama_get_embeddings_nextn")(ctx) else llama.api.context.llama_get_embeddings_nextn(ctx);
                         if (e) |r| note("dspark rnn draws: {x}", .{hashBytes(@ptrCast(r), block_size * n_embd * @sizeOf(f32))}) else note("dspark rnn draws: null", .{});
                         for (0..block_size) |k| Out.row("logits", A.llama_get_logits_ith(ctx, @intCast(k)), n_vocab, @intCast(k));
                     }
                 }
-                if (A == llama.impl.llama_c) llama.impl.llama_c.llama_set_embeddings_nextn(ctx, false, true) else llama.api.context.llama_set_embeddings_nextn(ctx, false, true);
+                if (A == Ref) reference.c("llama_set_embeddings_nextn")(ctx, false, true) else llama.api.context.llama_set_embeddings_nextn(ctx, false, true);
                 State.positions(mem, n_seq);
             }
         }
@@ -1201,7 +1280,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
         // @cd959bae9): non-causal decodes of n_ubatch/2 and n_ubatch tokens,
         // a flip that must not need a scheduler reserve.
         if (round == 1 and draft.kind == .none) {
-            const AB = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.batch;
+            const AB = if (A == Ref) Ref else llama.api.batch;
             var cpos: i32 = A.llama_memory_seq_pos_max(mem, 0) + 1;
             // n_ubatch, or what the context still has room for
             const room = @as(i32, @intCast(A.llama_n_ctx(ctx))) - cpos;
@@ -1220,7 +1299,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                         // the last token only: "n_outputs_max 5" caps them
                         _ = AB.llama_batch_ext_set_output_logits(tb, idx, @as(i32, @intCast(k)) + 1 == nt);
                     }
-                    const rc = A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, tb);
+                    const rc = A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, tb);
                     note("process non-causal {d}: {d}", .{ nt, rc });
                     if (rc != 0) break;
                     if (embeddings) {
@@ -1240,8 +1319,8 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
         // (build_h_nextn_dev) and read back, a host-set row read back, and
         // the state source refused by a context that is not MTP.
         if (round == 1 and draft.kind == .none and !enc_dec and !embeddings) {
-            const AB = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.batch;
-            const AC = if (A == llama.impl.llama_c) llama.impl.llama_c else llama.api.context;
+            const AB = if (A == Ref) Ref else llama.api.batch;
+            const AC = if (A == Ref) Ref else llama.api.context;
             note("nextn_dev off: {}", .{AC.llama_set_embeddings_nextn_dev(ctx, true)});
             AC.llama_set_embeddings_nextn(ctx, true, true);
             note("nextn_dev masked: {}", .{AC.llama_set_embeddings_nextn_dev(ctx, true)});
@@ -1271,7 +1350,7 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
                     _ = AB.llama_batch_ext_set_pos(hb, idx, &p);
                     _ = AB.llama_batch_ext_set_output_logits(hb, idx, k + 1 == nt);
                 }
-                const rc = if (nt > 0) A.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, hb) else -99;
+                const rc = if (nt > 0) A.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, hb) else -99;
                 note("process nextn_dev: {d}", .{rc});
                 if (rc == 0 and dev) {
                     const ok = AC.llama_get_embeddings_nextn_rows(ctx, 0, @intCast(nt), rows.ptr);
@@ -1385,12 +1464,12 @@ fn script(comptime A: type, comptime S: type, model: ?*llama.impl.llama_c.struct
 }
 
 /// `--target`'s model on each side.
-var target_ref: ?*llama.impl.llama_c.struct_llama_model = null;
+var target_ref: ?*llama.api.types.llama_model = null;
 var target_port: ?*llama.model.Model = null;
 
 /// The model configuration's own context edit, applied after the case's:
 /// the MoE cache needs both an override and a context parameter.
-var model_ctx_edit: ?*const fn (*llama.impl.llama_c.llama_context_params) void = null;
+var model_ctx_edit: ?*const fn (*llama.api.types.llama_context_params) void = null;
 
 // -----------------------------------------------------------------------------
 // State
@@ -1425,7 +1504,7 @@ fn saveState(comptime S: type, ctx: anytype, tokens: []const i32, saved: *std.Ar
     const sn = S.llama_state_seq_get_data(ctx, seq.items.ptr, ssz, 0);
     note("seq 0 state size {d} get {d} h {x}", .{ ssz, sn, hashBytes(seq.items.ptr, sn) });
     if (probe_seq3) note("seq 3 state size {d}", .{S.llama_state_seq_get_size(ctx, 3)});
-    const psz = S.llama_state_seq_get_size_ext(ctx, 0, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+    const psz = S.llama_state_seq_get_size_ext(ctx, 0, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
     note("seq 0 partial state size {d}", .{psz});
 
     var pb: [512]u8 = undefined;
@@ -1472,8 +1551,8 @@ fn restoreState(comptime S: type, ctx: anytype, tokens: []const i32, saved: []co
 }
 
 /// One sequence copied on the device, then restored from it.
-fn seqStateOnDevice(comptime A: type, comptime S: type, ctx: anytype, mem: llama.impl.llama_c.llama_memory_t, seq_id: i32, tokens: []const i32) void {
-    const flags = llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_ON_DEVICE;
+fn seqStateOnDevice(comptime A: type, comptime S: type, ctx: anytype, mem: llama.api.types.llama_memory_t, seq_id: i32, tokens: []const i32) void {
+    const flags = llama.api.types.LLAMA_STATE_SEQ_FLAGS_ON_DEVICE;
     const sz = S.llama_state_seq_get_size_ext(ctx, seq_id, flags);
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(std.heap.c_allocator);
@@ -1487,8 +1566,8 @@ fn seqStateOnDevice(comptime A: type, comptime S: type, ctx: anytype, mem: llama
     // restored from the device copy: a restore that copies nothing shows.
     note("seq {d} rm: {}", .{ seq_id, A.llama_memory_seq_rm(mem, seq_id, -1, -1) });
     {
-        var ob = llama.impl.llama_c.llama_batch_init(8, 0, 1);
-        defer llama.impl.llama_c.llama_batch_free(ob);
+        var ob = reference.c("llama_batch_init")(8, 0, 1);
+        defer reference.c("llama_batch_free")(ob);
         for (0..4) |k| batchAdd(&ob, tokens[tokens.len - 1 - k], @intCast(k), &.{seq_id}, k == 3);
         note("seq {d} overwrite: {d}", .{ seq_id, A.llama_decode(ctx, ob) });
         note("seq {d} rm again: {}", .{ seq_id, A.llama_memory_seq_rm(mem, seq_id, -1, -1) });
@@ -1514,90 +1593,90 @@ fn seqStateOnDevice(comptime A: type, comptime S: type, ctx: anytype, mem: llama
 // The cases
 
 const Edits = struct {
-    fn none(_: *llama.impl.llama_c.llama_context_params) void {}
-    fn faOff(p: *llama.impl.llama_c.llama_context_params) void {
-        p.flash_attn_type = llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    fn none(_: *llama.api.types.llama_context_params) void {}
+    fn faOff(p: *llama.api.types.llama_context_params) void {
+        p.flash_attn_type = llama.api.types.LLAMA_FLASH_ATTN_TYPE_DISABLED;
     }
-    fn faOn(p: *llama.impl.llama_c.llama_context_params) void {
-        p.flash_attn_type = llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_ENABLED;
+    fn faOn(p: *llama.api.types.llama_context_params) void {
+        p.flash_attn_type = llama.api.types.LLAMA_FLASH_ATTN_TYPE_ENABLED;
     }
-    fn smallUbatch(p: *llama.impl.llama_c.llama_context_params) void {
+    fn smallUbatch(p: *llama.api.types.llama_context_params) void {
         p.n_batch = 64;
         p.n_ubatch = 7;
     }
-    fn twoSeqs(p: *llama.impl.llama_c.llama_context_params) void {
+    fn twoSeqs(p: *llama.api.types.llama_context_params) void {
         p.n_seq_max = 2;
         p.n_ctx = 1024;
     }
     /// Every token an output with a stream per sequence, which
     /// splits by sequence (`init_batch`'s `embd_all`).
-    fn twoSeqsEmbd(p: *llama.impl.llama_c.llama_context_params) void {
+    fn twoSeqsEmbd(p: *llama.api.types.llama_context_params) void {
         twoSeqs(p);
         p.embeddings = true;
-        p.pooling_type = llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE;
+        p.pooling_type = llama.api.types.LLAMA_POOLING_TYPE_NONE;
     }
-    fn threeSeqsUnified(p: *llama.impl.llama_c.llama_context_params) void {
+    fn threeSeqsUnified(p: *llama.api.types.llama_context_params) void {
         p.n_seq_max = 3;
         p.kv_unified = true;
     }
-    fn rsSeq(p: *llama.impl.llama_c.llama_context_params) void {
+    fn rsSeq(p: *llama.api.types.llama_context_params) void {
         p.n_rs_seq = 4;
         p.n_seq_max = 2;
     }
-    fn embd(p: *llama.impl.llama_c.llama_context_params) void {
+    fn embd(p: *llama.api.types.llama_context_params) void {
         p.embeddings = true;
-        p.pooling_type = llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE;
+        p.pooling_type = llama.api.types.LLAMA_POOLING_TYPE_NONE;
     }
-    fn embdMean(p: *llama.impl.llama_c.llama_context_params) void {
+    fn embdMean(p: *llama.api.types.llama_context_params) void {
         p.embeddings = true;
-        p.pooling_type = llama.impl.llama_c.LLAMA_POOLING_TYPE_MEAN;
+        p.pooling_type = llama.api.types.LLAMA_POOLING_TYPE_MEAN;
     }
-    fn embdLast(p: *llama.impl.llama_c.llama_context_params) void {
+    fn embdLast(p: *llama.api.types.llama_context_params) void {
         p.embeddings = true;
-        p.pooling_type = llama.impl.llama_c.LLAMA_POOLING_TYPE_LAST;
+        p.pooling_type = llama.api.types.LLAMA_POOLING_TYPE_LAST;
     }
-    fn quantKv(p: *llama.impl.llama_c.llama_context_params) void {
-        p.type_k = llama.impl.llama_c.GGML_TYPE_Q8_0;
-        p.type_v = llama.impl.llama_c.GGML_TYPE_Q8_0;
+    fn quantKv(p: *llama.api.types.llama_context_params) void {
+        p.type_k = ggml.types.GGML_TYPE_Q8_0;
+        p.type_v = ggml.types.GGML_TYPE_Q8_0;
     }
-    fn quantVNoFa(p: *llama.impl.llama_c.llama_context_params) void {
-        p.type_v = llama.impl.llama_c.GGML_TYPE_Q4_0;
-        p.flash_attn_type = llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    fn quantVNoFa(p: *llama.api.types.llama_context_params) void {
+        p.type_v = ggml.types.GGML_TYPE_Q4_0;
+        p.flash_attn_type = llama.api.types.LLAMA_FLASH_ATTN_TYPE_DISABLED;
     }
-    fn noOffloadKqv(p: *llama.impl.llama_c.llama_context_params) void {
+    fn noOffloadKqv(p: *llama.api.types.llama_context_params) void {
         p.offload_kqv = false;
     }
-    fn noOpOffload(p: *llama.impl.llama_c.llama_context_params) void {
+    fn noOpOffload(p: *llama.api.types.llama_context_params) void {
         p.op_offload = false;
     }
-    fn oneThread(p: *llama.impl.llama_c.llama_context_params) void {
+    fn oneThread(p: *llama.api.types.llama_context_params) void {
         p.n_threads = 1;
         p.n_threads_batch = 1;
     }
     /// n_batch is clamped to n_ctx before n_ctx pads up to 256.
-    fn tinyCtx(p: *llama.impl.llama_c.llama_context_params) void {
+    fn tinyCtx(p: *llama.api.types.llama_context_params) void {
         p.n_ctx = 40;
         p.n_batch = 4096;
         p.n_ubatch = 32;
     }
-    fn ropeOverride(p: *llama.impl.llama_c.llama_context_params) void {
+    fn ropeOverride(p: *llama.api.types.llama_context_params) void {
         p.rope_freq_base = 20000.0;
         p.rope_freq_scale = 0.5;
-        p.rope_scaling_type = llama.impl.llama_c.LLAMA_ROPE_SCALING_TYPE_YARN;
+        p.rope_scaling_type = llama.api.types.LLAMA_ROPE_SCALING_TYPE_YARN;
         p.yarn_orig_ctx = 2048;
     }
-    fn nonCausal(p: *llama.impl.llama_c.llama_context_params) void {
-        p.attention_type = llama.impl.llama_c.LLAMA_ATTENTION_TYPE_NON_CAUSAL;
+    fn nonCausal(p: *llama.api.types.llama_context_params) void {
+        p.attention_type = llama.api.types.LLAMA_ATTENTION_TYPE_NON_CAUSAL;
     }
-    fn outputsMax(p: *llama.impl.llama_c.llama_context_params) void {
+    fn outputsMax(p: *llama.api.types.llama_context_params) void {
         // The script's widest batch outputs five.
         p.n_outputs_max = 5;
     }
-    fn badBatch(p: *llama.impl.llama_c.llama_context_params) void {
+    fn badBatch(p: *llama.api.types.llama_context_params) void {
         p.n_batch = 0;
         p.n_ubatch = 0;
     }
-    fn tooManySeqs(p: *llama.impl.llama_c.llama_context_params) void {
+    fn tooManySeqs(p: *llama.api.types.llama_context_params) void {
         p.n_seq_max = 300;
     }
 };
@@ -1634,10 +1713,10 @@ const cases = [_]Case{
 
 const ModelCfg = struct {
     name: []const u8,
-    edit: *const fn (*llama.impl.llama_c.llama_model_params) void,
+    edit: *const fn (*llama.api.types.llama_model_params) void,
     /// Context parameters every case of this configuration gets, after the
     /// case's own.
-    ctx_edit: ?*const fn (*llama.impl.llama_c.llama_context_params) void = null,
+    ctx_edit: ?*const fn (*llama.api.types.llama_context_params) void = null,
     /// Only for an explicit `--model`: a configuration the model at hand
     /// may not support (the MoE cache needs a MoE model).
     explicit: bool = false,
@@ -1651,79 +1730,79 @@ const ModelCfg = struct {
 };
 
 const ModelEdits = struct {
-    fn gpu(_: *llama.impl.llama_c.llama_model_params) void {}
-    fn cpu(p: *llama.impl.llama_c.llama_model_params) void {
+    fn gpu(_: *llama.api.types.llama_model_params) void {}
+    fn cpu(p: *llama.api.types.llama_model_params) void {
         p.n_gpu_layers = 0;
     }
-    fn partial(p: *llama.impl.llama_c.llama_model_params) void {
+    fn partial(p: *llama.api.types.llama_model_params) void {
         p.n_gpu_layers = 10;
     }
     /// Two layers on the GPU: a fixture's split falls among its layers, so
     /// DeepSeek-V4.1's KV sources and readers land on different devices and
     /// the mirrors are built.
-    fn partial2(p: *llama.impl.llama_c.llama_model_params) void {
+    fn partial2(p: *llama.api.types.llama_model_params) void {
         p.n_gpu_layers = 2;
     }
     /// A six-layer fixture split at layer 3: DeepSeek-V4.1's KV source layer 2
     /// and layer 3, which reads it, land on different devices, the only case
     /// with a compressed-KV mirror (`get_comp_read_layer`). Four layers offload
     /// the last three and the output.
-    fn split3(p: *llama.impl.llama_c.llama_model_params) void {
+    fn split3(p: *llama.api.types.llama_model_params) void {
         p.n_gpu_layers = 4;
     }
-    var overrides: [2]llama.impl.llama_c.llama_model_tensor_buft_override = undefined;
+    var overrides: [2]llama.api.types.llama_model_tensor_buft_override = undefined;
     /// The norm weights in host memory: the case where `graph_get_cb`'s
     /// pinning of a layer's norm to the layer's device decides where it
     /// runs.
-    fn normOnCpu(p: *llama.impl.llama_c.llama_model_params) void {
-        overrides[0] = .{ .pattern = "attn_norm|post_attention_norm", .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() };
+    fn normOnCpu(p: *llama.api.types.llama_model_params) void {
+        overrides[0] = .{ .pattern = "attn_norm|post_attention_norm", .buft = reference.c("ggml_backend_cpu_buffer_type")() };
         overrides[1] = .{ .pattern = null, .buft = null };
         p.tensor_buft_overrides = &overrides;
     }
-    var tensor_devices: [3]llama.impl.llama_c.ggml_backend_dev_t = .{ null, null, null };
+    var tensor_devices: [3]ggml.backend.ggml_backend_dev_t = .{ null, null, null };
     /// `LLAMA_SPLIT_MODE_TENSOR` over the GPU and the CPU: a meta device,
     /// with every weight and cache tensor sliced by
     /// `llama_meta_device_get_split_state`. The multi-GPU path, on the two
     /// devices this machine has.
     /// The GB10's CUDA device is integrated (`IGPU`), so a `GPU` lookup
     /// alone found nothing there and left an empty list.
-    fn tensorSplit(p: *llama.impl.llama_c.llama_model_params) void {
-        tensor_devices[0] = llama.impl.llama_c.ggml_backend_dev_by_type(llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_GPU) orelse
-            llama.impl.llama_c.ggml_backend_dev_by_type(llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_IGPU);
-        tensor_devices[1] = llama.impl.llama_c.ggml_backend_dev_by_type(llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_CPU);
+    fn tensorSplit(p: *llama.api.types.llama_model_params) void {
+        tensor_devices[0] = reference.c("ggml_backend_dev_by_type")(ggml.backend.GGML_BACKEND_DEVICE_TYPE_GPU) orelse
+            reference.c("ggml_backend_dev_by_type")(ggml.backend.GGML_BACKEND_DEVICE_TYPE_IGPU);
+        tensor_devices[1] = reference.c("ggml_backend_dev_by_type")(ggml.backend.GGML_BACKEND_DEVICE_TYPE_CPU);
         p.devices = &tensor_devices;
-        p.split_mode = llama.impl.llama_c.LLAMA_SPLIT_MODE_TENSOR;
+        p.split_mode = llama.api.types.LLAMA_SPLIT_MODE_TENSOR;
     }
     var split_ratio: [16]f32 = .{ 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     /// The same, uneven: a quarter on the CPU.
-    fn tensorSplitUneven(p: *llama.impl.llama_c.llama_model_params) void {
+    fn tensorSplitUneven(p: *llama.api.types.llama_model_params) void {
         tensorSplit(p);
         p.tensor_split = &split_ratio;
     }
-    var expert_overrides: [2]llama.impl.llama_c.llama_model_tensor_buft_override = undefined;
+    var expert_overrides: [2]llama.api.types.llama_model_tensor_buft_override = undefined;
     /// The experts in host memory, as `--cpu-moe` puts them: the layers
     /// the MoE cache caches on the GPU.
-    var no_rope_overrides: [2]llama.impl.llama_c.llama_model_kv_override = undefined;
+    var no_rope_overrides: [2]llama.api.types.llama_model_kv_override = undefined;
     /// A Granite with `rope_finetuned` off has no layer with RoPE, so
     /// a K-shift has nothing to rotate and must build no graph.
-    fn noRope(p: *llama.impl.llama_c.llama_model_params) void {
+    fn noRope(p: *llama.api.types.llama_model_params) void {
         no_rope_overrides = std.mem.zeroes(@TypeOf(no_rope_overrides));
         const key = "granite.rope.scaling.finetuned";
         @memcpy(no_rope_overrides[0].key[0..key.len], key);
-        no_rope_overrides[0].tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_BOOL;
+        no_rope_overrides[0].tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_BOOL;
         p.kv_overrides = &no_rope_overrides;
     }
     /// What `common_fit_params` measures with: dummy buffers, no mapping.
-    fn noAlloc(p: *llama.impl.llama_c.llama_model_params) void {
+    fn noAlloc(p: *llama.api.types.llama_model_params) void {
         p.no_alloc = true;
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_NONE;
     }
-    fn noAllocHostExperts(p: *llama.impl.llama_c.llama_model_params) void {
+    fn noAllocHostExperts(p: *llama.api.types.llama_model_params) void {
         noAlloc(p);
         hostExperts(p);
     }
-    fn hostExperts(p: *llama.impl.llama_c.llama_model_params) void {
-        expert_overrides[0] = .{ .pattern = "\\.ffn_(up|down|gate|gate_up)_exps", .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() };
+    fn hostExperts(p: *llama.api.types.llama_model_params) void {
+        expert_overrides[0] = .{ .pattern = "\\.ffn_(up|down|gate|gate_up)_exps", .buft = reference.c("ggml_backend_cpu_buffer_type")() };
         expert_overrides[1] = .{ .pattern = null, .buft = null };
         p.tensor_buft_overrides = &expert_overrides;
     }
@@ -1731,13 +1810,13 @@ const ModelEdits = struct {
     /// ubatches of two tokens, so the cache is used: it reads the cache
     /// only for 32 tokens or fewer. `upstream`'s own test uses the same
     /// n_ubatch (tests/test-llama-archs.cpp:805 @cd959bae9).
-    fn moeCacheCtx(p: *llama.impl.llama_c.llama_context_params) void {
+    fn moeCacheCtx(p: *llama.api.types.llama_context_params) void {
         p.moe_cache_size = moe_cache_size;
         // non-causal attention needs the whole batch in one ubatch (the
         // C++ asserts it, llama-context.cpp:1898), so that case keeps its
         // ubatch, and its large batches read the cache through
         // `copy_experts` instead
-        if (p.attention_type != llama.impl.llama_c.LLAMA_ATTENTION_TYPE_NON_CAUSAL and p.n_batch != 0) p.n_ubatch = 2;
+        if (p.attention_type != llama.api.types.LLAMA_ATTENTION_TYPE_NON_CAUSAL and p.n_batch != 0) p.n_ubatch = 2;
     }
     /// The budget: `MOE_CACHE_SIZE` bytes, or 1 MiB.
     var moe_cache_size: usize = 1 << 20;
@@ -1746,51 +1825,51 @@ const ModelEdits = struct {
     /// The zero slots the CPU part keeps beside the cached ones need room:
     /// at least 2 MiB, so deepseek2-moe's cache still holds a token's
     /// experts.
-    fn moeCacheCpuCtx(p: *llama.impl.llama_c.llama_context_params) void {
+    fn moeCacheCpuCtx(p: *llama.api.types.llama_context_params) void {
         moeCacheCtx(p);
         p.moe_cache_size = @max(moe_cache_size, 2 << 20);
         p.moe_cache_cpu_share = moe_cache_cpu_share;
     }
     var moe_cache_cpu_share: f32 = 0.5;
 
-    var proxy_devices: [2]llama.impl.llama_c.ggml_backend_dev_t = .{ null, null };
+    var proxy_devices: [2]ggml.backend.ggml_backend_dev_t = .{ null, null };
     /// Every layer on testing/harness/proxy_dev.c's device, which declines the
     /// fused Gated Delta Net.
-    fn proxy(p: *llama.impl.llama_c.llama_model_params) void {
+    fn proxy(p: *llama.api.types.llama_model_params) void {
         proxy_devices[0] = harness_proxy_device();
         p.devices = &proxy_devices;
     }
 };
 
-extern fn harness_proxy_device() llama.impl.llama_c.ggml_backend_dev_t;
+extern fn harness_proxy_device() ggml.backend.ggml_backend_dev_t;
 
-extern fn _Z33llama_meta_device_get_split_statePK11ggml_tensorPv(tensor: ?*const llama.impl.llama_c.ggml_tensor, ud: ?*anyopaque) llama.impl.llama_c.struct_ggml_backend_meta_split_state;
+extern fn _Z33llama_meta_device_get_split_statePK11ggml_tensorPv(tensor: ?*const ggml.types.ggml_tensor, ud: ?*anyopaque) ggml.backend.ggml_backend_meta_split_state;
 
 /// Every weight's split state and the memory tensors', for 2 to 4 devices,
 /// from `llama_meta_device_get_split_state` and the port's: the slicing a
 /// multi-GPU machine would use, compared without one.
-fn splitStates(rm: *llama.impl.llama_c.struct_llama_model, pm: *llama.model.Model) void {
+fn splitStates(rm: *llama.api.types.llama_model, pm: *llama.model.Model) void {
     const before = failures;
     var n: usize = 0;
     const hp = &pm.hparams;
     // The memory tensors, named as the caches name them.
-    const ctx = llama.impl.llama_c.ggml_init(.{ .mem_size = 4 * hp.n_layer_all * llama.impl.llama_c.ggml_tensor_overhead(), .mem_buffer = null, .no_alloc = true }).?;
-    defer llama.impl.llama_c.ggml_free(ctx);
-    var extra: std.ArrayList(*llama.impl.llama_c.ggml_tensor) = .empty;
+    const ctx = reference.c("ggml_init")(.{ .mem_size = 4 * hp.n_layer_all * reference.c("ggml_tensor_overhead")(), .mem_buffer = null, .no_alloc = true }).?;
+    defer reference.c("ggml_free")(ctx);
+    var extra: std.ArrayList(*ggml.types.ggml_tensor) = .empty;
     defer extra.deinit(std.heap.c_allocator);
     for (0..hp.n_layer_all) |il| {
         const l: u32 = @intCast(il);
         if (hp.isRecr(l)) {
-            const r = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_F32, hp.nEmbdR());
-            _ = llama.impl.llama_c.ggml_format_name(r, "cache_r_l%d", @as(c_int, @intCast(il)));
-            const sx = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_F32, hp.nEmbdS());
-            _ = llama.impl.llama_c.ggml_format_name(sx, "cache_s_l%d", @as(c_int, @intCast(il)));
+            const r = reference.c("ggml_new_tensor_1d")(ctx, ggml.types.GGML_TYPE_F32, hp.nEmbdR());
+            _ = reference.c("ggml_format_name")(r, "cache_r_l%d", @as(c_int, @intCast(il)));
+            const sx = reference.c("ggml_new_tensor_1d")(ctx, ggml.types.GGML_TYPE_F32, hp.nEmbdS());
+            _ = reference.c("ggml_format_name")(sx, "cache_s_l%d", @as(c_int, @intCast(il)));
             extra.appendSlice(std.heap.c_allocator, &.{ r, sx }) catch unreachable;
         } else {
-            const k = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F16, hp.nEmbdKGqa(l), 256);
-            _ = llama.impl.llama_c.ggml_format_name(k, "cache_k_l%d", @as(c_int, @intCast(il)));
-            const v = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F16, hp.nEmbdVGqa(l), 256);
-            _ = llama.impl.llama_c.ggml_format_name(v, "cache_v_l%d", @as(c_int, @intCast(il)));
+            const k = reference.c("ggml_new_tensor_2d")(ctx, ggml.types.GGML_TYPE_F16, hp.nEmbdKGqa(l), 256);
+            _ = reference.c("ggml_format_name")(k, "cache_k_l%d", @as(c_int, @intCast(il)));
+            const v = reference.c("ggml_new_tensor_2d")(ctx, ggml.types.GGML_TYPE_F16, hp.nEmbdVGqa(l), 256);
+            _ = reference.c("ggml_format_name")(v, "cache_v_l%d", @as(c_int, @intCast(il)));
             extra.appendSlice(std.heap.c_allocator, &.{ k, v }) catch unreachable;
         }
     }
@@ -1798,7 +1877,7 @@ fn splitStates(rm: *llama.impl.llama_c.struct_llama_model, pm: *llama.model.Mode
     while (n_devices <= 4) : (n_devices += 1) {
         var ref_ud: llama.meta_split.Userdata = .{ .n_devices = n_devices, .model = @ptrCast(@alignCast(rm)) };
         var port_ud: llama.meta_split.Userdata = .{ .n_devices = n_devices, .model = pm };
-        const lists = [_][]const *llama.impl.llama_c.ggml_tensor{ pm.tensors_by_name.items, extra.items };
+        const lists = [_][]const *ggml.types.ggml_tensor{ pm.tensors_by_name.items, extra.items };
         for (lists) |list| for (list) |t| {
             const a = _Z33llama_meta_device_get_split_statePK11ggml_tensorPv(t, &ref_ud);
             const b = llama.meta_split.getSplitState(t, &port_ud);
@@ -1825,24 +1904,24 @@ fn splitStates(rm: *llama.impl.llama_c.struct_llama_model, pm: *llama.model.Mode
 /// the embedding rows of the mixed batches then have their positions
 /// reordered into the model's section order.
 fn deriveSectionOrder(src: [:0]const u8, dst: [:0]const u8, order: []const u8) void {
-    var data_ctx: ?*llama.impl.llama_c.ggml_context = null;
-    const g = llama.impl.llama_c.gguf_init_from_file(src.ptr, .{ .no_alloc = false, .ctx = &data_ctx }) orelse @panic("cannot read the model for --section-order");
-    defer llama.impl.llama_c.gguf_free(g);
-    defer llama.impl.llama_c.ggml_free(data_ctx);
-    const out = llama.impl.llama_c.gguf_init_empty().?;
-    defer llama.impl.llama_c.gguf_free(out);
-    llama.impl.llama_c.gguf_set_kv(out, g);
+    var data_ctx: ?*ggml.types.ggml_context = null;
+    const g = reference.c("gguf_init_from_file")(src.ptr, .{ .no_alloc = false, .ctx = &data_ctx }) orelse @panic("cannot read the model for --section-order");
+    defer reference.c("gguf_free")(g);
+    defer reference.c("ggml_free")(data_ctx);
+    const out = reference.c("gguf_init_empty")().?;
+    defer reference.c("gguf_free")(out);
+    reference.c("gguf_set_kv")(out, g);
     var ti: i64 = 0;
-    while (ti < llama.impl.llama_c.gguf_get_n_tensors(g)) : (ti += 1) {
-        llama.impl.llama_c.gguf_add_tensor(out, llama.impl.llama_c.ggml_get_tensor(data_ctx, llama.impl.llama_c.gguf_get_tensor_name(g, ti)).?);
+    while (ti < reference.c("gguf_get_n_tensors")(g)) : (ti += 1) {
+        reference.c("gguf_add_tensor")(out, reference.c("ggml_get_tensor")(data_ctx.?, reference.c("gguf_get_tensor_name")(g, ti)).?);
     }
-    const arch_k = llama.impl.llama_c.gguf_find_key(g, "general.architecture");
+    const arch_k = reference.c("gguf_find_key")(g, "general.architecture");
     var kb: [96]u8 = undefined;
     var vb: [16]u8 = undefined;
-    const key = std.fmt.bufPrintSentinel(&kb, "{s}.rope.section_order", .{std.mem.span(llama.impl.llama_c.gguf_get_val_str(g, arch_k))}, 0) catch unreachable;
+    const key = std.fmt.bufPrintSentinel(&kb, "{s}.rope.section_order", .{std.mem.span(reference.c("gguf_get_val_str")(g, arch_k))}, 0) catch unreachable;
     const val = std.fmt.bufPrintSentinel(&vb, "{s}", .{order}, 0) catch unreachable;
-    llama.impl.llama_c.gguf_set_val_str(out, key.ptr, val.ptr);
-    if (!llama.impl.llama_c.gguf_write_to_file(out, dst.ptr, false)) @panic("cannot write the --section-order model");
+    reference.c("gguf_set_val_str")(out, key.ptr, val.ptr);
+    if (!reference.c("gguf_write_to_file")(out, dst.ptr, false)) @panic("cannot write the --section-order model");
     std.debug.print("  --section-order: {s} = {s}, written to {s}\n", .{ key, val, dst });
 }
 
@@ -1946,11 +2025,11 @@ pub fn main(init: std.process.Init) !void {
     if (std.c.getenv("MOE_CACHE_SIZE")) |v| ModelEdits.moe_cache_size = std.fmt.parseInt(usize, std.mem.span(v), 10) catch ModelEdits.moe_cache_size;
     if (std.c.getenv("MOE_CACHE_CPU_SHARE")) |v| ModelEdits.moe_cache_cpu_share = std.fmt.parseFloat(f32, std.mem.span(v)) catch ModelEdits.moe_cache_cpu_share;
 
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
 
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.ggml_log_set(logCb, null);
-    llama.impl.llama_c.llama_backend_init();
+    reference.c("ggml_log_set")(logCb, null);
+    reference.c("llama_backend_init")();
 
     // CONTEXT_DIFF_SIDE=ref|port loads and runs that side alone: a side
     // that aborts while loading must not take the other's run with it,
@@ -1965,7 +2044,7 @@ pub fn main(init: std.process.Init) !void {
         } else if (mc.explicit or (quick and !std.mem.eql(u8, mc.name, "gpu"))) continue;
         model_ctx_edit = mc.ctx_edit;
         model_no_alloc = mc.no_alloc;
-        var mp = llama.impl.llama_c.llama_model_default_params();
+        var mp = reference.c("llama_model_default_params")();
         mc.edit(&mp);
         // What each side logs while loading, compared below.
         var ref_load: std.ArrayList(u8) = .empty;
@@ -1973,7 +2052,7 @@ pub fn main(init: std.process.Init) !void {
         var port_load: std.ArrayList(u8) = .empty;
         defer port_load.deinit(std.heap.c_allocator);
         rec = &ref_load;
-        const rm_opt: ?*llama.impl.llama_c.struct_llama_model = if (!load_ref) null else llama.impl.llama_c.llama_model_load_from_file(path.ptr, mp) orelse {
+        const rm_opt: ?*llama.api.types.llama_model = if (!load_ref) null else reference.c("llama_model_load_from_file")(path.ptr, mp) orelse {
             // The last lines say why, as for the port below.
             var lines = std.mem.splitBackwardsScalar(u8, std.mem.trimEnd(u8, ref_load.items, "\n"), '\n');
             var tail: [3][]const u8 = undefined;
@@ -1983,7 +2062,7 @@ pub fn main(init: std.process.Init) !void {
             while (n > 0) : (n -= 1) std.debug.print("    ref: {s}\n", .{tail[n - 1]});
             std.process.exit(1);
         };
-        defer if (rm_opt) |m| llama.impl.llama_c.llama_model_free(m);
+        defer if (rm_opt) |m| reference.c("llama_model_free")(m);
         var splits: std.ArrayList([:0]const u8) = .empty;
         defer {
             for (splits.items) |s| std.heap.c_allocator.free(s);
@@ -2012,7 +2091,7 @@ pub fn main(init: std.process.Init) !void {
             var tlog: std.ArrayList(u8) = .empty;
             defer tlog.deinit(std.heap.c_allocator);
             rec = &tlog;
-            if (load_ref) target_ref = llama.impl.llama_c.llama_model_load_from_file(tpath.ptr, mp);
+            if (load_ref) target_ref = reference.c("llama_model_load_from_file")(tpath.ptr, mp);
             if (load_port) target_port = llama.model.loadFromFileImpl(.{ .path = tpath }, &tsplits, null, null, mp);
             rec = null;
             if ((load_ref and target_ref == null) or (load_port and target_port == null)) {
@@ -2021,7 +2100,7 @@ pub fn main(init: std.process.Init) !void {
             }
         }
         defer {
-            if (target_ref) |m| llama.impl.llama_c.llama_model_free(m);
+            if (target_ref) |m| reference.c("llama_model_free")(m);
             if (target_port) |m| llama.model.destroy(m);
             target_ref = null;
             target_port = null;
@@ -2042,17 +2121,17 @@ pub fn main(init: std.process.Init) !void {
 
         // Whichever side is loaded answers for the vocabulary.
         const VA = struct {
-            fn vocabOf(r: ?*llama.impl.llama_c.struct_llama_model, p_: ?*llama.model.Model) ?*const llama.impl.llama_c.struct_llama_vocab {
-                return if (r) |m| llama.impl.llama_c.llama_model_get_vocab(m) else llama.api.model.llama_model_get_vocab(@ptrCast(p_.?));
+            fn vocabOf(r: ?*llama.api.types.llama_model, p_: ?*llama.model.Model) ?*const llama.api.types.llama_vocab {
+                return if (r) |m| reference.c("llama_model_get_vocab")(m) else llama.api.model.llama_model_get_vocab(@ptrCast(p_.?));
             }
-            fn nTokens(r: bool, v: ?*const llama.impl.llama_c.struct_llama_vocab) i32 {
-                return if (r) llama.impl.llama_c.llama_vocab_n_tokens(v) else llama.api.vocab.llama_vocab_n_tokens(v);
+            fn nTokens(r: bool, v: ?*const llama.api.types.llama_vocab) i32 {
+                return if (r) reference.c("llama_vocab_n_tokens")(v) else llama.api.vocab.llama_vocab_n_tokens(v);
             }
-            fn vtype(r: bool, v: ?*const llama.impl.llama_c.struct_llama_vocab) llama.impl.llama_c.enum_llama_vocab_type {
-                return if (r) llama.impl.llama_c.llama_vocab_type(v) else llama.api.vocab.llama_vocab_type(v);
+            fn vtype(r: bool, v: ?*const llama.api.types.llama_vocab) llama.api.types.llama_vocab_type {
+                return if (r) reference.c("llama_vocab_type")(v) else llama.api.vocab.llama_vocab_type(v);
             }
         };
-        const rm: *llama.impl.llama_c.struct_llama_model = if (rm_opt) |m| m else @ptrCast(pm_opt.?);
+        const rm: *llama.api.types.llama_model = if (rm_opt) |m| m else @ptrCast(pm_opt.?);
         const pm: *llama.model.Model = if (pm_opt) |m| m else undefined;
         const vocab = VA.vocabOf(rm_opt, pm_opt);
         const n_vocab: usize = @intCast(VA.nTokens(load_ref, vocab));
@@ -2060,21 +2139,21 @@ pub fn main(init: std.process.Init) !void {
         // `testing/scripts/arch-model-diff`'s fixtures have no tokenizer
         // (`no_vocab`), so they get a fixed sequence of ids instead, spread
         // over the whole vocabulary.
-        const nt: c_int = if (VA.vtype(load_ref, vocab) == llama.impl.llama_c.LLAMA_VOCAB_TYPE_NONE) blk: {
+        const nt: c_int = if (VA.vtype(load_ref, vocab) == llama.api.types.LLAMA_VOCAB_TYPE_NONE) blk: {
             const n = 24;
             for (0..n) |k| tokens[k] = @intCast((k * 37 + 11) % n_vocab);
             break :blk n;
         } else if (load_ref)
-            llama.impl.llama_c.llama_tokenize(vocab, prompt_text, prompt_text.len, &tokens, tokens.len, true, false)
+            reference.c("llama_tokenize")(vocab, prompt_text, prompt_text.len, &tokens, tokens.len, true, false)
         else
             llama.api.vocab.llama_tokenize(vocab, prompt_text, prompt_text.len, &tokens, tokens.len, true, false);
         if (nt <= 8) {
             std.debug.print("FAIL: tokenizing the prompt gave {d}\n", .{nt});
             std.process.exit(1);
         }
-        const n_embd: usize = @intCast(if (load_ref) llama.impl.llama_c.llama_model_n_embd_out(rm) else llama.api.model.llama_model_n_embd_out(rm));
+        const n_embd: usize = @intCast(if (load_ref) reference.c("llama_model_n_embd_out")(rm) else llama.api.model.llama_model_n_embd_out(rm));
         var arch_buf: [256]u8 = undefined;
-        const model_arch = if (load_ref) metaStr(llama.impl.llama_c, rm, "general.architecture", &arch_buf) else metaStr(llama.api.model, rm, "general.architecture", &arch_buf);
+        const model_arch = if (load_ref) metaStr(Ref, rm, "general.architecture", &arch_buf) else metaStr(llama.api.model, rm, "general.architecture", &arch_buf);
         embd_out_wider = for (embd_out_wider_archs) |a| {
             if (std.mem.eql(u8, a, model_arch)) break true;
         } else false;
@@ -2086,7 +2165,7 @@ pub fn main(init: std.process.Init) !void {
         // per process, which logs.
         var memoryless = false;
         {
-            var p = llama.impl.llama_c.llama_context_default_params();
+            var p = reference.c("llama_context_default_params")();
             p.n_ctx = 256;
             // A port-only run must not run the C++ at all, or a fixture the
             // C++ aborts on would abort here and read as the port's abort.
@@ -2095,9 +2174,9 @@ pub fn main(init: std.process.Init) !void {
                     memoryless = llama.api.context.llama_get_memory(ctx) == null;
                     llama.api.context.llama_free(ctx);
                 }
-            } else if (llama.impl.llama_c.llama_init_from_model(rm, p)) |ctx| {
-                memoryless = llama.impl.llama_c.llama_get_memory(ctx) == null;
-                llama.impl.llama_c.llama_free(ctx);
+            } else if (reference.c("llama_init_from_model")(rm, p)) |ctx| {
+                memoryless = reference.c("llama_get_memory")(ctx) == null;
+                reference.c("llama_free")(ctx);
             }
         }
         var skipped: usize = 0;
@@ -2143,7 +2222,7 @@ pub fn main(init: std.process.Init) !void {
                 if (std.mem.eql(u8, which, "port")) {
                     script(llama.api.context, llama.api.state, @ptrCast(pm), cs, tokens[0..@intCast(nt)], n_vocab, n_embd);
                 } else {
-                    script(llama.impl.llama_c, llama.impl.llama_c, rm, cs, tokens[0..@intCast(nt)], n_vocab, n_embd);
+                    script(Ref, Ref, rm, cs, tokens[0..@intCast(nt)], n_vocab, n_embd);
                 }
                 rec = null;
                 continue;
@@ -2156,7 +2235,7 @@ pub fn main(init: std.process.Init) !void {
             }
             rec = &ref;
             side = "ref";
-            script(llama.impl.llama_c, llama.impl.llama_c, rm, cs, tokens[0..@intCast(nt)], n_vocab, n_embd);
+            script(Ref, Ref, rm, cs, tokens[0..@intCast(nt)], n_vocab, n_embd);
             ref_nodes = n_nodes_seen;
             if (!port_first) {
                 n_nodes_seen = 0;

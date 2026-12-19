@@ -7,9 +7,10 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `build` (exaone4_5.cpp:4 @1579b0254), a member of `mtmd_graph_exaone4_5`.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
@@ -37,37 +38,37 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     const rope_freq_base: f32 = if (hparams.rope_theta > 0.0) hparams.rope_theta else 10000.0;
 
     const inp_raw = g.buildInpRaw(3);
-    var inp: mtmd.graph.T = llama.impl.llama_c.ggml_conv_2d(ctx0, model.patch_embeddings_0, inp_raw, patch_size, patch_size, 0, 0, 1, 1);
+    var inp: mtmd.graph.T = ggml.ops.ggml_conv_2d(ctx0.?, model.patch_embeddings_0.?, inp_raw.?, patch_size, patch_size, 0, 0, 1, 1);
 
     mtmd.impl.ggmlAssert(@rem(g.img.nx(), patch_size * 2) == 0, "exaone4_5.cpp", 25, "img.nx() % (patch_size * 2) == 0");
     mtmd.impl.ggmlAssert(@rem(g.img.ny(), patch_size * 2) == 0, "exaone4_5.cpp", 26, "img.ny() % (patch_size * 2) == 0");
 
     {
-        const inp_1 = llama.impl.llama_c.ggml_conv_2d(ctx0, model.patch_embeddings_1, inp_raw, patch_size, patch_size, 0, 0, 1, 1);
-        inp = llama.impl.llama_c.ggml_add(ctx0, inp, inp_1);
-        inp = llama.impl.llama_c.ggml_permute(ctx0, inp, 1, 2, 0, 3);
-        inp = llama.impl.llama_c.ggml_cont_4d(ctx0, inp, n_embd * 2, @divTrunc(g.n_patches_x, 2), g.n_patches_y, batch_size);
-        inp = llama.impl.llama_c.ggml_reshape_4d(ctx0, inp, n_embd * 2, @divTrunc(g.n_patches_x, 2), 2, batch_size * @divTrunc(g.n_patches_y, 2));
-        inp = llama.impl.llama_c.ggml_permute(ctx0, inp, 0, 2, 1, 3);
-        inp = llama.impl.llama_c.ggml_cont_3d(ctx0, inp, n_embd, g.n_patches_x * g.n_patches_y, batch_size);
+        const inp_1 = ggml.ops.ggml_conv_2d(ctx0.?, model.patch_embeddings_1.?, inp_raw.?, patch_size, patch_size, 0, 0, 1, 1);
+        inp = ggml.ops.ggml_add(ctx0.?, inp.?, inp_1);
+        inp = ggml.ops.ggml_permute(ctx0.?, inp.?, 1, 2, 0, 3);
+        inp = ggml.ops.ggml_cont_4d(ctx0.?, inp.?, n_embd * 2, @divTrunc(g.n_patches_x, 2), g.n_patches_y, batch_size);
+        inp = ggml.ops.ggml_reshape_4d(ctx0.?, inp.?, n_embd * 2, @divTrunc(g.n_patches_x, 2), 2, batch_size * @divTrunc(g.n_patches_y, 2));
+        inp = ggml.ops.ggml_permute(ctx0.?, inp.?, 0, 2, 1, 3);
+        inp = ggml.ops.ggml_cont_3d(ctx0.?, inp.?, n_embd, g.n_patches_x * g.n_patches_y, batch_size);
     }
 
-    const positions = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, num_position_ids);
-    _ = llama.impl.llama_c.ggml_set_name(positions, "positions");
-    llama.impl.llama_c.ggml_set_input(positions);
+    const positions = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, num_position_ids);
+    _ = ggml.context.ggml_set_name(positions, "positions");
+    ggml.ops.ggml_set_input(positions);
 
     var window_mask: mtmd.graph.T = null;
     var window_idx: mtmd.graph.T = null;
     var inv_window_idx: mtmd.graph.T = null;
 
     if (use_window_attn) {
-        window_idx = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, @divTrunc(n_pos, 4));
-        _ = llama.impl.llama_c.ggml_set_name(window_idx, "window_idx");
-        llama.impl.llama_c.ggml_set_input(window_idx);
+        window_idx = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, @divTrunc(n_pos, 4));
+        _ = ggml.context.ggml_set_name(window_idx.?, "window_idx");
+        ggml.ops.ggml_set_input(window_idx.?);
 
-        inv_window_idx = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, @divTrunc(n_pos, 4));
-        _ = llama.impl.llama_c.ggml_set_name(inv_window_idx, "inv_window_idx");
-        llama.impl.llama_c.ggml_set_input(inv_window_idx);
+        inv_window_idx = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, @divTrunc(n_pos, 4));
+        _ = ggml.context.ggml_set_name(inv_window_idx.?, "inv_window_idx");
+        ggml.ops.ggml_set_input(inv_window_idx.?);
 
         window_mask = g.buildInpAttnMask(n_pos, n_pos, 0);
     }
@@ -75,9 +76,9 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     var inpL = inp;
 
     if (use_window_attn) {
-        inpL = llama.impl.llama_c.ggml_reshape_2d(ctx0, inpL, n_embd * 4, @divTrunc(g.n_patches_x * g.n_patches_y * batch_size, 4));
-        inpL = llama.impl.llama_c.ggml_get_rows(ctx0, inpL, inv_window_idx);
-        inpL = llama.impl.llama_c.ggml_reshape_3d(ctx0, inpL, n_embd, g.n_patches_x * g.n_patches_y, batch_size);
+        inpL = ggml.ops.ggml_reshape_2d(ctx0.?, inpL.?, n_embd * 4, @divTrunc(g.n_patches_x * g.n_patches_y * batch_size, 4));
+        inpL = ggml.ops.ggml_get_rows(ctx0.?, inpL.?, inv_window_idx.?);
+        inpL = ggml.ops.ggml_reshape_3d(ctx0.?, inpL.?, n_embd, g.n_patches_x * g.n_patches_y, batch_size);
     }
 
     var il: c_int = 0;
@@ -92,20 +93,20 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
         {
             mtmd.impl.ggmlAssert(layer.qkv_w != null, "exaone4_5.cpp", 82, "layer.qkv_w != nullptr");
             cur = g.buildMm(layer.qkv_w, cur);
-            if (layer.qkv_b != null) cur = llama.impl.llama_c.ggml_add(ctx0, cur, layer.qkv_b);
+            if (layer.qkv_b != null) cur = ggml.ops.ggml_add(ctx0.?, cur.?, layer.qkv_b.?);
 
             const n_embd_kv: i64 = d_head * n_kv_head;
-            const rs = llama.impl.llama_c.ggml_row_size(cur.?.type, d_head);
-            var Qcur = llama.impl.llama_c.ggml_view_3d(ctx0, cur, d_head, n_head, g.n_patches, rs, mtmd.graph.nb(cur, 1), 0);
-            var Kcur = llama.impl.llama_c.ggml_view_3d(ctx0, cur, d_head, n_kv_head, g.n_patches, rs, mtmd.graph.nb(cur, 1), llama.impl.llama_c.ggml_row_size(cur.?.type, n_embd));
-            const Vcur = llama.impl.llama_c.ggml_view_3d(ctx0, cur, d_head, n_kv_head, g.n_patches, rs, mtmd.graph.nb(cur, 1), llama.impl.llama_c.ggml_row_size(cur.?.type, n_embd + n_embd_kv));
+            const rs = ggml.types.ggml_row_size(cur.?.type, d_head);
+            var Qcur = ggml.ops.ggml_view_3d(ctx0.?, cur.?, d_head, n_head, g.n_patches, rs, mtmd.graph.nb(cur, 1), 0);
+            var Kcur = ggml.ops.ggml_view_3d(ctx0.?, cur.?, d_head, n_kv_head, g.n_patches, rs, mtmd.graph.nb(cur, 1), ggml.types.ggml_row_size(cur.?.type, n_embd));
+            const Vcur = ggml.ops.ggml_view_3d(ctx0.?, cur.?, d_head, n_kv_head, g.n_patches, rs, mtmd.graph.nb(cur, 1), ggml.types.ggml_row_size(cur.?.type, n_embd + n_embd_kv));
 
             g.cb(Qcur, "Qcur", il);
             g.cb(Kcur, "Kcur", il);
             g.cb(Vcur, "Vcur", il);
 
-            Qcur = llama.impl.llama_c.ggml_rope_multi(ctx0, Qcur, positions, null, @divTrunc(d_head, 2), &rope_sections, llama.impl.llama_c.GGML_ROPE_TYPE_VISION, 32768, rope_freq_base, 1, 0, 1, 32, 1);
-            Kcur = llama.impl.llama_c.ggml_rope_multi(ctx0, Kcur, positions, null, @divTrunc(d_head, 2), &rope_sections, llama.impl.llama_c.GGML_ROPE_TYPE_VISION, 32768, rope_freq_base, 1, 0, 1, 32, 1);
+            Qcur = ggml.ops.ggml_rope_multi(ctx0.?, Qcur, positions, null, @divTrunc(d_head, 2), &rope_sections, ggml.types.GGML_ROPE_TYPE_VISION, 32768, rope_freq_base, 1, 0, 1, 32, 1);
+            Kcur = ggml.ops.ggml_rope_multi(ctx0.?, Kcur, positions, null, @divTrunc(d_head, 2), &rope_sections, ggml.types.GGML_ROPE_TYPE_VISION, 32768, rope_freq_base, 1, 0, 1, 32, 1);
 
             g.cb(Qcur, "Qcur_rope", il);
             g.cb(Kcur, "Kcur_rope", il);
@@ -116,7 +117,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
             g.cb(cur, "attn_out", il);
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx0, cur, inpL);
+        cur = ggml.ops.ggml_add(ctx0.?, cur.?, inpL.?);
         inpL = cur;
 
         g.cb(cur, "ffn_inp", il);
@@ -128,7 +129,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 
         g.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx0, inpL, cur);
+        cur = ggml.ops.ggml_add(ctx0.?, inpL.?, cur.?);
         g.cb(cur, "layer_out", il);
 
         inpL = cur;
@@ -136,16 +137,16 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 
     var embeddings = inpL;
     embeddings = g.buildNorm(embeddings, model.post_ln_w, model.post_ln_b, norm_t, eps, g.n_layer);
-    embeddings = llama.impl.llama_c.ggml_reshape_3d(ctx0, embeddings, n_embd * 4, @divTrunc(n_pos, 4), batch_size);
+    embeddings = ggml.ops.ggml_reshape_3d(ctx0.?, embeddings.?, n_embd * 4, @divTrunc(n_pos, 4), batch_size);
     embeddings = g.buildFfn(embeddings, model.mm_0_w, model.mm_0_b, null, null, model.mm_1_w, model.mm_1_b, .gelu, -1);
 
     if (use_window_attn) {
-        embeddings = llama.impl.llama_c.ggml_reshape_2d(ctx0, embeddings, hparams.projection_dim, @divTrunc(g.n_patches_x * g.n_patches_y, 4));
-        embeddings = llama.impl.llama_c.ggml_get_rows(ctx0, embeddings, window_idx);
-        embeddings = llama.impl.llama_c.ggml_reshape_3d(ctx0, embeddings, hparams.projection_dim, @divTrunc(g.n_patches_x * g.n_patches_y, 4), batch_size);
+        embeddings = ggml.ops.ggml_reshape_2d(ctx0.?, embeddings.?, hparams.projection_dim, @divTrunc(g.n_patches_x * g.n_patches_y, 4));
+        embeddings = ggml.ops.ggml_get_rows(ctx0.?, embeddings.?, window_idx.?);
+        embeddings = ggml.ops.ggml_reshape_3d(ctx0.?, embeddings.?, hparams.projection_dim, @divTrunc(g.n_patches_x * g.n_patches_y, 4), batch_size);
     }
 
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, embeddings);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, embeddings.?);
     return g.gf;
 }
 

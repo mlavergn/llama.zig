@@ -14,12 +14,12 @@ const chunk_size = 128;
 
 /// Ports `ggml_cuda_count_equal` (count-equal.cu:28 @1579b0254), which
 /// launches with `<<<>>>`.
-pub fn opCountEqual(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn opCountEqual(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     ggml.impl.assert(src0.type == src1.type, "src0->type == src1->type");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_I64, " dst->type == GGML_TYPE_I64");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_I64, " dst->type == GGML_TYPE_I64");
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, src1), "ggml_are_same_shape(src0, src1)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(src0)");
@@ -41,7 +41,7 @@ pub fn opCountEqual(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_
     const blocks_num: ggml.cuda.kernels.Dim3 = .{ .x = @truncate(@as(u64, @bitCast(@min(@as(i64, 4) * nsm, @divTrunc(ne + chunk_size - 1, chunk_size))))) };
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_I32 => {
+        ggml.types.GGML_TYPE_I32 => {
             const src0_d: ?*const anyopaque = src0.data;
             const src1_d: ?*const anyopaque = src1.data;
             ggml.cuda.kernels.launch(ggml.cuda.kernels.get("count-equal", "count_equal<int>"), .{ .grid = blocks_num, .block = blocks_dim, .stream = stream }, .{ src0_d, src1_d, dst_d, dne, ne });

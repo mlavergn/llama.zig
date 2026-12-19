@@ -15,6 +15,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 fn oom() noreturn {
     mod.impl.abort("llama-kv-cache-iswa.cpp", 0, "out of memory");
@@ -62,8 +63,8 @@ pub const KvCacheIswa = struct {
         model: *const mod.model.Model,
         no_alloc: bool,
         hparams_: ?*const mod.hparams.Hparams,
-        type_k: mod.impl.llama_c.enum_ggml_type,
-        type_v: mod.impl.llama_c.enum_ggml_type,
+        type_k: ggml.types.ggml_type,
+        type_v: ggml.types.ggml_type,
         v_trans: bool,
         offload: bool,
         swa_full: bool,

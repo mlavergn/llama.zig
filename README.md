@@ -1,9 +1,9 @@
 # llamazig
 
-A port of [llama.cpp](https://github.com/ggml-org/llama.cpp) to Zig, kept in sync with upstream one release at a time. Pure Zig apart from the GPU kernels and Metal's two Objective-C files.
+A port of [llama.cpp](https://github.com/ggml-org/llama.cpp) to Zig, kept in sync with upstream one release at a time. Pure Zig apart from the GPU kernels and `src/ggml/varargs.c`.
 
 - Synced to upstream **v1.0.0** (`b1b770d90`); `build/upstream.zig` holds the pin.
-- `SYNC.md` -- how it follows upstream. `HISTORY.md` -- what each release changed. `CLAUDE.md` -- guidance for agents.
+- `SYNC.md` -- how it follows upstream. `HISTORY.md` -- what each release changed. `AGENTS.md` -- guidance for agents.
 
 ## What it builds
 
@@ -13,13 +13,13 @@ A port of [llama.cpp](https://github.com/ggml-org/llama.cpp) to Zig, kept in syn
 | `llama-server` | Upstream's server, ported (`tools/server/`) |
 | `llama-tts`, `llama-mtmd-cli` | Text-to-speech and multimodal CLIs over libmtmd |
 | `gguf-split`, `quantize`, `tokenize`, `fit-params`, `export-lora`, `batched-bench`, `cvector-generator`, `imatrix`, `perplexity`, `llama-bench` | Upstream's tools, same command lines and output |
-| `libggml.a` | ggml: CPU, Metal, CUDA, Vulkan, BLAS (Apple) |
-| `libllama.a` | libllama, exporting `llama.h` (237 symbols, equal to upstream's); every architecture upstream maps (171) |
+| `ggml` module | ggml: CPU, Metal, CUDA, Vulkan, BLAS (Apple) |
+| `llama` module | libllama, with `llama.h` as Zig (`llama.api`; 237 C symbols, equal to upstream's); every architecture upstream maps (171) |
+| `llama-server-core` module | The server without its HTTP front, for running inference in-process |
 | libmtmd | `mtmd.h`/`mtmd-helper.h` (115 functions), every projector type |
-| `llama.xcframework` | Drop-in for upstream's `build-xcframework.sh` output ([`xcframework/README.md`](xcframework/README.md)) |
-| `libllama-ref.a` | Upstream's libllama, unmodified: a test oracle, not a deliverable |
+| `llama.xcframework` | Drop-in for upstream's `build-xcframework.sh` output ([`xcframework/README.md`](xcframework/README.md)); its `llamazig.a` is the only archive the build makes |
 
-What is not Zig: `ggml-metal-device.m` and `ggml-metal-context.m` (Objective-C), the Metal kernels (MSL, embedded), the CUDA kernels (unmodified `.cu` compiled to embedded fatbins, plus `src/ggml/cuda/cub_shim.cu`), the Vulkan shaders (the reference build's SPIR-V, embedded), and three C++ objects empty on every target (`hbm`, `amx`).
+What is not Zig: `src/ggml/varargs.c` (ggml's variadic entry points on aarch64 Linux and x86_64 Windows, where Zig cannot define a C variadic), the Metal kernels (MSL, embedded), the CUDA kernels (unmodified `.cu` compiled to embedded fatbins, plus `src/ggml/cuda/cub_shim.cu`), the Vulkan shaders (upstream's GLSL, compiled by `glslc` from the Vulkan SDK through the ported generator, embedded), and three C++ objects empty on every target (`hbm`, `amx`).
 
 ## Platforms
 
@@ -38,13 +38,16 @@ What is not Zig: `ggml-metal-device.m` and `ggml-metal-context.m` (Objective-C),
 
 ```sh
 zig build cli --release=fast        # -> zig-out/bin/llama-cli
-zig build reference                 # -> libggml.a, libllama.a, libllama-ref.a
 zig build test                      # unit tests
 make qwen35                         # fetch Qwen3.5-2B Q4_K_M
 make port PROMPT="def fibonacci(n):" TEMP=0
 ```
 
 `make port` and `make ref` run the same completion loop over the port and over stock upstream; their output is identical. Both take `MODEL`, `PROMPT`, `NPRED`, `TEMP`, `SEED` (fixed at 42) and `ARGS`.
+
+## As a Zig dependency
+
+`zig fetch --save` the repository and import the modules `llama`, `ggml` and `llama-server-core` from the dependency; they compile into your executable from source. The compile step that includes them takes `.use_llvm = true` (ggml's kernels call LLVM intrinsics by name), and an x86_64 build targets `x86_64_v3` itself (`-Dcpu=x86_64_v3`).
 
 ## `llama-cli`
 
@@ -105,7 +108,7 @@ Not supported: `-mli`, `-if`; slash commands beyond `/exit`, `/clear`, `/regen`;
 
 ## Correctness
 
-Every component is checked against stock upstream built by the same Zig toolchain (`llama.cpp.zmake`), **on bits**: every graph node of real decodes, every CPU op and kernel, every op encoder, the sampler, tokenizer, loader, chat stack, server and tools. Each gate is negative-tested by injecting a fault. `CLAUDE.md` lists them.
+Every component is checked against stock upstream built by the same Zig toolchain (`llama.cpp.zmake`), **on bits**: every graph node of real decodes, every CPU op and kernel, every op encoder, the sampler, tokenizer, loader, chat stack, server and tools. Each gate is negative-tested by injecting a fault. `AGENTS.md` lists them.
 
 Permitted differences:
 

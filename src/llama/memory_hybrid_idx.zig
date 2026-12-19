@@ -41,6 +41,7 @@
 
 const std = @import("std");
 const mod = @import("module.zig");
+const ggml = @import("ggml");
 
 /// `LLAMA_MAX_SEQ` (llama-cparams.h:8 @1579b0254).
 fn oom() noreturn {
@@ -216,14 +217,14 @@ pub const MemoryHybridIdx = struct {
     pub fn create(
         model: *const mod.model.Model,
         no_alloc: bool,
-        type_k: mod.impl.llama_c.enum_ggml_type,
-        type_v: mod.impl.llama_c.enum_ggml_type,
+        type_k: ggml.types.ggml_type,
+        type_v: ggml.types.ggml_type,
         v_trans: bool,
         kv_size: u32,
         n_swa: u32,
         swa_type: mod.hparams.SwaType,
-        type_r: mod.impl.llama_c.enum_ggml_type,
-        type_s: mod.impl.llama_c.enum_ggml_type,
+        type_r: ggml.types.ggml_type,
+        type_s: ggml.types.ggml_type,
         rs_size: u32,
         n_seq_max: u32,
         n_rs_seq: u32,
@@ -246,7 +247,7 @@ pub const MemoryHybridIdx = struct {
             const hp = &model.hparams;
             @memset(&self.hparams_idx.n_head_kv_arr, 1);
             self.hparams_idx.n_embd_head_k_full = hp.indexer_head_size *% (if (hp.indexer_kpool > 0) hp.indexer_kpool_row else 1);
-            self.hparams_idx.rope_type = mod.impl.llama_c.LLAMA_ROPE_TYPE_NONE;
+            self.hparams_idx.rope_type = mod.api.types.LLAMA_ROPE_TYPE_NONE;
             // MLA-shaped, so the cache stores no V tensors.
             self.hparams_idx.n_embd_head_k_mla_impl = hp.indexer_head_size;
             self.hparams_idx.n_embd_head_v_mla_impl = hp.indexer_head_size;
@@ -788,13 +789,13 @@ fn streamsPerUbatch(sinfos: []const mod.kv_cache.SlotInfo) std.ArrayList(u32) {
 /// layer seen two ways -- the per-token part of each row (glm5-next: key |
 /// gate, qwen4exp: key) and the pooled key after it.
 pub const KpoolAccess = struct {
-    ctx: *mod.impl.llama_c.ggml_context,
-    key_gate: *mod.impl.llama_c.ggml_tensor,
-    pooled: *mod.impl.llama_c.ggml_tensor,
+    ctx: *ggml.types.ggml_context,
+    key_gate: *ggml.types.ggml_tensor,
+    pooled: *ggml.types.ggml_tensor,
 
     /// Ports the constructor of `kpool_access`
     /// (llama-memory-hybrid-idx.cpp:587 @1579b0254).
-    fn init(ctx: *mod.impl.llama_c.ggml_context, k: *mod.impl.llama_c.ggml_tensor, n_embd: i64) KpoolAccess {
+    fn init(ctx: *ggml.types.ggml_context, k: *ggml.types.ggml_tensor, n_embd: i64) KpoolAccess {
         const n_tok = k.ne[0] - n_embd;
         mod.impl.assert(n_tok > 0 and @rem(n_tok, n_embd) == 0, "llama-memory-hybrid-idx.cpp", 590, "n_tok > 0 && n_tok % n_embd == 0");
 
@@ -804,24 +805,24 @@ pub const KpoolAccess = struct {
         // the whole storage.
         return .{
             .ctx = ctx,
-            .key_gate = mod.impl.llama_c.ggml_view_2d(ctx, k, n_tok, n_cells, k.nb[1], 0),
-            .pooled = mod.impl.llama_c.ggml_view_2d(ctx, k, n_embd, n_cells, k.nb[1], mod.impl.llama_c.ggml_row_size(k.type, n_tok)),
+            .key_gate = ggml.ops.ggml_view_2d(ctx, k, n_tok, n_cells, k.nb[1], 0),
+            .pooled = ggml.ops.ggml_view_2d(ctx, k, n_embd, n_cells, k.nb[1], ggml.types.ggml_row_size(k.type, n_tok)),
         };
     }
 
     /// Ports `kpool_access`'s `gather_key_gate` (llama-memory-hybrid-idx.cpp:600 @1579b0254).
-    pub fn gatherKeyGate(self: KpoolAccess, idxs: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
-        return mod.impl.llama_c.ggml_get_rows(self.ctx, self.key_gate, idxs);
+    pub fn gatherKeyGate(self: KpoolAccess, idxs: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
+        return ggml.ops.ggml_get_rows(self.ctx, self.key_gate, idxs);
     }
 
     /// Ports `kpool_access`'s `scatter_pooled` (llama-memory-hybrid-idx.cpp:604 @1579b0254).
-    pub fn scatterPooled(self: KpoolAccess, values: *mod.impl.llama_c.ggml_tensor, idxs: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
-        return mod.impl.llama_c.ggml_set_rows(self.ctx, self.pooled, values, idxs);
+    pub fn scatterPooled(self: KpoolAccess, values: *ggml.types.ggml_tensor, idxs: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
+        return ggml.ops.ggml_set_rows(self.ctx, self.pooled, values, idxs);
     }
 
     /// Ports `kpool_access`'s `gather_pooled` (llama-memory-hybrid-idx.cpp:608 @1579b0254).
-    pub fn gatherPooled(self: KpoolAccess, idxs: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
-        return mod.impl.llama_c.ggml_get_rows(self.ctx, self.pooled, idxs);
+    pub fn gatherPooled(self: KpoolAccess, idxs: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
+        return ggml.ops.ggml_get_rows(self.ctx, self.pooled, idxs);
     }
 };
 
@@ -1030,7 +1031,7 @@ pub const HybridIdxContext = struct {
 
     /// Ports `llama_memory_hybrid_idx_context`'s `get_kpool_access`
     /// (llama-memory-hybrid-idx.cpp:612 @1579b0254).
-    pub fn getKpoolAccess(self: *const HybridIdxContext, ctx: *mod.impl.llama_c.ggml_context, il: i32, n_embd: i64) KpoolAccess {
+    pub fn getKpoolAccess(self: *const HybridIdxContext, ctx: *ggml.types.ggml_context, il: i32, n_embd: i64) KpoolAccess {
         mod.impl.assert(self.mem != null and self.mem.?.getMemIdx() != null, "llama-memory-hybrid-idx.cpp", 614, "mem != nullptr && mem->get_mem_idx() != nullptr");
         return KpoolAccess.init(ctx, self.mem.?.getMemIdx().?.getKStorage(il), n_embd);
     }
@@ -1211,22 +1212,22 @@ pub const HybridIdxContext = struct {
     ///   member's M-RoPE position, for keys rotated at pooling time
     pub fn setInputKpool(
         self: *const HybridIdxContext,
-        pool_cells: *mod.impl.llama_c.ggml_tensor,
-        pool_idxs: *mod.impl.llama_c.ggml_tensor,
-        pool_mask: *mod.impl.llama_c.ggml_tensor,
-        tail_idxs: *mod.impl.llama_c.ggml_tensor,
-        sel_mask: ?*mod.impl.llama_c.ggml_tensor,
-        new_pool_idxs: *mod.impl.llama_c.ggml_tensor,
-        new_pool_rep: ?*mod.impl.llama_c.ggml_tensor,
+        pool_cells: *ggml.types.ggml_tensor,
+        pool_idxs: *ggml.types.ggml_tensor,
+        pool_mask: *ggml.types.ggml_tensor,
+        tail_idxs: *ggml.types.ggml_tensor,
+        sel_mask: ?*ggml.types.ggml_tensor,
+        new_pool_idxs: *ggml.types.ggml_tensor,
+        new_pool_rep: ?*ggml.types.ggml_tensor,
         ubatch: *const mod.batch.Ubatch,
-        new_pool_pos: ?*mod.impl.llama_c.ggml_tensor,
+        new_pool_pos: ?*ggml.types.ggml_tensor,
     ) void {
         const f = "llama-memory-hybrid-idx.cpp";
         mod.impl.assert(self.mem != null and self.mem.?.getMemIdx() != null, f, 753, "mem != nullptr && mem->get_mem_idx() != nullptr");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_cells.buffer), f, 754, "ggml_backend_buffer_is_host(pool_cells->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_idxs.buffer), f, 755, "ggml_backend_buffer_is_host(pool_idxs->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pool_mask.buffer), f, 756, "ggml_backend_buffer_is_host(pool_mask->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(tail_idxs.buffer), f, 757, "ggml_backend_buffer_is_host(tail_idxs->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(pool_cells.buffer), f, 754, "ggml_backend_buffer_is_host(pool_cells->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(pool_idxs.buffer), f, 755, "ggml_backend_buffer_is_host(pool_idxs->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(pool_mask.buffer), f, 756, "ggml_backend_buffer_is_host(pool_mask->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(tail_idxs.buffer), f, 757, "ggml_backend_buffer_is_host(tail_idxs->buffer)");
 
         const mem = self.mem.?;
         const m_idx = mem.getMemIdx().?;
@@ -1250,13 +1251,13 @@ pub const HybridIdxContext = struct {
         mod.impl.assert(pool_mask.ne[0] == n_pool and pool_mask.ne[1] == n_tokens, f, 775, "pool_mask->ne[0] == (int64_t) n_pool && pool_mask->ne[1] == (int64_t) n_tokens");
         mod.impl.assert(tail_idxs.ne[0] == @as(i64, kpool) - 1 and tail_idxs.ne[1] == n_tokens, f, 776, "tail_idxs->ne[0] == (int64_t) kpool - 1 && tail_idxs->ne[1] == (int64_t) n_tokens");
         mod.impl.assert(pool_idxs.ne[0] == kpool and pool_idxs.ne[1] == n_pool, f, 777, "pool_idxs->ne[0] == (int64_t) kpool && pool_idxs->ne[1] == (int64_t) n_pool");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(new_pool_idxs.buffer), f, 778, "ggml_backend_buffer_is_host(new_pool_idxs->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_nelements(new_pool_idxs) == kpool * n_new_g, f, 779, "ggml_nelements(new_pool_idxs) == (int64_t) kpool*n_new_g");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(new_pool_idxs.buffer), f, 778, "ggml_backend_buffer_is_host(new_pool_idxs->buffer)");
+        mod.impl.assert(ggml.types.ggml_nelements(new_pool_idxs) == kpool * n_new_g, f, 779, "ggml_nelements(new_pool_idxs) == (int64_t) kpool*n_new_g");
         // the graph always scatters the fresh pooled keys back into the cache
-        mod.impl.assert(new_pool_rep != null and mod.impl.llama_c.ggml_backend_buffer_is_host(new_pool_rep.?.buffer), f, 781, "new_pool_rep != nullptr && ggml_backend_buffer_is_host(new_pool_rep->buffer)");
+        mod.impl.assert(new_pool_rep != null and ggml.backend.ggml_backend_buffer_is_host(new_pool_rep.?.buffer), f, 781, "new_pool_rep != nullptr && ggml_backend_buffer_is_host(new_pool_rep->buffer)");
         mod.impl.assert(new_pool_rep.?.ne[0] == n_new_g, f, 782, "new_pool_rep->ne[0] == (int64_t) n_new_g");
         if (new_pool_pos) |npp| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(npp.buffer), f, 784, "ggml_backend_buffer_is_host(new_pool_pos->buffer)");
+            mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(npp.buffer), f, 784, "ggml_backend_buffer_is_host(new_pool_pos->buffer)");
             mod.impl.assert(npp.ne[0] == 4 * @as(i64, n_new_g), f, 785, "new_pool_pos->ne[0] == 4*(int64_t) n_new_g");
         }
 
@@ -1311,8 +1312,8 @@ pub const HybridIdxContext = struct {
         // Pools per token in the selection.
         var n_top: u32 = 0;
         if (sel_mask) |g| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(g.buffer), f, 833, "ggml_backend_buffer_is_host(sel_mask->buffer)");
-            mod.impl.assert(g.type == mod.impl.llama_c.GGML_TYPE_F32, f, 834, "sel_mask->type == GGML_TYPE_F32");
+            mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(g.buffer), f, 833, "ggml_backend_buffer_is_host(sel_mask->buffer)");
+            mod.impl.assert(g.type == ggml.types.GGML_TYPE_F32, f, 834, "sel_mask->type == GGML_TYPE_F32");
             mod.impl.assert(g.ne[3] == n_tokens and g.ne[1] == 1 and g.ne[2] == 1, f, 835, "sel_mask->ne[3] == (int64_t) n_tokens && sel_mask->ne[1] == 1 && sel_mask->ne[2] == 1");
             n_sel = @intCast(g.ne[0]);
             // the tail slots, when selected, are the n_sel % kpool != 0 remainder
@@ -1421,8 +1422,8 @@ pub const HybridIdxContext = struct {
         // ends at or before it.
         const Fill = struct {
             fn run(comptime T: type, data: [*]T, ctx: anytype) void {
-                const keep: T = if (T == u16) mod.impl.llama_c.ggml_fp32_to_fp16(0.0) else 0.0;
-                const drop: T = if (T == u16) mod.impl.llama_c.ggml_fp32_to_fp16(-std.math.inf(f32)) else -std.math.inf(f32);
+                const keep: T = if (T == u16) ggml.runtime.ggml_fp32_to_fp16(0.0) else 0.0;
+                const drop: T = if (T == u16) ggml.runtime.ggml_fp32_to_fp16(-std.math.inf(f32)) else -std.math.inf(f32);
 
                 for (0..ctx.n_tokens) |i| {
                     const s: usize = @intCast(ctx.ubatch.seq_id[i][0]);
@@ -1474,7 +1475,7 @@ pub const HybridIdxContext = struct {
             .n_top = n_top,
             .n_sel = @as(usize, n_sel),
         };
-        if (pool_mask.type == mod.impl.llama_c.GGML_TYPE_F16) {
+        if (pool_mask.type == ggml.types.GGML_TYPE_F16) {
             Fill.run(u16, @ptrCast(@alignCast(pool_mask.data)), fill_ctx);
         } else {
             Fill.run(f32, @ptrCast(@alignCast(pool_mask.data)), fill_ctx);

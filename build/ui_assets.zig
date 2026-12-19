@@ -103,20 +103,47 @@ fn lessThan(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.lessThan(u8, a, b);
 }
 
-/// `ui_validate_assets`: a non-empty bundle must hold every file the UI
-/// loads at run time.
+/// `ui_validate_assets`, with `ui_missing_assets` (ui-assets.cmake:78, 145
+/// @1579b0254): a non-empty bundle must hold every file the UI loads at run
+/// time. The app's entry is `bundle[hash].js`/`.css` from a single-bundle
+/// build, or `_app/immutable/entry/start[hash].js` and the CSS under
+/// `_app/immutable/assets` from SvelteKit's split one; the service worker
+/// `service-worker.js`, or an older build's `workbox[hash].js`.
 fn validate(names: []const []const u8) !void {
     if (names.len == 0) return;
-    const labels = [_][]const u8{ "index.html", "manifest.webmanifest", "sw.js", "build.json", "version.json", "bundle[hash].js", "bundle[hash].css", "workbox[hash].js" };
+    const labels = [_][]const u8{
+        "index.html",
+        "manifest.webmanifest",
+        "sw.js",
+        "service-worker.js (or workbox[hash].js in an older build)",
+        "build.json",
+        "version.json",
+        "_app/immutable/entry/start[hash].js (or bundle[hash].js)",
+        "_app/immutable/assets/[name][hash].css (or bundle[hash].css)",
+    };
     var found: [labels.len]bool = @splat(false);
     for (names) |name| {
         const base = std.fs.path.basenamePosix(name);
-        for (labels[0..5], 0..) |l, i| if (std.mem.eql(u8, base, l)) {
-            found[i] = true;
-        };
-        if (std.mem.startsWith(u8, base, "bundle") and std.mem.endsWith(u8, base, ".js")) found[5] = true;
-        if (std.mem.startsWith(u8, base, "bundle") and std.mem.endsWith(u8, base, ".css")) found[6] = true;
-        if (std.mem.startsWith(u8, base, "workbox") and std.mem.endsWith(u8, base, ".js")) found[7] = true;
+        // CMake's `elseif` chain: each file counts for its first match.
+        const i: usize = if (std.mem.eql(u8, base, "index.html"))
+            0
+        else if (std.mem.eql(u8, base, "manifest.webmanifest"))
+            1
+        else if (std.mem.eql(u8, base, "sw.js"))
+            2
+        else if (std.mem.eql(u8, base, "service-worker.js") or isWorkbox(base))
+            3
+        else if (std.mem.eql(u8, base, "build.json"))
+            4
+        else if (std.mem.eql(u8, base, "version.json"))
+            5
+        else if (isBundle(base, ".js") or isEntryStart(name))
+            6
+        else if (isBundle(base, ".css") or isAssetsCss(name))
+            7
+        else
+            continue;
+        found[i] = true;
     }
     var missing = false;
     for (labels, found) |l, f| if (!f) {
@@ -124,6 +151,40 @@ fn validate(names: []const []const u8) !void {
         missing = true;
     };
     if (missing) return error.MissingAssets;
+}
+
+/// `^workbox.*\.js$` on the base name.
+fn isWorkbox(base: []const u8) bool {
+    return std.mem.startsWith(u8, base, "workbox") and std.mem.endsWith(u8, base, ".js");
+}
+
+/// `^bundle.*\<ext>$` on the base name.
+fn isBundle(base: []const u8, ext: []const u8) bool {
+    return std.mem.startsWith(u8, base, "bundle") and std.mem.endsWith(u8, base, ext);
+}
+
+/// `(^|/)<dir>/<rest>$` on the relative path, `<rest>` holding no `/`: the
+/// part of `name` after a whole-component `dir/`, or null.
+fn underDir(name: []const u8, dir: []const u8) ?[]const u8 {
+    var start: usize = 0;
+    while (std.mem.findPos(u8, name, start, dir)) |at| : (start = at + 1) {
+        if (at != 0 and name[at - 1] != '/') continue;
+        const rest = name[at + dir.len ..];
+        if (std.mem.findScalar(u8, rest, '/') == null) return rest;
+    }
+    return null;
+}
+
+/// `(^|/)_app/immutable/entry/start\.[^/]*\.js$` on the relative path.
+fn isEntryStart(name: []const u8) bool {
+    const rest = underDir(name, "_app/immutable/entry/") orelse return false;
+    return std.mem.startsWith(u8, rest, "start.") and rest.len >= "start..js".len and std.mem.endsWith(u8, rest, ".js");
+}
+
+/// `(^|/)_app/immutable/assets/[^/]*\.css$` on the relative path.
+fn isAssetsCss(name: []const u8) bool {
+    const rest = underDir(name, "_app/immutable/assets/") orelse return false;
+    return std.mem.endsWith(u8, rest, ".css");
 }
 
 /// gzip, zero timestamp, the default level: `ui_embed.zig`'s exactly.
@@ -156,4 +217,33 @@ fn mimeFromExt(name: []const u8) []const u8 {
     };
     for (table) |row| if (std.mem.eql(u8, ext, row[0])) return row[1];
     return "application/octet-stream";
+}
+
+// ---
+// Unit Tests
+
+test "validate accepts a split SvelteKit build and a single-bundle one" {
+    try validate(&.{
+        "index.html",                         "manifest.webmanifest",
+        "sw.js",                              "service-worker.js",
+        "build.json",                         "_app/version.json",
+        "_app/immutable/entry/start.CJ_m.js", "_app/immutable/assets/0.Ab.css",
+    });
+    try validate(&.{
+        "index.html", "manifest.webmanifest", "sw.js",         "workbox-1a2b.js",
+        "build.json", "version.json",         "bundle.4f3.js", "bundle.4f3.css",
+    });
+    try validate(&.{});
+}
+
+test "the entry and CSS patterns follow upstream's regular expressions" {
+    try std.testing.expect(isEntryStart("_app/immutable/entry/start.x.js"));
+    try std.testing.expect(isEntryStart("a/_app/immutable/entry/start..js"));
+    try std.testing.expect(!isEntryStart("_app/immutable/entry/start.js"));
+    try std.testing.expect(!isEntryStart("x_app/immutable/entry/start.x.js"));
+    try std.testing.expect(!isEntryStart("_app/immutable/entry/sub/start.x.js"));
+    try std.testing.expect(!isEntryStart("_app/immutable/entry/app.x.js"));
+    try std.testing.expect(isAssetsCss("_app/immutable/assets/0.Ab.css"));
+    try std.testing.expect(!isAssetsCss("_app/immutable/assets/0.Ab.js"));
+    try std.testing.expect(!isAssetsCss("_app/immutable/assets/d/0.css"));
 }

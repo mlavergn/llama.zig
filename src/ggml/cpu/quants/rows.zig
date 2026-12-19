@@ -93,43 +93,43 @@ pub fn quantize_row_f8_e4m3(x: [*c]const f32, y: ?*anyopaque, k: i64) callconv(.
 /// legacy ones do not. Kept, because the reference quantizer would otherwise
 /// walk off the end of a short row.
 pub fn quantize_row_q2_K(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0, "k % QK_K == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK_K) == 0, "k % QK_K == 0");
     ggml.quants.k.quantize_row_q2_K_ref(x, @ptrCast(@alignCast(vy)), k);
 }
 
 /// Ports `quantize_row_q3_K` (ggml-cpu/quants.c:82 @1579b0254).
 pub fn quantize_row_q3_K(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0, "k % QK_K == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK_K) == 0, "k % QK_K == 0");
     ggml.quants.k.quantize_row_q3_K_ref(x, @ptrCast(@alignCast(vy)), k);
 }
 
 /// Ports `quantize_row_q4_K` (ggml-cpu/quants.c:88 @1579b0254).
 pub fn quantize_row_q4_K(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0, "k % QK_K == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK_K) == 0, "k % QK_K == 0");
     ggml.quants.k.quantize_row_q4_K_ref(x, @ptrCast(@alignCast(vy)), k);
 }
 
 /// Ports `quantize_row_q5_K` (ggml-cpu/quants.c:96 @1579b0254).
 pub fn quantize_row_q5_K(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0, "k % QK_K == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK_K) == 0, "k % QK_K == 0");
     ggml.quants.k.quantize_row_q5_K_ref(x, @ptrCast(@alignCast(vy)), k);
 }
 
 /// Ports `quantize_row_q6_K` (ggml-cpu/quants.c:104 @1579b0254).
 pub fn quantize_row_q6_K(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0, "k % QK_K == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK_K) == 0, "k % QK_K == 0");
     ggml.quants.k.quantize_row_q6_K_ref(x, @ptrCast(@alignCast(vy)), k);
 }
 
 /// Ports `quantize_row_tq1_0` (ggml-cpu/quants.c:112 @1579b0254).
 pub fn quantize_row_tq1_0(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0, "k % QK_K == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK_K) == 0, "k % QK_K == 0");
     ggml.quants.ternary.quantize_row_tq1_0_ref(x, @ptrCast(@alignCast(vy)), k);
 }
 
 /// Ports `quantize_row_tq2_0` (ggml-cpu/quants.c:118 @1579b0254).
 pub fn quantize_row_tq2_0(x: [*c]const f32, vy: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0, "k % QK_K == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK_K) == 0, "k % QK_K == 0");
     ggml.quants.ternary.quantize_row_tq2_0_ref(x, @ptrCast(@alignCast(vy)), k);
 }
 
@@ -140,13 +140,13 @@ pub fn quantize_row_q8_K_generic(x: [*c]const f32, y: ?*anyopaque, k: i64) callc
 
 /// Ports `quantize_row_iq4_nl` (ggml-cpu/quants.c:1379 @1579b0254).
 pub fn quantize_row_iq4_nl(x: [*c]const f32, y: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK4_NL) == 0, "k % QK4_NL == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK4_NL) == 0, "k % QK4_NL == 0");
     ggml.quants.iq4.quantize_row_iq4_nl_ref(x, @ptrCast(@alignCast(y)), k);
 }
 
 /// Ports `quantize_row_iq4_xs` (ggml-cpu/quants.c:1384 @1579b0254).
 pub fn quantize_row_iq4_xs(x: [*c]const f32, y: ?*anyopaque, k: i64) callconv(.c) void {
-    ggml.impl.assert(@rem(k, ggml.impl.ggml_c.QK_K) == 0, "k % QK_K == 0");
+    ggml.impl.assert(@rem(k, ggml.quants.blocks.QK_K) == 0, "k % QK_K == 0");
     ggml.quants.iq4.quantize_row_iq4_xs_ref(x, @ptrCast(@alignCast(y)), k);
 }
 
@@ -186,7 +186,7 @@ test "the K-quant forwarders assert their row length" {
     quantize_row_q2_K(&x, &y, 256);
 
     var any = false;
-    for (y[0..@sizeOf(ggml.impl.ggml_c.block_q2_K)]) |b| {
+    for (y[0..@sizeOf(ggml.quants.blocks.Q2_K)]) |b| {
         if (b != 0) any = true;
     }
     try std.testing.expect(any);

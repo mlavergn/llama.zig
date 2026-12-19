@@ -33,26 +33,21 @@
 const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
-
-/// `llama.h`, and through it `ggml.h`, `ggml-backend.h`, `ggml-cpu.h` and
-/// `ggml-opt.h`; and `gguf.h`, which the vocabulary and the model loader
-/// read metadata through. Translated from `c_import.h` by
-/// `build/llamacpp.zig` (Zig 0.17 has no `@cImport`).
-pub const llama_c = @import("llama_c");
+const ggml = @import("ggml");
 
 /// C's `stdout`: `__stdoutp` on Darwin, `stdout` on glibc, `__acrt_iob_func(1)`
 /// in MinGW's UCRT. The macro expands to a different variable or call on each,
 /// so it is read by name.
 ///
 /// Return: the stream.
-pub fn cStdout() *llama_c.FILE {
+pub fn cStdout() *anyopaque {
     return @ptrCast(@alignCast(stdlib.stdio.cStream(.stdout)));
 }
 
 /// C's `stderr`; see `cStdout`.
 ///
 /// Return: the stream.
-pub fn cStderr() *llama_c.FILE {
+pub fn cStderr() *anyopaque {
     return @ptrCast(@alignCast(stdlib.stdio.cStream(.stderr)));
 }
 
@@ -88,15 +83,15 @@ pub fn writeStderr(parts: []const []const u8) void {
 /// - `n_rows`: how many.
 ///
 /// Return: nothing.
-pub fn prefetchRows(tensor: ?*const llama_c.ggml_tensor, rows: [*c]const i32, n_rows: usize) void {
+pub fn prefetchRows(tensor: ?*const ggml.types.ggml_tensor, rows: [*c]const i32, n_rows: usize) void {
     const t = tensor orelse return;
-    if (t.data == null or t.buffer == null or !llama_c.ggml_backend_buffer_is_host(t.buffer) or n_rows == 0) {
+    if (t.data == null or t.buffer == null or !ggml.backend.ggml_backend_buffer_is_host(t.buffer) or n_rows == 0) {
         return;
     }
 
-    assert(llama_c.ggml_is_matrix(t), "llama-impl.cpp", 27, "ggml_is_matrix(tensor)");
+    assert(ggml.types.ggml_is_matrix(t), "llama-impl.cpp", 27, "ggml_is_matrix(tensor)");
 
-    const row_bytes = llama_c.ggml_row_size(t.type, t.ne[0]);
+    const row_bytes = ggml.types.ggml_row_size(t.type, t.ne[0]);
     const base: [*]const u8 = @ptrCast(t.data.?);
 
     const mr = std.heap.c_allocator.alloc(mod.mmap.MemoryRange, n_rows) catch abort("llama-impl.cpp", 32, "out of memory");
@@ -117,7 +112,7 @@ pub fn prefetchRows(tensor: ?*const llama_c.ggml_tensor, rows: [*c]const i32, n_
 ///
 /// Return: nothing.
 pub fn logWarn(comptime format: [:0]const u8, args: anytype) void {
-    mod.log.logInternal(llama_c.GGML_LOG_LEVEL_WARN, format, args);
+    mod.log.logInternal(ggml.types.GGML_LOG_LEVEL_WARN, format, args);
 }
 
 /// Ports `LLAMA_LOG_ERROR` (llama-impl.h:30 @1579b0254).
@@ -128,7 +123,7 @@ pub fn logWarn(comptime format: [:0]const u8, args: anytype) void {
 ///
 /// Return: nothing.
 pub fn logError(comptime format: [:0]const u8, args: anytype) void {
-    mod.log.logInternal(llama_c.GGML_LOG_LEVEL_ERROR, format, args);
+    mod.log.logInternal(ggml.types.GGML_LOG_LEVEL_ERROR, format, args);
 }
 
 /// Ports `LLAMA_LOG_INFO` (llama-impl.h:28 @1579b0254).
@@ -139,7 +134,7 @@ pub fn logError(comptime format: [:0]const u8, args: anytype) void {
 ///
 /// Return: nothing.
 pub fn logInfo(comptime format: [:0]const u8, args: anytype) void {
-    mod.log.logInternal(llama_c.GGML_LOG_LEVEL_INFO, format, args);
+    mod.log.logInternal(ggml.types.GGML_LOG_LEVEL_INFO, format, args);
 }
 
 /// Ports `LLAMA_LOG_DEBUG` (llama-impl.h:31 @1579b0254).
@@ -150,7 +145,7 @@ pub fn logInfo(comptime format: [:0]const u8, args: anytype) void {
 ///
 /// Return: nothing.
 pub fn logDebug(comptime format: [:0]const u8, args: anytype) void {
-    mod.log.logInternal(llama_c.GGML_LOG_LEVEL_DEBUG, format, args);
+    mod.log.logInternal(ggml.types.GGML_LOG_LEVEL_DEBUG, format, args);
 }
 
 /// Ports `LLAMA_LOG_CONT` (llama-impl.h:32 @1579b0254): continues the
@@ -162,7 +157,7 @@ pub fn logDebug(comptime format: [:0]const u8, args: anytype) void {
 ///
 /// Return: nothing.
 pub fn logCont(comptime format: [:0]const u8, args: anytype) void {
-    mod.log.logInternal(llama_c.GGML_LOG_LEVEL_CONT, format, args);
+    mod.log.logInternal(ggml.types.GGML_LOG_LEVEL_CONT, format, args);
 }
 
 // -----------------------------------------------------------------------------
@@ -201,7 +196,7 @@ pub fn replaceAll(s: *std.ArrayList(u8), search: []const u8, replace: []const u8
 ///
 /// Return: never.
 pub fn abort(comptime file: [:0]const u8, comptime line: c_int, comptime msg: [:0]const u8) noreturn {
-    llama_c.ggml_abort(file.ptr, line, "%s", msg.ptr);
+    ggml.runtime.ggml_abort(file.ptr, line, "%s", msg.ptr);
 }
 
 /// Mirrors `GGML_ASSERT` (ggml.h:115 @1579b0254).
@@ -214,7 +209,7 @@ pub fn abort(comptime file: [:0]const u8, comptime line: c_int, comptime msg: [:
 ///
 /// Return: nothing when `ok`; never otherwise.
 pub inline fn assert(ok: bool, comptime file: [:0]const u8, comptime line: c_int, comptime expr: [:0]const u8) void {
-    if (!ok) llama_c.ggml_abort(file.ptr, line, "GGML_ASSERT(%s) failed", expr.ptr);
+    if (!ok) ggml.runtime.ggml_abort(file.ptr, line, "GGML_ASSERT(%s) failed", expr.ptr);
 }
 
 /// Stands in for a C++ exception that escapes through the C ABI.
@@ -235,7 +230,7 @@ pub fn throwRuntime(comptime file: [:0]const u8, comptime line: c_int, msg: []co
     const n = @min(msg.len, buf.len - 1);
     @memcpy(buf[0..n], msg[0..n]);
     buf[n] = 0;
-    llama_c.ggml_abort(file.ptr, line, "terminating due to uncaught exception of type std::runtime_error: %s", &buf);
+    ggml.runtime.ggml_abort(file.ptr, line, "terminating due to uncaught exception of type std::runtime_error: %s", &buf);
 }
 
 /// The one error a function standing in for a throwing C++ function returns.
@@ -312,7 +307,7 @@ pub const Exception = struct {
     /// Return: never.
     pub fn terminate(self: *Exception, comptime file: [:0]const u8, comptime line: c_int) noreturn {
         self.buf[self.len] = 0;
-        llama_c.ggml_abort(file.ptr, line, "terminating due to uncaught exception of type %s: %s", self.kind.name().ptr, &self.buf);
+        ggml.runtime.ggml_abort(file.ptr, line, "terminating due to uncaught exception of type %s: %s", self.kind.name().ptr, &self.buf);
     }
 };
 
@@ -335,7 +330,7 @@ pub const TimeMeas = struct {
     ///
     /// Return: the running measurement.
     pub fn init(t_acc: *i64, disable: bool) TimeMeas {
-        return .{ .t_start_us = if (disable) -1 else llama_c.ggml_time_us(), .t_acc = t_acc };
+        return .{ .t_start_us = if (disable) -1 else ggml.runtime.ggml_time_us(), .t_acc = t_acc };
     }
 
     /// Ports the destructor of `time_meas` (llama-impl.cpp:44 @1579b0254).
@@ -343,7 +338,7 @@ pub const TimeMeas = struct {
     /// Return: nothing.
     pub fn deinit(self: TimeMeas) void {
         if (self.t_start_us >= 0) {
-            self.t_acc.* += llama_c.ggml_time_us() - self.t_start_us;
+            self.t_acc.* += ggml.runtime.ggml_time_us() - self.t_start_us;
         }
     }
 };

@@ -156,7 +156,7 @@ inline fn pair(comptime T: type, v: *[4]T, comptime i: usize) *[2]T {
 /// - `nc`: columns of the product.
 pub fn gemvQ4_0_4x8(n: c_int, s_out: [*]f32, vx: *const anyopaque, vy: *const anyopaque, nc: c_int) void {
     const neon = ggml.cpu.quants.arch.neon;
-    const qk: usize = ggml.impl.ggml_c.QK8_0;
+    const qk: usize = ggml.quants.blocks.QK8_0;
     const nb = @divTrunc(n, @as(c_int, @intCast(qk)));
     const ncols_interleaved: c_int = 4;
 
@@ -165,7 +165,7 @@ pub fn gemvQ4_0_4x8(n: c_int, s_out: [*]f32, vx: *const anyopaque, vy: *const an
 
     var c: c_int = 0;
     while (c < nc) : (c += ncols_interleaved) {
-        var a_ptr: [*]const ggml.impl.ggml_c.block_q8_0 = @ptrCast(@alignCast(vy));
+        var a_ptr: [*]const ggml.quants.blocks.Q8_0 = @ptrCast(@alignCast(vy));
         var acc: neon.f32x4 = @splat(0);
         var b: c_int = 0;
         while (b < nb) : (b += 1) {
@@ -209,7 +209,7 @@ pub fn gemvQ4_0_4x8(n: c_int, s_out: [*]f32, vx: *const anyopaque, vy: *const an
 /// Parameters: as `gemvQ4_0_4x8`, with `q8_0x4` weights.
 pub fn gemvQ8_0_4x8(n: c_int, s_out: [*]f32, vx: *const anyopaque, vy: *const anyopaque, nc: c_int) void {
     const neon = ggml.cpu.quants.arch.neon;
-    const nb = @divTrunc(n, @as(c_int, ggml.impl.ggml_c.QK8_0));
+    const nb = @divTrunc(n, @as(c_int, ggml.quants.blocks.QK8_0));
     const ncols_interleaved: c_int = 4;
 
     var b_ptr: [*]const ggml.cpu.repack.blocks.block_q8_0x4 = @ptrCast(@alignCast(vx));
@@ -217,7 +217,7 @@ pub fn gemvQ8_0_4x8(n: c_int, s_out: [*]f32, vx: *const anyopaque, vy: *const an
 
     var c: c_int = 0;
     while (c < nc) : (c += ncols_interleaved) {
-        var a_ptr: [*]const ggml.impl.ggml_c.block_q8_0 = @ptrCast(@alignCast(vy));
+        var a_ptr: [*]const ggml.quants.blocks.Q8_0 = @ptrCast(@alignCast(vy));
         var acc: neon.f32x4 = @splat(0);
         var b: c_int = 0;
         while (b < nb) : (b += 1) {
@@ -263,7 +263,7 @@ pub fn gemvQ8_0_4x8(n: c_int, s_out: [*]f32, vx: *const anyopaque, vy: *const an
 /// - `nr`, `nc`: rows and columns of the product.
 pub fn gemmQ4_0_4x8(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) void {
     const neon = ggml.cpu.quants.arch.neon;
-    const nb: usize = @intCast(@divTrunc(n, @as(c_int, ggml.impl.ggml_c.QK8_0)));
+    const nb: usize = @intCast(@divTrunc(n, @as(c_int, ggml.quants.blocks.QK8_0)));
     const ncols_interleaved = 4;
 
     const nr_u: usize = @intCast(nr);
@@ -325,7 +325,7 @@ pub fn gemmQ4_0_4x8(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *c
 /// Parameters: as `gemmQ4_0_4x8`, with `q8_0x4` weights.
 pub fn gemmQ8_0_4x8(n: c_int, s: [*]f32, bs: usize, vx: *const anyopaque, vy: *const anyopaque, nr: c_int, nc: c_int) void {
     const neon = ggml.cpu.quants.arch.neon;
-    const nb: usize = @intCast(@divTrunc(n, @as(c_int, ggml.impl.ggml_c.QK8_0)));
+    const nb: usize = @intCast(@divTrunc(n, @as(c_int, ggml.quants.blocks.QK8_0)));
     const ncols_interleaved = 4;
 
     const nr_u: usize = @intCast(nr);
@@ -437,7 +437,7 @@ test "the no-dotprod gemvs compute the dotprod gemvs' bits" {
     const nc = 8;
     var wq4: [nc / 4 * nb]ggml.cpu.repack.blocks.block_q4_0x4 = undefined;
     var wq8: [nc / 4 * nb]ggml.cpu.repack.blocks.block_q8_0x4 = undefined;
-    var act: [nb]ggml.impl.ggml_c.block_q8_0 = undefined;
+    var act: [nb]ggml.quants.blocks.Q8_0 = undefined;
     testFill(std.mem.asBytes(&wq4), 7);
     testFill(std.mem.asBytes(&wq8), 11);
     testFill(std.mem.asBytes(&act), 13);
@@ -467,7 +467,7 @@ test "each row of the no-dotprod gemms is the no-dotprod gemv of that row" {
     const nc = 8;
     var wq4: [nc / 4 * nb]ggml.cpu.repack.blocks.block_q4_0x4 = undefined;
     var wq8: [nc / 4 * nb]ggml.cpu.repack.blocks.block_q8_0x4 = undefined;
-    var rows: [4][nb]ggml.impl.ggml_c.block_q8_0 = undefined;
+    var rows: [4][nb]ggml.quants.blocks.Q8_0 = undefined;
     testFill(std.mem.asBytes(&wq4), 17);
     testFill(std.mem.asBytes(&wq8), 19);
     testFill(std.mem.asBytes(&rows), 23);

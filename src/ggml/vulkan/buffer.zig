@@ -535,7 +535,7 @@ pub fn hostGet(device: *ggml.vulkan.device.Device, ptr: ?*const anyopaque, buf_o
 pub const ptr_base: usize = 0x1000;
 
 /// Ports `vk_tensor_offset` (ggml-vulkan.cpp:272 @1579b0254).
-pub fn tensorOffset(tensor: *const ggml.impl.ggml_c.ggml_tensor) usize {
+pub fn tensorOffset(tensor: *const ggml.types.ggml_tensor) usize {
     if (tensor.view_src) |vs| return @intFromPtr(vs.*.data) -% ptr_base;
     return @intFromPtr(tensor.data) -% ptr_base;
 }
@@ -559,34 +559,34 @@ pub const BufferTypeCtx = struct {
     }
 };
 
-fn bufCtx(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) *BufferCtx {
+fn bufCtx(buffer: ggml.backend.ggml_backend_buffer_t) *BufferCtx {
     return @ptrCast(@alignCast(buffer.*.context));
 }
 
 /// Ports `ggml_backend_buffer_is_vk` (ggml-vulkan.cpp:15040 @1579b0254).
-pub fn bufferIsVk(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) bool {
+pub fn bufferIsVk(buffer: ggml.backend.ggml_backend_buffer_t) bool {
     return isVkBufferType(buffer.*.buft);
 }
 
 /// Whether `buft` is a device buffer type of this backend: the C++'s
 /// `buft->iface.get_name == ggml_backend_vk_buffer_type_name`.
-pub fn isVkBufferType(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) bool {
+pub fn isVkBufferType(buft: ggml.backend.ggml_backend_buffer_type_t) bool {
     return buft.*.iface.get_name == &bufferTypeName;
 }
 
 /// The device buffer behind a tensor's ggml buffer.
-pub fn tensorBuffer(tensor: *const ggml.impl.ggml_c.ggml_tensor) *Buffer {
+pub fn tensorBuffer(tensor: *const ggml.types.ggml_tensor) *Buffer {
     return bufCtx(tensor.buffer).dev_buffer.?;
 }
 
 /// The device buffer behind a ggml buffer of this backend: the C++'s
 /// `((ggml_backend_vk_buffer_context *) buffer->context)->dev_buffer`.
-pub fn devBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) *Buffer {
+pub fn devBuffer(buffer: ggml.backend.ggml_backend_buffer_t) *Buffer {
     return bufCtx(buffer).dev_buffer.?;
 }
 
 /// Ports `ggml_backend_vk_buffer_free_buffer` (ggml-vulkan.cpp:15044 @1579b0254).
-fn bufferFreeBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
+fn bufferFreeBuffer(buffer: ggml.backend.ggml_backend_buffer_t) callconv(.c) void {
     logMemory("ggml_backend_vk_buffer_free_buffer()", .{});
     const ctx = bufCtx(buffer);
     destroyBuffer(&ctx.dev_buffer);
@@ -594,63 +594,63 @@ fn bufferFreeBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c)
 }
 
 /// Ports `ggml_backend_vk_buffer_get_base` (ggml-vulkan.cpp:15051 @1579b0254).
-fn bufferGetBase(_: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
+fn bufferGetBase(_: ggml.backend.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
     return @ptrFromInt(ptr_base);
 }
 
 /// Ports `ggml_backend_vk_buffer_init_tensor` (ggml-vulkan.cpp:15057 @1579b0254).
-fn bufferInitTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor);
+fn bufferInitTensor(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]ggml.types.ggml_tensor) callconv(.c) ggml.types.ggml_status {
+    const t = ggml.impl.one(ggml.types.ggml_tensor, tensor);
     if (t.view_src) |vs| ggml.impl.assert(vs.*.buffer.*.buft == buffer.*.buft, "tensor->view_src->buffer->buft == buffer->buft");
-    return ggml.impl.ggml_c.GGML_STATUS_SUCCESS;
+    return ggml.types.GGML_STATUS_SUCCESS;
 }
 
 /// Ports `ggml_backend_vk_buffer_memset_tensor` (ggml-vulkan.cpp:15065 @1579b0254).
-fn bufferMemsetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
+fn bufferMemsetTensor(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]ggml.types.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
     const buf = bufCtx(buffer).dev_buffer.?;
     if (size == 0) return;
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor);
+    const t = ggml.impl.one(ggml.types.ggml_tensor, tensor);
     const val32 = @as(u32, value) *% 0x01010101;
     ggml.vulkan.submit.bufferMemset(buf, tensorOffset(t) + t.view_offs + offset, val32, size);
 }
 
 /// Ports `ggml_backend_vk_buffer_set_tensor` (ggml-vulkan.cpp:15078 @1579b0254).
-fn bufferSetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
+fn bufferSetTensor(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]ggml.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
     const buf = bufCtx(buffer).dev_buffer.?;
     if (size == 0) return;
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor);
+    const t = ggml.impl.one(ggml.types.ggml_tensor, tensor);
     ggml.vulkan.submit.bufferWrite(buf, tensorOffset(t) + t.view_offs + offset, @ptrCast(data.?), size);
 }
 
 /// Ports `ggml_backend_vk_buffer_set_tensor_2d` (ggml-vulkan.cpp:15090 @1579b0254).
-fn bufferSetTensor2d(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void {
+fn bufferSetTensor2d(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]ggml.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void {
     const buf = bufCtx(buffer).dev_buffer.?;
     if (size == 0) return;
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor);
+    const t = ggml.impl.one(ggml.types.ggml_tensor, tensor);
     ggml.vulkan.submit.bufferWrite2d(buf, tensorOffset(t) + t.view_offs + offset, @ptrCast(data.?), stride_data, stride_tensor, size, n_copies);
 }
 
 /// Ports `ggml_backend_vk_buffer_get_tensor` (ggml-vulkan.cpp:15104 @1579b0254).
-fn bufferGetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
+fn bufferGetTensor(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]const ggml.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
     if (size == 0) return;
     const buf = bufCtx(buffer).dev_buffer.?;
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(tensor));
+    const t = ggml.impl.one(ggml.types.ggml_tensor, @constCast(tensor));
     ggml.vulkan.submit.bufferRead(buf, tensorOffset(t) + t.view_offs + offset, @ptrCast(data.?), size);
 }
 
 /// Ports `ggml_backend_vk_buffer_get_tensor_2d` (ggml-vulkan.cpp:15117 @1579b0254).
-fn bufferGetTensor2d(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void {
+fn bufferGetTensor2d(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]const ggml.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void {
     if (size == 0) return;
     const buf = bufCtx(buffer).dev_buffer.?;
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(tensor));
+    const t = ggml.impl.one(ggml.types.ggml_tensor, @constCast(tensor));
     ggml.vulkan.submit.bufferRead2d(buf, tensorOffset(t) + t.view_offs + offset, @ptrCast(data.?), stride_tensor, stride_data, size, n_copies);
 }
 
 /// Ports `ggml_backend_vk_buffer_cpy_tensor` (ggml-vulkan.cpp:15132 @1579b0254).
-fn bufferCpyTensor(_: ggml.impl.ggml_c.ggml_backend_buffer_t, src: [*c]const ggml.impl.ggml_c.ggml_tensor, dst: [*c]ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+fn bufferCpyTensor(_: ggml.backend.ggml_backend_buffer_t, src: [*c]const ggml.types.ggml_tensor, dst: [*c]ggml.types.ggml_tensor) callconv(.c) bool {
     if (ggml.types.ggml_nbytes(src) == 0) return true;
-    const s = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(src));
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst);
+    const s = ggml.impl.one(ggml.types.ggml_tensor, @constCast(src));
+    const t = ggml.impl.one(ggml.types.ggml_tensor, dst);
     if (bufferIsVk(s.buffer)) {
         const src_buf = bufCtx(s.buffer).dev_buffer.?;
         const dst_buf = bufCtx(t.buffer).dev_buffer.?;
@@ -661,7 +661,7 @@ fn bufferCpyTensor(_: ggml.impl.ggml_c.ggml_backend_buffer_t, src: [*c]const ggm
 }
 
 /// Ports `ggml_backend_vk_buffer_clear` (ggml-vulkan.cpp:15201 @1579b0254).
-fn bufferClear(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, value: u8) callconv(.c) void {
+fn bufferClear(buffer: ggml.backend.ggml_backend_buffer_t, value: u8) callconv(.c) void {
     // set all bytes of a u32 to the same 1 byte value
     const val32: u32 = @as(u32, value) * 0x01010101;
     ggml.vulkan.submit.bufferMemset(bufCtx(buffer).dev_buffer.?, 0, val32, buffer.*.size);
@@ -669,45 +669,45 @@ fn bufferClear(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, value: u8) callco
 
 /// Ports `ggml_vk_tensor_dev_buffer` (ggml-vulkan.cpp:15153 @1579b0254): the
 /// device buffer behind a tensor or the tensor it views.
-fn tensorDevBuffer(tensor: *const ggml.impl.ggml_c.ggml_tensor) *Buffer {
+fn tensorDevBuffer(tensor: *const ggml.types.ggml_tensor) *Buffer {
     const buffer = if (tensor.view_src) |vs| vs.*.buffer else tensor.buffer;
     return bufCtx(buffer).dev_buffer.?;
 }
 
 /// Ports `ggml_backend_vk_buffer_set_tensor_n` (ggml-vulkan.cpp:15158 @1579b0254).
-fn bufferSetTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, tensors: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
+fn bufferSetTensorN(_: ggml.backend.ggml_backend_buffer_t, tensors: [*c]const [*c]ggml.types.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
     const regions = std.heap.c_allocator.alloc(ggml.vulkan.submit.BufferRegion, n_tensors) catch ggml.impl.abort("ggml_vulkan: out of memory");
     defer std.heap.c_allocator.free(regions);
     for (regions, 0..) |*r, i| {
-        const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensors[i]);
+        const t = ggml.impl.one(ggml.types.ggml_tensor, tensors[i]);
         r.* = .{ .buf = tensorDevBuffer(t), .offset = tensorOffset(t) + t.view_offs + offsets[i], .host = @constCast(data[i]), .size = sizes[i] };
     }
     ggml.vulkan.submit.bufferWriteN(regions);
 }
 
 /// Ports `ggml_backend_vk_buffer_get_tensor_n` (ggml-vulkan.cpp:15170 @1579b0254).
-fn bufferGetTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, tensors: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
+fn bufferGetTensorN(_: ggml.backend.ggml_backend_buffer_t, tensors: [*c]const [*c]const ggml.types.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
     const regions = std.heap.c_allocator.alloc(ggml.vulkan.submit.BufferRegion, n_tensors) catch ggml.impl.abort("ggml_vulkan: out of memory");
     defer std.heap.c_allocator.free(regions);
     for (regions, 0..) |*r, i| {
-        const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(tensors[i]));
+        const t = ggml.impl.one(ggml.types.ggml_tensor, @constCast(tensors[i]));
         r.* = .{ .buf = tensorDevBuffer(t), .offset = tensorOffset(t) + t.view_offs + offsets[i], .host = data[i], .size = sizes[i] };
     }
     ggml.vulkan.submit.bufferReadN(regions);
 }
 
 /// Ports `ggml_backend_vk_buffer_cpy_tensor_n` (ggml-vulkan.cpp:15182 @1579b0254).
-fn bufferCpyTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, srcs: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, dsts: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, n_tensors: usize) callconv(.c) bool {
+fn bufferCpyTensorN(_: ggml.backend.ggml_backend_buffer_t, srcs: [*c]const [*c]const ggml.types.ggml_tensor, dsts: [*c]const [*c]ggml.types.ggml_tensor, n_tensors: usize) callconv(.c) bool {
     for (0..n_tensors) |i| {
-        const s = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(srcs[i]));
+        const s = ggml.impl.one(ggml.types.ggml_tensor, @constCast(srcs[i]));
         if (!bufferIsVk(if (s.view_src) |vs| vs.*.buffer else s.buffer)) return false;
     }
 
     const regions = std.heap.c_allocator.alloc(ggml.vulkan.submit.BufferCopyRegion, n_tensors) catch ggml.impl.abort("ggml_vulkan: out of memory");
     defer std.heap.c_allocator.free(regions);
     for (regions, 0..) |*r, i| {
-        const s = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(srcs[i]));
-        const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dsts[i]);
+        const s = ggml.impl.one(ggml.types.ggml_tensor, @constCast(srcs[i]));
+        const t = ggml.impl.one(ggml.types.ggml_tensor, dsts[i]);
         r.* = .{ .dst = tensorDevBuffer(t), .dst_offset = tensorOffset(t) + t.view_offs, .src = tensorDevBuffer(s), .src_offset = tensorOffset(s) + s.view_offs, .size = ggml.types.ggml_nbytes(s) };
     }
     ggml.vulkan.submit.bufferCopyN(regions);
@@ -715,7 +715,7 @@ fn bufferCpyTensorN(_: ggml.impl.ggml_c.ggml_backend_buffer_t, srcs: [*c]const [
 }
 
 /// Ports `ggml_backend_vk_buffer_interface` (ggml-vulkan-buffers.cpp:1047 @1579b0254).
-const buffer_iface: ggml.impl.ggml_c.struct_ggml_backend_buffer_i = .{
+const buffer_iface: ggml.backend.ggml_backend_buffer_i = .{
     .free_buffer = &bufferFreeBuffer,
     .get_base = &bufferGetBase,
     .init_tensor = &bufferInitTensor,
@@ -732,17 +732,17 @@ const buffer_iface: ggml.impl.ggml_c.struct_ggml_backend_buffer_i = .{
     .cpy_tensor_n = &bufferCpyTensorN,
 };
 
-fn buftCtx(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) *BufferTypeCtx {
+fn buftCtx(buft: ggml.backend.ggml_backend_buffer_type_t) *BufferTypeCtx {
     return @ptrCast(@alignCast(buft.*.context));
 }
 
 /// Ports `ggml_backend_vk_buffer_type_name` (ggml-vulkan.cpp:15209 @1579b0254).
-fn bufferTypeName(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
+fn bufferTypeName(buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
     return buftCtx(buft).name.ptr;
 }
 
 /// Ports `ggml_backend_vk_buffer_type_alloc_buffer` (ggml-vulkan.cpp:15215 @1579b0254).
-fn bufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, size: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_t {
+fn bufferTypeAllocBuffer(buft: ggml.backend.ggml_backend_buffer_type_t, size: usize) callconv(.c) ggml.backend.ggml_backend_buffer_t {
     logMemory("ggml_backend_vk_buffer_type_alloc_buffer(%zu)", .{size});
     const ctx = buftCtx(buft);
     const dev_buffer = createBufferDevice(ctx.device, size) catch return null;
@@ -751,29 +751,29 @@ fn bufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, size
 
 /// A ggml buffer over a device buffer: `new ggml_backend_vk_buffer_context`
 /// and `ggml_backend_buffer_init` with the Vulkan buffer interface.
-pub fn wrapBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, device: *ggml.vulkan.device.Device, dev_buffer: *Buffer, name: [:0]const u8, size: usize) ggml.impl.ggml_c.ggml_backend_buffer_t {
+pub fn wrapBuffer(buft: ggml.backend.ggml_backend_buffer_type_t, device: *ggml.vulkan.device.Device, dev_buffer: *Buffer, name: [:0]const u8, size: usize) ggml.backend.ggml_backend_buffer_t {
     const bufctx = std.heap.c_allocator.create(BufferCtx) catch oom();
     bufctx.* = .{ .device = device, .dev_buffer = dev_buffer, .name = name };
     return ggml.backend.ggml_backend_buffer_init(buft, buffer_iface, bufctx, size);
 }
 
 /// Ports `ggml_backend_vk_buffer_type_get_alignment` (ggml-vulkan.cpp:15231 @1579b0254).
-fn bufferTypeGetAlignment(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
+fn bufferTypeGetAlignment(buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
     return @intCast(buftCtx(buft).device.properties.limits.minStorageBufferOffsetAlignment);
 }
 
 /// Ports `ggml_backend_vk_buffer_type_get_max_size` (ggml-vulkan.cpp:15236 @1579b0254).
-fn bufferTypeGetMaxSize(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
+fn bufferTypeGetMaxSize(buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
     return @intCast(buftCtx(buft).device.suballocation_block_size);
 }
 
 /// Ports `ggml_backend_vk_buffer_type_get_alloc_size` (ggml-vulkan.cpp:15241 @1579b0254).
-fn bufferTypeGetAllocSize(_: ggml.impl.ggml_c.ggml_backend_buffer_type_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+fn bufferTypeGetAllocSize(_: ggml.backend.ggml_backend_buffer_type_t, tensor: [*c]const ggml.types.ggml_tensor) callconv(.c) usize {
     return ggml.types.ggml_nbytes(tensor);
 }
 
 /// Ports `ggml_backend_vk_buffer_type_interface` (ggml-vulkan-buffers.cpp:28 @1579b0254).
-pub const buffer_type_iface: ggml.impl.ggml_c.struct_ggml_backend_buffer_type_i = .{
+pub const buffer_type_iface: ggml.backend.ggml_backend_buffer_type_i = .{
     .get_name = &bufferTypeName,
     .alloc_buffer = &bufferTypeAllocBuffer,
     .alloc_buffer_n = null,
@@ -785,7 +785,7 @@ pub const buffer_type_iface: ggml.impl.ggml_c.struct_ggml_backend_buffer_type_i 
 };
 
 /// Ports `ggml_backend_vk_buffer_type` (ggml-vulkan.cpp:15247 @1579b0254).
-pub fn bufferType(dev_num: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_type_t {
+pub fn bufferType(dev_num: usize) callconv(.c) ggml.backend.ggml_backend_buffer_type_t {
     ggml.vulkan.instance.instanceInitOrAbort();
     const dev = ggml.vulkan.device.getDevice(dev_num);
     return &dev.buffer_type;
@@ -795,18 +795,18 @@ pub fn bufferType(dev_num: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buf
 // The pinned host buffer type
 
 /// Ports `ggml_backend_vk_host_buffer_type_name` (ggml-vulkan.cpp:15257 @1579b0254).
-fn hostBufferTypeName(_: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
+fn hostBufferTypeName(_: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
     return ggml.vulkan.common.name ++ "_Host";
 }
 
 /// Ports `ggml_backend_vk_host_buffer_free_buffer` (ggml-vulkan.cpp:15263 @1579b0254).
-fn hostBufferFreeBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
+fn hostBufferFreeBuffer(buffer: ggml.backend.ggml_backend_buffer_t) callconv(.c) void {
     logMemory("ggml_backend_vk_host_buffer_free_buffer()", .{});
     hostFree(buffer.*.context);
 }
 
 /// Ports `ggml_backend_vk_host_buffer_type_alloc_buffer` (ggml-vulkan.cpp:15268 @1579b0254).
-fn hostBufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, size_in: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_t {
+fn hostBufferTypeAllocBuffer(buft: ggml.backend.ggml_backend_buffer_type_t, size_in: usize) callconv(.c) ggml.backend.ggml_backend_buffer_t {
     logMemory("ggml_backend_vk_host_buffer_type_alloc_buffer(%zu)", .{size_in});
     const size = size_in + 32; // Behave like the CPU buffer type
     const ptr = hostMalloc(size) orelse {
@@ -821,16 +821,16 @@ fn hostBufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, 
 }
 
 /// Ports `ggml_backend_vk_host_buffer_type_get_alignment` (ggml-vulkan.cpp:15288 @1579b0254).
-fn hostBufferTypeGetAlignment(_: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
+fn hostBufferTypeGetAlignment(_: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
     return @intCast(ggml.vulkan.device.devices[0].?.properties.limits.minMemoryMapAlignment);
 }
 
 /// Ports `ggml_backend_vk_host_buffer_type_get_max_size` (ggml-vulkan.cpp:15294 @1579b0254).
-fn hostBufferTypeGetMaxSize(_: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
+fn hostBufferTypeGetMaxSize(_: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
     return @intCast(ggml.vulkan.device.devices[0].?.suballocation_block_size);
 }
 
-var host_buffer_type: ggml.impl.ggml_c.struct_ggml_backend_buffer_type = undefined;
+var host_buffer_type: ggml.backend.ggml_backend_buffer_type = undefined;
 var host_buffer_type_mutex: stdlib.sync.Mutex = .{};
 var host_buffer_type_ready = false;
 
@@ -853,7 +853,7 @@ fn initHostBufferType() void {
 
 /// Ports `ggml_backend_vk_host_buffer_type` (ggml-vulkan.cpp:15300 @1579b0254):
 /// a function-local static, initialised on first call.
-pub fn hostBufferType() callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_type_t {
+pub fn hostBufferType() callconv(.c) ggml.backend.ggml_backend_buffer_type_t {
     host_buffer_type_mutex.lock();
     if (!host_buffer_type_ready) {
         initHostBufferType();

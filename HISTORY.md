@@ -11,6 +11,27 @@ The detail behind any line is in that commit's diff and message.
 
 ---
 
+## 1.1.1+2 -- 2026-12-18 -- upstream v1.1.1 (`1579b0254`, `b12977`)
+
+The self-contained build: the port builds from its own tree and is fetchable by URL; the sync has its own build.
+
+- **Changed:**
+  - carried upstream files (`testing/scripts/carry-upstream`, `make check-carried`): the shared headers, Metal and CUDA kernels, Vulkan GLSL, the Windows manifest, the web UI's sources (built with npm under `-Dui`)
+  - ported: Metal's Objective-C (`device.zig`, `context.zig` over `stdlib/objc.zig`), `vulkan-shaders-gen.cpp` (`build/vulkan_shaders_gen.zig`, gated by `vk-gen-diff`), and `ggml*.h`, `gguf.h`, `llama.h` and `mtmd.h` beside their code, held by three layout goldens; no translated header remains but the CUDA toolkit's and Vulkan SDK's
+  - one compilation, one ggml: libllama imports ggml's Zig; no archive but the xcframework's `llamazig.a`, no object of the port; every gate compiles the port into its own executable (`port_exe`, `ggml-module.args`)
+  - consumers import `llama` (with `llama.api`), `ggml` and `llama-server-core`; `llama_h` and `tools_h` are gone (zigllm updated)
+  - `testing/build.zig`, the sync's own build over the root as a dependency (`testing/scripts/sync-build`); the root `build.zig` is the port alone
+  - zigjinja `v4.0.0` fetched by URL; `check-fetchable` builds the port from a `git archive` as a URL dependency on four targets
+  - `llama-cli --version` reports the package version
+  - `testing/metrics` builds its driver with the port compiled in (`port_exe`), as the gates do
+- **Found:**
+  - the carried CUDA set lacked `ggml-cpp.h` and `ggml-backend-dl.h`, and upstream's Vulkan host `ggml-vulkan.h` and `ggml-cpu.h` (GB10 builds)
+  - Metal's kernel stubs `.incbin`ed a path relative to the working directory: a consumer building from elsewhere only worked by coincidence (`server-core-consumer` from a scratch directory)
+  - a consumer must set `.use_llvm = true` and target `x86_64_v3` itself: LLVM rejects the AVX2 intrinsics when the compilation's root is baseline (`check-fetchable`)
+  - ggml's module graph carried a CUDA build's `libstdc++.so` into every gate and reference executable, whose personality then aborted every upstream throw; `moduleArgs` and the references' ggml now leave it out, as the archives' links did (`vocab-diff`, `tools-diff`, `spec-diff` on the GB10)
+  - a configure cached before an Xcode update names the old SDK, and zmake's non-native macOS builds failed in `vDSP.h` (the CPU set at `apple_m3`)
+  - through the root's builder upstream's `__FILE__` became absolute (`spec-diff`); `ref.zig` mistyped `varargs.c`'s variadics on Linux (`context-diff`); `schema-diff` linked `common/` twice beside the merged `llama-common-ref.o`
+
 ## 1.1.1 -- 2026-12-10 -- upstream v1.1.1 (`1579b0254`, `b12977`)
 
 Driven from the Mac in seven parallel lanes (ggml, Metal, CUDA, Vulkan, libllama, tools, chat), merged by file ownership; the GB10's CUDA and Vulkan gates and both Windows machines' ran on the merged tree before the commit.

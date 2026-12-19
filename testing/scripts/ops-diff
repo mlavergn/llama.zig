@@ -37,7 +37,8 @@
 # against the compiler's own answer for GATE_CPU. A library left over from
 # a build for another CPU would otherwise pass on the arms it never reached.
 #
-# Requires: make -C llama.cpp.zmake lib, zig build reference
+# Requires: make -C llama.cpp.zmake lib, testing/scripts/sync-build reference (ggml's module
+# graph: the port is compiled here, from source, for GATE_CPU)
 # Usage: [GATE_CPU=<cpu>] testing/scripts/ops-diff
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -52,7 +53,6 @@ REF_LIBS=( llama.cpp.zmake/zig-out/lib/libggml.a )
 for lib in "${REF_LIBS[@]}"; do
     [ -f "$lib" ] || { echo "missing $lib -- run 'make -C llama.cpp.zmake lib'" >&2; exit 2; }
 done
-[ -f zig-out/lib/libggml.a ] || { echo "missing zig-out/lib/libggml.a -- run 'zig build reference'" >&2; exit 2; }
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -67,8 +67,10 @@ zig cc -mcpu="$GATE_CPU" testing/harness/ops_dump.c -o "$tmp/ref" -std=c11 -w -O
     ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/ref.log" \
     || { echo "FAIL: could not link against the reference libraries" >&2; tail -20 "$tmp/ref.log" >&2; exit 1; }
 
-zig cc -mcpu="$GATE_CPU" testing/harness/ops_dump.c -o "$tmp/port" -std=c11 -w -O2 "${INC[@]}" \
-    zig-out/lib/libggml.a -lc++ \
+# The port side: the driver and the port compiled together from source
+# (testing/scripts/platform-libs, `port_exe`).
+port_exe "$tmp/port" ggml -mcpu "$GATE_CPU" -OReleaseFast "${INC[@]}" \
+    -cflags -std=c11 -w -O2 -- testing/harness/ops_dump.c \
     ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/port.log" \
     || { echo "FAIL: could not link against the ported libraries" >&2; tail -20 "$tmp/port.log" >&2; exit 1; }
 libm_check "$tmp/ref" "$tmp/port" || exit 1

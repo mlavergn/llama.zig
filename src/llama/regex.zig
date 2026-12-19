@@ -72,6 +72,7 @@ const m_graph: Mask = m_alnum | m_punct;
 /// misses `\t` there in `std::regex` and `std::wregex` alike, and no other
 /// byte, code point or class differs.
 const tab_is_blank = @import("builtin").os.tag != .windows;
+const ggml = @import("ggml");
 
 /// The `"C"` locale's `ctype` classification of a character. Apple's
 /// `ctype<char>::is` answers false for every byte above 0x7f, and
@@ -283,7 +284,7 @@ pub fn errorText(err: Error) [:0]const u8 {
 ///
 /// Return: never.
 pub fn throwRegexError(err: Error) noreturn {
-    mod.impl.llama_c.ggml_abort("regex", 0, "terminating due to uncaught exception of type std::__1::regex_error: %s", errorText(err).ptr);
+    ggml.runtime.ggml_abort("regex", 0, "terminating due to uncaught exception of type std::__1::regex_error: %s", errorText(err).ptr);
 }
 
 // -----------------------------------------------------------------------------

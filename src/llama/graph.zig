@@ -33,6 +33,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 fn oom() noreturn {
     mod.impl.abort("llama-graph.cpp", 0, "out of memory");
@@ -169,9 +170,9 @@ pub const Input = struct {
 /// `[n_kv_rows, n_batch/n_slices, 1, n_slices]` with `rows`, and
 /// `[n_kv, n_batch/n_stream, 1, n_stream]` without.
 pub const AttnMask = struct {
-    raw: ?*mod.impl.llama_c.ggml_tensor = null,
+    raw: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_kv_rows, n_slices]`.
-    rows: ?*mod.impl.llama_c.ggml_tensor = null,
+    rows: ?*ggml.types.ggml_tensor = null,
     n_kv: u32 = 0,
     /// Fill every token of a sequence with the mask row of its first token
     /// (DSpark's draft blocks).
@@ -188,21 +189,21 @@ fn inputDebug() c_int {
 /// Ports `llm_graph_input_embd` (llama-graph.h:134 @1579b0254).
 pub const InpEmbd = struct {
     /// I32 `[n_batch]`.
-    tokens: ?*mod.impl.llama_c.ggml_tensor = null,
+    tokens: ?*ggml.types.ggml_tensor = null,
     /// F32 `[n_embd, n_batch]`.
-    embd: ?*mod.impl.llama_c.ggml_tensor = null,
+    embd: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_tok_rows]`, the mixed path: the token rows' ids.
-    mixed_tokens: ?*mod.impl.llama_c.ggml_tensor = null,
+    mixed_tokens: ?*ggml.types.ggml_tensor = null,
     /// I64 `[n_tok_rows]`, the mixed path: the token rows' batch indices.
-    mixed_slots: ?*mod.impl.llama_c.ggml_tensor = null,
+    mixed_slots: ?*ggml.types.ggml_tensor = null,
     /// F32 `[n_embd, n_batch]`, the mixed path: the embedding rows, the
     /// token rows overwritten.
-    mixed_embd: ?*mod.impl.llama_c.ggml_tensor = null,
+    mixed_embd: ?*ggml.types.ggml_tensor = null,
     /// F32 `[1, n_batch]`: `scale_tok` for a token row, 1 for an embedding.
-    scale_rows: ?*mod.impl.llama_c.ggml_tensor = null,
+    scale_rows: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_batch]`, the embedding row path: rows of `ctx_other`'s layer
     /// input device buffer.
-    embd_rows: ?*mod.impl.llama_c.ggml_tensor = null,
+    embd_rows: ?*ggml.types.ggml_tensor = null,
 
     scale_tok: f32 = 1.0,
 
@@ -213,17 +214,17 @@ pub const InpEmbd = struct {
         const ubatch = ubatch_.?;
         if (ubatch.token != null) {
             const n_tokens: usize = ubatch.n_tokens;
-            mod.impl.llama_c.ggml_backend_tensor_set(self.tokens, ubatch.token, 0, n_tokens * mod.impl.llama_c.ggml_element_size(self.tokens));
+            ggml.backend.ggml_backend_tensor_set(self.tokens, ubatch.token, 0, n_tokens * ggml.types.ggml_element_size(self.tokens.?));
         }
 
         if (ubatch.embd_row != null and self.embd_rows != null) {
             const n_tokens: usize = ubatch.n_tokens;
-            mod.impl.llama_c.ggml_backend_tensor_set(self.embd_rows, ubatch.embd_row, 0, n_tokens * mod.impl.llama_c.ggml_element_size(self.embd_rows));
+            ggml.backend.ggml_backend_tensor_set(self.embd_rows, ubatch.embd_row, 0, n_tokens * ggml.types.ggml_element_size(self.embd_rows.?));
         }
         if (ubatch.embd != null and self.embd != null and !ubatch.isMixed()) {
             mod.impl.assert(self.n_embd == self.embd.?.ne[0], "llama-graph.cpp", 150, "n_embd == embd->ne[0]");
             const n_tokens: usize = ubatch.n_tokens;
-            mod.impl.llama_c.ggml_backend_tensor_set(self.embd, ubatch.embd, 0, n_tokens * @as(usize, @intCast(self.n_embd)) * mod.impl.llama_c.ggml_element_size(self.embd));
+            ggml.backend.ggml_backend_tensor_set(self.embd, ubatch.embd, 0, n_tokens * @as(usize, @intCast(self.n_embd)) * ggml.types.ggml_element_size(self.embd.?));
         }
 
         if (ubatch.isMixed() and self.embd != null) {
@@ -242,9 +243,9 @@ pub const InpEmbd = struct {
             mod.impl.assert(@as(i64, @intCast(ids.items.len)) == self.mixed_tokens.?.ne[0], "llama-graph.cpp", 168, "(int64_t) ids.size() == mixed_tokens->ne[0]");
             mod.impl.assert(self.n_embd == self.mixed_embd.?.ne[0], "llama-graph.cpp", 169, "n_embd == mixed_embd->ne[0]");
 
-            mod.impl.llama_c.ggml_backend_tensor_set(self.mixed_tokens, if (ids.items.len == 0) null else ids.items.ptr, 0, mod.impl.llama_c.ggml_nbytes(self.mixed_tokens));
-            mod.impl.llama_c.ggml_backend_tensor_set(self.mixed_slots, if (slots.items.len == 0) null else slots.items.ptr, 0, mod.impl.llama_c.ggml_nbytes(self.mixed_slots));
-            mod.impl.llama_c.ggml_backend_tensor_set(self.mixed_embd, ubatch.embd, 0, mod.impl.llama_c.ggml_nbytes(self.mixed_embd));
+            ggml.backend.ggml_backend_tensor_set(self.mixed_tokens, if (ids.items.len == 0) null else ids.items.ptr, 0, ggml.types.ggml_nbytes(self.mixed_tokens.?));
+            ggml.backend.ggml_backend_tensor_set(self.mixed_slots, if (slots.items.len == 0) null else slots.items.ptr, 0, ggml.types.ggml_nbytes(self.mixed_slots.?));
+            ggml.backend.ggml_backend_tensor_set(self.mixed_embd, ubatch.embd, 0, ggml.types.ggml_nbytes(self.mixed_embd.?));
         }
 
         if (self.scale_rows != null) {
@@ -256,7 +257,7 @@ pub const InpEmbd = struct {
                 const is_embd = ubatch.token == null or (ubatch.isMixed() and ubatch.type[i] != 0);
                 data[i] = if (is_embd) 1.0 else self.scale_tok;
             }
-            mod.impl.llama_c.ggml_backend_tensor_set(self.scale_rows, data.ptr, 0, mod.impl.llama_c.ggml_nbytes(self.scale_rows));
+            ggml.backend.ggml_backend_tensor_set(self.scale_rows, data.ptr, 0, ggml.types.ggml_nbytes(self.scale_rows.?));
         }
     }
 
@@ -278,7 +279,7 @@ pub const InpEmbd = struct {
 /// `set_rows`.
 pub const InpBatchIdxs = struct {
     /// I64 `[n_batch]`.
-    idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    idxs: ?*ggml.types.ggml_tensor = null,
 
     /// Ports `llm_graph_input_batch_idxs`'s `set_input` (llama-graph.cpp:254 @1579b0254).
     pub fn setInput(self: *InpBatchIdxs, ubatch_: ?*const mod.batch.Ubatch) void {
@@ -287,7 +288,7 @@ pub const InpBatchIdxs = struct {
 
         mod.impl.assert(ubatch.data != null and ubatch.data.?.batch_idxs.items.len == n_tokens, "llama-graph.cpp", 257, "ubatch->data && ubatch->data->batch_idxs.size() == (size_t) n_tokens");
         const t = self.idxs.?;
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(t.buffer), "llama-graph.cpp", 258, "ggml_backend_buffer_is_host(idxs->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(t.buffer), "llama-graph.cpp", 258, "ggml_backend_buffer_is_host(idxs->buffer)");
 
         const data: [*]i64 = @ptrCast(@alignCast(t.data));
         for (0..n_tokens) |i| {
@@ -319,15 +320,15 @@ fn nTokRows(ubatch: *const mod.batch.Ubatch) i64 {
 /// head's token embeddings, and the hidden states fed from the ubatch's
 /// `embd_state` or gathered from `ctx_state_src`'s `h_nextn` device buffer.
 pub const InpEmbdH = struct {
-    tokens: ?*mod.impl.llama_c.ggml_tensor = null,
+    tokens: ?*ggml.types.ggml_tensor = null,
     /// F32 `[n_embd, n_batch]`.
-    embd: ?*mod.impl.llama_c.ggml_tensor = null,
+    embd: ?*ggml.types.ggml_tensor = null,
     /// F32 `[n_embd_state, n_batch]`, the host input or the rows gathered
     /// with `h_rows`.
-    h: ?*mod.impl.llama_c.ggml_tensor = null,
+    h: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_batch]`, rows of the `h_nextn` device buffer of
     /// `ctx_state_src`, null on the host path.
-    h_rows: ?*mod.impl.llama_c.ggml_tensor = null,
+    h_rows: ?*ggml.types.ggml_tensor = null,
     n_embd: i64,
     n_embd_state: i64,
 
@@ -338,17 +339,17 @@ pub const InpEmbdH = struct {
         const n_tokens: usize = ubatch.n_tokens;
         const n_embd: usize = @intCast(self.n_embd);
         if (ubatch.token != null) {
-            mod.impl.llama_c.ggml_backend_tensor_set(self.tokens, ubatch.token, 0, n_tokens * mod.impl.llama_c.ggml_element_size(self.tokens));
+            ggml.backend.ggml_backend_tensor_set(self.tokens, ubatch.token, 0, n_tokens * ggml.types.ggml_element_size(self.tokens.?));
         } else {
             // Multimodal embeddings come through here.
             mod.impl.assert(ubatch.embd != null, "llama-graph.cpp", 222, "ubatch->embd");
             mod.impl.assert(self.n_embd == self.embd.?.ne[0], "llama-graph.cpp", 223, "n_embd == embd->ne[0]");
-            mod.impl.llama_c.ggml_backend_tensor_set(self.embd, ubatch.embd, 0, n_tokens * n_embd * mod.impl.llama_c.ggml_element_size(self.embd));
+            ggml.backend.ggml_backend_tensor_set(self.embd, ubatch.embd, 0, n_tokens * n_embd * ggml.types.ggml_element_size(self.embd.?));
         }
 
         if (self.h_rows) |h_rows| {
             mod.impl.assert(ubatch.data != null and ubatch.data.?.embd_state_row.items.len == n_tokens, "llama-graph.cpp", 229, "ubatch->data && ubatch->data->embd_state_row.size() == (size_t) n_tokens");
-            mod.impl.llama_c.ggml_backend_tensor_set(h_rows, ubatch.data.?.embd_state_row.items.ptr, 0, n_tokens * mod.impl.llama_c.ggml_element_size(h_rows));
+            ggml.backend.ggml_backend_tensor_set(h_rows, ubatch.data.?.embd_state_row.items.ptr, 0, n_tokens * ggml.types.ggml_element_size(h_rows));
             return;
         }
 
@@ -356,7 +357,7 @@ pub const InpEmbdH = struct {
         mod.impl.assert(self.n_embd_state == self.h.?.ne[0], "llama-graph.cpp", 235, "n_embd_state == h->ne[0]");
 
         const n_embd_state: usize = @intCast(self.n_embd_state);
-        mod.impl.llama_c.ggml_backend_tensor_set(self.h, ubatch.embd_state, 0, n_tokens * n_embd_state * mod.impl.llama_c.ggml_element_size(self.h));
+        ggml.backend.ggml_backend_tensor_set(self.h, ubatch.embd_state, 0, n_tokens * n_embd_state * ggml.types.ggml_element_size(self.h.?));
     }
 
     /// Ports `llm_graph_input_embd_h`'s `can_reuse` (llama-graph.cpp:240 @1579b0254).
@@ -376,7 +377,7 @@ pub const InpEmbdH = struct {
 /// Ports `llm_graph_input_pos` (llama-graph.h:188 @1579b0254).
 pub const InpPos = struct {
     /// I32 `[n_batch]`.
-    pos: ?*mod.impl.llama_c.ggml_tensor = null,
+    pos: ?*ggml.types.ggml_tensor = null,
     n_pos_per_embd: u32 = 1,
     /// A `llama_rope_section_order`.
     rope_section_order: c_int = mod.hparams.RopeSectionOrder.tyxz,
@@ -392,7 +393,7 @@ pub const InpPos = struct {
 
         const has_embd = ubatch.isMixed() or ubatch.token == null;
         if (self.rope_section_order == mod.hparams.RopeSectionOrder.tyxz or !has_embd) {
-            mod.impl.llama_c.ggml_backend_tensor_set(self.pos, ubatch.pos, 0, n_tokens * self.n_pos_per_embd * mod.impl.llama_c.ggml_element_size(self.pos));
+            ggml.backend.ggml_backend_tensor_set(self.pos, ubatch.pos, 0, n_tokens * self.n_pos_per_embd * ggml.types.ggml_element_size(self.pos.?));
             return;
         }
 
@@ -408,7 +409,7 @@ pub const InpPos = struct {
             else => mod.impl.abort("llama-graph.cpp", 289, "unsupported rope section order"),
         }
 
-        const pos_data = std.heap.c_allocator.alloc(mod.impl.llama_c.llama_pos, n_tokens * self.n_pos_per_embd) catch oom();
+        const pos_data = std.heap.c_allocator.alloc(mod.api.types.llama_pos, n_tokens * self.n_pos_per_embd) catch oom();
         defer std.heap.c_allocator.free(pos_data);
         for (0..n_tokens) |i| {
             const is_embd = if (ubatch.isMixed()) ubatch.type[i] != 0 else true;
@@ -417,7 +418,7 @@ pub const InpPos = struct {
                 pos_data[s_ * n_tokens + i] = ubatch.pos[slot * n_tokens + i];
             }
         }
-        mod.impl.llama_c.ggml_backend_tensor_set(self.pos, pos_data.ptr, 0, pos_data.len * mod.impl.llama_c.ggml_element_size(self.pos));
+        ggml.backend.ggml_backend_tensor_set(self.pos, pos_data.ptr, 0, pos_data.len * ggml.types.ggml_element_size(self.pos.?));
     }
 
     /// Ports `llm_graph_input_pos`'s `can_reuse` (llama-graph.cpp:304 @1579b0254).
@@ -431,7 +432,7 @@ pub const InpPos = struct {
 /// power form.
 pub const InpAttnTemp = struct {
     /// F32 `[1, 1, n_batch]`.
-    attn_scale: ?*mod.impl.llama_c.ggml_tensor = null,
+    attn_scale: ?*ggml.types.ggml_tensor = null,
     n_attn_temp_floor_scale: u32,
     f_attn_temp_scale: f32,
     f_attn_temp_offset: f32,
@@ -466,7 +467,7 @@ pub const InpAttnTemp = struct {
             }
         }
 
-        mod.impl.llama_c.ggml_backend_tensor_set(self.attn_scale, attn_scale_data.ptr, 0, n_tokens * mod.impl.llama_c.ggml_element_size(self.attn_scale));
+        ggml.backend.ggml_backend_tensor_set(self.attn_scale, attn_scale_data.ptr, 0, n_tokens * ggml.types.ggml_element_size(self.attn_scale.?));
     }
 
     /// Ports `llm_graph_input_attn_temp`'s `can_reuse` (llama-graph.cpp:340
@@ -487,7 +488,7 @@ const cExp = @extern(*const fn (f64) callconv(.c) f64, .{ .name = "exp" });
 /// Ports `llm_graph_input_out_ids` (llama-graph.h:251 @1579b0254).
 pub const InpOutIds = struct {
     /// I32 `[n_outputs]`.
-    out_ids: ?*mod.impl.llama_c.ggml_tensor = null,
+    out_ids: ?*ggml.types.ggml_tensor = null,
     n_outputs: u32,
 
     /// Ports `llm_graph_input_out_ids`'s `set_input` (llama-graph.cpp:368 @1579b0254).
@@ -495,7 +496,7 @@ pub const InpOutIds = struct {
         const ubatch = ubatch_.?;
         mod.impl.assert(self.out_ids != null, "llama-graph.cpp", 369, "out_ids");
         const n_tokens: u32 = ubatch.n_tokens;
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(self.out_ids.?.buffer), "llama-graph.cpp", 373, "ggml_backend_buffer_is_host(out_ids->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(self.out_ids.?.buffer), "llama-graph.cpp", 373, "ggml_backend_buffer_is_host(out_ids->buffer)");
         const data: [*]i32 = @ptrCast(@alignCast(self.out_ids.?.data));
         if (self.n_outputs == n_tokens) {
             for (0..n_tokens) |i| data[i] = @intCast(i);
@@ -522,7 +523,7 @@ pub const InpOutIds = struct {
 /// (`LLAMA_MOE_RANDOM_ROUTING`).
 pub const InpMoeIds = struct {
     /// I32 `[n_expert_used_max, n_tokens]`.
-    ids: ?*mod.impl.llama_c.ggml_tensor = null,
+    ids: ?*ggml.types.ggml_tensor = null,
     n_expert: i64,
 
     /// Ports `llm_graph_input_moe_ids`'s `set_input` (llama-graph.cpp:403
@@ -532,7 +533,7 @@ pub const InpMoeIds = struct {
     pub fn setInput(self: *InpMoeIds, ubatch_: ?*const mod.batch.Ubatch) void {
         const ubatch = ubatch_.?;
         const ids = self.ids.?;
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(ids.buffer), "llama-graph.cpp", 404, "ggml_backend_buffer_is_host(ids->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(ids.buffer), "llama-graph.cpp", 404, "ggml_backend_buffer_is_host(ids->buffer)");
 
         const n_used: usize = @intCast(ids.ne[0]);
         const n_tokens: usize = @intCast(ids.ne[1]);
@@ -576,9 +577,9 @@ pub const max_pool_spans = 64;
 ///
 /// Return: whether the context pools spans instead of sequences.
 pub fn poolsSpans(cparams: *const mod.cparams.Cparams) bool {
-    return cparams.embeddings and (cparams.pooling_type == mod.impl.llama_c.LLAMA_POOLING_TYPE_MEAN or
-        cparams.pooling_type == mod.impl.llama_c.LLAMA_POOLING_TYPE_CLS or
-        cparams.pooling_type == mod.impl.llama_c.LLAMA_POOLING_TYPE_LAST);
+    return cparams.embeddings and (cparams.pooling_type == mod.api.types.LLAMA_POOLING_TYPE_MEAN or
+        cparams.pooling_type == mod.api.types.LLAMA_POOLING_TYPE_CLS or
+        cparams.pooling_type == mod.api.types.LLAMA_POOLING_TYPE_LAST);
 }
 
 /// Ports `llm_graph_n_pooled` (llama-graph.cpp:441 @1579b0254).
@@ -600,25 +601,25 @@ pub fn poolingSpans(cparams: *const mod.cparams.Cparams, ubatch: *const mod.batc
 /// Ports `llm_graph_input_mean` (llama-graph.h:298 @1579b0254).
 pub const InpMean = struct {
     /// F32 `[n_batch, n_batch]`.
-    mean: ?*mod.impl.llama_c.ggml_tensor = null,
+    mean: ?*ggml.types.ggml_tensor = null,
     cparams: mod.cparams.Cparams,
 
     /// Ports `llm_graph_input_mean`'s `set_input` (llama-graph.cpp:449 @1579b0254).
     pub fn setInput(self: *InpMean, ubatch_: ?*const mod.batch.Ubatch) void {
         const ubatch = ubatch_.?;
-        if (!(self.cparams.embeddings and (self.cparams.pooling_type == mod.impl.llama_c.LLAMA_POOLING_TYPE_MEAN or
-            self.cparams.pooling_type == mod.impl.llama_c.LLAMA_POOLING_TYPE_RANK))) return;
+        if (!(self.cparams.embeddings and (self.cparams.pooling_type == mod.api.types.LLAMA_POOLING_TYPE_MEAN or
+            self.cparams.pooling_type == mod.api.types.LLAMA_POOLING_TYPE_RANK))) return;
 
         const n_tokens: usize = ubatch.n_tokens;
         const n_seq_tokens: usize = ubatch.n_seq_tokens;
         const n_seqs_unq: usize = ubatch.n_seqs_unq;
 
         mod.impl.assert(self.mean != null, "llama-graph.cpp", 458, "mean");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(self.mean.?.buffer), "llama-graph.cpp", 459, "ggml_backend_buffer_is_host(mean->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(self.mean.?.buffer), "llama-graph.cpp", 459, "ggml_backend_buffer_is_host(mean->buffer)");
 
         const data: [*]f32 = @ptrCast(@alignCast(self.mean.?.data));
 
-        @memset(@as([*]u8, @ptrCast(self.mean.?.data))[0..mod.impl.llama_c.ggml_nbytes(self.mean)], 0);
+        @memset(@as([*]u8, @ptrCast(self.mean.?.data))[0..ggml.types.ggml_nbytes(self.mean.?)], 0);
 
         {
             var spans = poolingSpans(&self.cparams, ubatch);
@@ -665,7 +666,7 @@ pub const InpMean = struct {
 /// Ports `llm_graph_input_cls` (llama-graph.h:310 @1579b0254).
 pub const InpCls = struct {
     /// I32 `[n_batch]`.
-    cls: ?*mod.impl.llama_c.ggml_tensor = null,
+    cls: ?*ggml.types.ggml_tensor = null,
     cparams: mod.cparams.Cparams,
     arch: mod.arch_table.Arch,
 
@@ -675,17 +676,17 @@ pub const InpCls = struct {
         const n_tokens: usize = ubatch.n_tokens;
         const n_seqs_unq: usize = ubatch.n_seqs_unq;
         const pt = self.cparams.pooling_type;
-        if (!(self.cparams.embeddings and (pt == mod.impl.llama_c.LLAMA_POOLING_TYPE_CLS or pt == mod.impl.llama_c.LLAMA_POOLING_TYPE_RANK or pt == mod.impl.llama_c.LLAMA_POOLING_TYPE_LAST))) return;
+        if (!(self.cparams.embeddings and (pt == mod.api.types.LLAMA_POOLING_TYPE_CLS or pt == mod.api.types.LLAMA_POOLING_TYPE_RANK or pt == mod.api.types.LLAMA_POOLING_TYPE_LAST))) return;
 
         mod.impl.assert(self.cls != null, "llama-graph.cpp", 516, "cls");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(self.cls.?.buffer), "llama-graph.cpp", 517, "ggml_backend_buffer_is_host(cls->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(self.cls.?.buffer), "llama-graph.cpp", 517, "ggml_backend_buffer_is_host(cls->buffer)");
 
         const data: [*]u32 = @ptrCast(@alignCast(self.cls.?.data));
 
-        const last = pt == mod.impl.llama_c.LLAMA_POOLING_TYPE_LAST or
-            (pt == mod.impl.llama_c.LLAMA_POOLING_TYPE_RANK and self.cparams.causal_attn);
+        const last = pt == mod.api.types.LLAMA_POOLING_TYPE_LAST or
+            (pt == mod.api.types.LLAMA_POOLING_TYPE_RANK and self.cparams.causal_attn);
 
-        @memset(@as([*]u8, @ptrCast(self.cls.?.data))[0..mod.impl.llama_c.ggml_nbytes(self.cls)], 0);
+        @memset(@as([*]u8, @ptrCast(self.cls.?.data))[0..ggml.types.ggml_nbytes(self.cls.?)], 0);
 
         {
             var spans = poolingSpans(&self.cparams, ubatch);
@@ -728,11 +729,11 @@ pub const InpCls = struct {
 /// recurrent states each sequence copies from.
 pub const InpRs = struct {
     /// I32 `[n_rs]`.
-    s_copy: ?*mod.impl.llama_c.ggml_tensor = null,
+    s_copy: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_seqs]`.
-    s_copy_main: ?*mod.impl.llama_c.ggml_tensor = null,
+    s_copy_main: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_rs - 1]`.
-    s_copy_tail: ?*mod.impl.llama_c.ggml_tensor = null,
+    s_copy_tail: ?*ggml.types.ggml_tensor = null,
 
     /// rs_replay: the ubatch first replays the kept pending tokens of the
     /// last ubatch (none is a no-op).
@@ -742,14 +743,14 @@ pub const InpRs = struct {
     /// Pending slots per sequence.
     n_pend: i64 = 0,
     /// I32 `[n_seqs]`, the kept pending tokens.
-    rep_n: ?*mod.impl.llama_c.ggml_tensor = null,
+    rep_n: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_conv, n_seqs]`, the conv history columns of the window after
     /// the kept tokens.
-    rep_cols: ?*mod.impl.llama_c.ggml_tensor = null,
+    rep_cols: ?*ggml.types.ggml_tensor = null,
     /// Views of `rep_cols` for the delta-net conv and the PLE conv windows,
     /// computed once per graph and shared across layers.
-    rep_cols_r: ?*mod.impl.llama_c.ggml_tensor = null,
-    rep_cols_p: ?*mod.impl.llama_c.ggml_tensor = null,
+    rep_cols_r: ?*ggml.types.ggml_tensor = null,
+    rep_cols_p: ?*ggml.types.ggml_tensor = null,
 
     mctx: *const mod.memory_recurrent.RecurrentContext,
     head: u32 = 0,
@@ -761,13 +762,13 @@ pub const InpRs = struct {
 
     /// I32 `[n_rs]` or `[0]`: the rows to gather, shared by all layers;
     /// empty when `rs_in_place`.
-    s_copy_rows: ?*mod.impl.llama_c.ggml_tensor = null,
+    s_copy_rows: ?*ggml.types.ggml_tensor = null,
 
     /// Ports `llm_graph_input_rs`'s `set_input` (llama-graph.cpp:566 @1579b0254).
     pub fn setInput(self: *InpRs, ubatch: ?*const mod.batch.Ubatch) void {
         const n_rs = self.mctx.getNRs();
         if (self.s_copy) |s_copy| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 570, "ggml_backend_buffer_is_host(s_copy->buffer)");
+            mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 570, "ggml_backend_buffer_is_host(s_copy->buffer)");
             const data: [*]i32 = @ptrCast(@alignCast(s_copy.data));
             // Copy destinations are always between head and head + n.
             for (0..n_rs) |i| data[i] = self.mctx.sCopy(@intCast(i));
@@ -793,8 +794,8 @@ pub const InpRs = struct {
         const reps: [*]i32 = @ptrCast(@alignCast(self.rep_n.?.data));
         const cols: [*]i32 = @ptrCast(@alignCast(self.rep_cols.?.data));
 
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(self.rep_n.?.buffer), "llama-graph.cpp", 592, "ggml_backend_buffer_is_host(rep_n->buffer)");
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(self.rep_cols.?.buffer), "llama-graph.cpp", 593, "ggml_backend_buffer_is_host(rep_cols->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(self.rep_n.?.buffer), "llama-graph.cpp", 592, "ggml_backend_buffer_is_host(rep_n->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(self.rep_cols.?.buffer), "llama-graph.cpp", 593, "ggml_backend_buffer_is_host(rep_cols->buffer)");
 
         const n_conv: usize = @intCast(self.n_conv);
         for (0..n_seqs) |s| {
@@ -829,7 +830,7 @@ pub const InpRs = struct {
 /// relative-position buckets of an encoder's tokens, among themselves.
 pub const InpPosBucket = struct {
     /// I32 `[n_batch, n_batch]`.
-    pos_bucket: ?*mod.impl.llama_c.ggml_tensor = null,
+    pos_bucket: ?*ggml.types.ggml_tensor = null,
     hparams: *const mod.hparams.Hparams,
 
     /// Ports `llm_graph_input_pos_bucket`'s `set_input` (llama-graph.cpp:345 @1579b0254).
@@ -838,7 +839,7 @@ pub const InpPosBucket = struct {
         const pb = self.pos_bucket orelse return;
         const n_tokens: usize = ubatch.n_tokens;
 
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(pb.buffer), "llama-graph.cpp", 349, "ggml_backend_buffer_is_host(pos_bucket->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(pb.buffer), "llama-graph.cpp", 349, "ggml_backend_buffer_is_host(pos_bucket->buffer)");
         // The C++'s TODO: use ubatch->n_seqs instead of failing.
         mod.impl.assert(!ubatch.equalSeqs(), "llama-graph.cpp", 350, "!ubatch->equal_seqs()");
 
@@ -856,7 +857,7 @@ pub const InpPosBucket = struct {
 /// relative-position buckets of a decoder's tokens against its KV cache.
 pub const InpPosBucketKv = struct {
     /// I32 `[n_kv, n_batch]`.
-    pos_bucket: ?*mod.impl.llama_c.ggml_tensor = null,
+    pos_bucket: ?*ggml.types.ggml_tensor = null,
     hparams: *const mod.hparams.Hparams,
     mctx: *const mod.kv_cache.KvCacheContext,
 
@@ -870,15 +871,15 @@ pub const InpPosBucketKv = struct {
 /// encoder's output, as the decoder's cross-attention reads it.
 pub const InpCrossEmbd = struct {
     /// F32 `[n_embd, n_outputs_enc]`.
-    cross_embd: ?*mod.impl.llama_c.ggml_tensor = null,
+    cross_embd: ?*ggml.types.ggml_tensor = null,
     cross: *const Cross,
 
     /// Ports `llm_graph_input_cross_embd`'s `set_input` (llama-graph.cpp:626 @1579b0254).
     pub fn setInput(self: *InpCrossEmbd, _: ?*const mod.batch.Ubatch) void {
         const ce = self.cross_embd orelse return;
         if (self.cross.v_embd.items.len == 0) return;
-        std.debug.assert(ce.type == mod.impl.llama_c.GGML_TYPE_F32);
-        mod.impl.llama_c.ggml_backend_tensor_set(ce, self.cross.v_embd.items.ptr, 0, mod.impl.llama_c.ggml_nbytes(ce));
+        std.debug.assert(ce.type == ggml.types.GGML_TYPE_F32);
+        ggml.backend.ggml_backend_tensor_set(ce, self.cross.v_embd.items.ptr, 0, ggml.types.ggml_nbytes(ce));
     }
 };
 
@@ -902,7 +903,7 @@ pub const InpAttnCross = struct {
                     if (self.cross.hasSeq(j, seq_id)) f = 0.0;
                 }
 
-                data[i * n_enc + j] = if (T == u16) mod.impl.llama_c.ggml_fp32_to_fp16(f) else f;
+                data[i * n_enc + j] = if (T == u16) ggml.runtime.ggml_fp32_to_fp16(f) else f;
             }
         }
     }
@@ -915,11 +916,11 @@ pub const InpAttnCross = struct {
 
         const n_enc: usize = @intCast(m.ne[0]);
 
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(m.buffer), "llama-graph.cpp", 1280, "ggml_backend_buffer_is_host(cross_attn_mask.raw->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(m.buffer), "llama-graph.cpp", 1280, "ggml_backend_buffer_is_host(cross_attn_mask.raw->buffer)");
         // The C++'s TODO: use ubatch->n_seqs instead of failing.
         mod.impl.assert(!ubatch.equalSeqs(), "llama-graph.cpp", 1281, "!ubatch->equal_seqs()");
 
-        if (m.type == mod.impl.llama_c.GGML_TYPE_F16) {
+        if (m.type == ggml.types.GGML_TYPE_F16) {
             self.fillMask(u16, @ptrCast(@alignCast(m.data)), n_enc, ubatch);
         } else {
             self.fillMask(f32, @ptrCast(@alignCast(m.data)), n_enc, ubatch);
@@ -955,7 +956,7 @@ fn printMask(comptime T: type, data: [*]const T, n_tokens: i64, n_kv: i64, n_swa
         j = 0;
         while (j < @min(20, n_kv)) : (j += 1) {
             const raw = data[@intCast(@as(i64, i) * n_kv + j)];
-            const val: f32 = if (T == u16) mod.impl.llama_c.ggml_fp16_to_fp32(raw) else raw;
+            const val: f32 = if (T == u16) ggml.runtime.ggml_fp16_to_fp32(raw) else raw;
             if (val == -std.math.inf(f32)) {
                 mod.impl.logDebug(" \u{221e}", .{});
             } else {
@@ -986,7 +987,7 @@ pub const InpAttnNoCache = struct {
         const n_kv: i64 = self.self_attn_mask.raw.?.ne[0];
         const cast = struct {
             fn f(v: f32) T {
-                return if (T == u16) mod.impl.llama_c.ggml_fp32_to_fp16(v) else v;
+                return if (T == u16) ggml.runtime.ggml_fp32_to_fp16(v) else v;
             }
         }.f;
 
@@ -1025,9 +1026,9 @@ pub const InpAttnNoCache = struct {
         if (self.debug != 0) printMask(T, data, n_tokens, n_kv, n_swa, swa_type);
     }
 
-    fn fill(self: *const InpAttnNoCache, m: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch, n_swa: u32, swa_type: mod.hparams.SwaType, causal: bool, scope: ?[*]const i32) void {
-        const ne: usize = @intCast(mod.impl.llama_c.ggml_nelements(m));
-        if (m.type == mod.impl.llama_c.GGML_TYPE_F16) {
+    fn fill(self: *const InpAttnNoCache, m: *ggml.types.ggml_tensor, ubatch: *const mod.batch.Ubatch, n_swa: u32, swa_type: mod.hparams.SwaType, causal: bool, scope: ?[*]const i32) void {
+        const ne: usize = @intCast(ggml.types.ggml_nelements(m));
+        if (m.type == ggml.types.GGML_TYPE_F16) {
             self.fillMask(u16, @ptrCast(@alignCast(m.data)), ne, ubatch, n_swa, swa_type, causal, scope);
         } else {
             self.fillMask(f32, @ptrCast(@alignCast(m.data)), ne, ubatch, n_swa, swa_type, causal, scope);
@@ -1045,14 +1046,14 @@ pub const InpAttnNoCache = struct {
 
         mod.impl.assert(self.self_attn_mask.raw != null, "llama-graph.cpp", 725, "self_attn_mask.raw");
         const m = self.self_attn_mask.raw.?;
-        mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(m.buffer), "llama-graph.cpp", 726, "ggml_backend_buffer_is_host(self_attn_mask.raw->buffer)");
+        mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(m.buffer), "llama-graph.cpp", 726, "ggml_backend_buffer_is_host(self_attn_mask.raw->buffer)");
         self.fill(m, ubatch, 0, .none, causal, ubatch.attn_scope);
 
         const swa_type: mod.hparams.SwaType = @fromBackingInt(@intCast(self.hparams.swa_type));
         if (swa_type != .none) {
             mod.impl.assert(self.self_attn_mask_swa.raw != null, "llama-graph.cpp", 734, "self_attn_mask_swa.raw");
             const ms = self.self_attn_mask_swa.raw.?;
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(ms.buffer), "llama-graph.cpp", 735, "ggml_backend_buffer_is_host(self_attn_mask_swa.raw->buffer)");
+            mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(ms.buffer), "llama-graph.cpp", 735, "ggml_backend_buffer_is_host(self_attn_mask_swa.raw->buffer)");
             self.fill(ms, ubatch, self.hparams.n_swa, swa_type, causal_swa, null);
         }
     }
@@ -1061,21 +1062,21 @@ pub const InpAttnNoCache = struct {
 /// Ports `llm_graph_input_attn_kv` (llama-graph.h:409 @1579b0254).
 pub const InpAttnKv = struct {
     /// I64 `[n_batch]`.
-    self_k_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs: ?*ggml.types.ggml_tensor = null,
     /// I64 `[n_batch]` or `[n_batch*n_embd_v_gqa]`.
-    self_v_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_v_idxs: ?*ggml.types.ggml_tensor = null,
     self_attn_mask: AttnMask = .{},
     /// Per model layer; assumes `v_rot^2 == I`. Borrowed from the cache.
-    self_k_rot: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
-    self_v_rot: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
+    self_k_rot: []const ?*ggml.types.ggml_tensor = &.{},
+    self_v_rot: []const ?*ggml.types.ggml_tensor = &.{},
     hparams: *const mod.hparams.Hparams,
     cparams: mod.cparams.Cparams,
     mctx: *const mod.kv_cache.KvCacheContext,
 
-    pub fn getKIdxs(self: *const InpAttnKv) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxs(self: *const InpAttnKv) *ggml.types.ggml_tensor {
         return self.self_k_idxs.?;
     }
-    pub fn getVIdxs(self: *const InpAttnKv) *mod.impl.llama_c.ggml_tensor {
+    pub fn getVIdxs(self: *const InpAttnKv) *ggml.types.ggml_tensor {
         return self.self_v_idxs.?;
     }
 
@@ -1114,10 +1115,10 @@ pub const InpAttnKv = struct {
 pub const InpAttnKvMsa = struct {
     base: InpAttnKv,
     /// I64 `[n_batch]`, or null when MSA is off.
-    self_k_idxs_idx: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs_idx: ?*ggml.types.ggml_tensor = null,
     mctx_msa: *const mod.kv_cache_msa.MsaContext,
 
-    pub fn getKIdxsIdx(self: *const InpAttnKvMsa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxsIdx(self: *const InpAttnKvMsa) *ggml.types.ggml_tensor {
         return self.self_k_idxs_idx.?;
     }
 
@@ -1150,13 +1151,13 @@ pub const InpAttnKvMsa = struct {
 /// that stores K alone, MLA's compressed latent, from which V is a view.
 pub const InpAttnK = struct {
     /// I64 `[n_batch]`.
-    self_k_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs: ?*ggml.types.ggml_tensor = null,
     self_attn_mask: AttnMask = .{},
     hparams: *const mod.hparams.Hparams,
     cparams: mod.cparams.Cparams,
     mctx: *const mod.kv_cache.KvCacheContext,
 
-    pub fn getKIdxs(self: *const InpAttnK) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxs(self: *const InpAttnK) *ggml.types.ggml_tensor {
         return self.self_k_idxs.?;
     }
 
@@ -1187,21 +1188,21 @@ pub const InpAttnK = struct {
 /// indexer's key cache, with the indexer's Hadamard rotations.
 pub const InpAttnKDsa = struct {
     /// I64 `[n_batch]`.
-    self_k_idxs_mla: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs_mla: ?*ggml.types.ggml_tensor = null,
     /// I64 `[n_batch]`.
-    self_k_idxs_lid: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs_lid: ?*ggml.types.ggml_tensor = null,
     self_attn_mask_mla: AttnMask = .{},
     self_attn_mask_lid: AttnMask = .{},
     /// Per model layer, borrowed from the indexer cache.
-    self_k_rot_lid: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
+    self_k_rot_lid: []const ?*ggml.types.ggml_tensor = &.{},
     hparams: *const mod.hparams.Hparams,
     cparams: mod.cparams.Cparams,
     mctx: *const mod.kv_cache_dsa.DsaContext,
 
-    pub fn getKIdxsMla(self: *const InpAttnKDsa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxsMla(self: *const InpAttnKDsa) *ggml.types.ggml_tensor {
         return self.self_k_idxs_mla.?;
     }
-    pub fn getKIdxsLid(self: *const InpAttnKDsa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxsLid(self: *const InpAttnKDsa) *ggml.types.ggml_tensor {
         return self.self_k_idxs_lid.?;
     }
 
@@ -1283,38 +1284,38 @@ pub const InpAttnKDsaIswa = struct {
 /// indices, masks and rotations of both halves of an iSWA cache.
 pub const InpAttnKvIswa = struct {
     /// I64 `[n_batch]`.
-    self_k_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs: ?*ggml.types.ggml_tensor = null,
     /// I64 `[n_batch]` or `[n_batch*n_embd_v_gqa]`.
-    self_v_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_v_idxs: ?*ggml.types.ggml_tensor = null,
     /// I64 `[n_batch]`.
-    self_k_idxs_swa: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs_swa: ?*ggml.types.ggml_tensor = null,
     /// I64 `[n_batch]` or `[n_batch*n_embd_v_gqa]`.
-    self_v_idxs_swa: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_v_idxs_swa: ?*ggml.types.ggml_tensor = null,
     self_attn_mask: AttnMask = .{},
     self_attn_mask_swa: AttnMask = .{},
     /// Per model layer, borrowed from the caches.
-    self_k_rot: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
-    self_v_rot: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
-    self_k_rot_swa: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
-    self_v_rot_swa: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
+    self_k_rot: []const ?*ggml.types.ggml_tensor = &.{},
+    self_v_rot: []const ?*ggml.types.ggml_tensor = &.{},
+    self_k_rot_swa: []const ?*ggml.types.ggml_tensor = &.{},
+    self_v_rot_swa: []const ?*ggml.types.ggml_tensor = &.{},
     hparams: *const mod.hparams.Hparams,
     cparams: mod.cparams.Cparams,
     mctx: *const mod.kv_cache_iswa.IswaContext,
 
-    pub fn getKIdxs(self: *const InpAttnKvIswa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxs(self: *const InpAttnKvIswa) *ggml.types.ggml_tensor {
         return self.self_k_idxs.?;
     }
-    pub fn getVIdxs(self: *const InpAttnKvIswa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getVIdxs(self: *const InpAttnKvIswa) *ggml.types.ggml_tensor {
         return self.self_v_idxs.?;
     }
-    pub fn getKIdxsSwa(self: *const InpAttnKvIswa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxsSwa(self: *const InpAttnKvIswa) *ggml.types.ggml_tensor {
         return self.self_k_idxs_swa.?;
     }
-    pub fn getVIdxsSwa(self: *const InpAttnKvIswa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getVIdxsSwa(self: *const InpAttnKvIswa) *ggml.types.ggml_tensor {
         return self.self_v_idxs_swa.?;
     }
 
-    fn allocated(t: ?*mod.impl.llama_c.ggml_tensor) ?*mod.impl.llama_c.ggml_tensor {
+    fn allocated(t: ?*ggml.types.ggml_tensor) ?*ggml.types.ggml_tensor {
         const x = t orelse return null;
         return if (x.buffer != null) x else null;
     }
@@ -1366,26 +1367,26 @@ pub const InpAttnKvIswa = struct {
 /// whose K serves as V too (MLA-style attention).
 pub const InpAttnKIswa = struct {
     /// I64 `[n_batch]`.
-    self_k_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs: ?*ggml.types.ggml_tensor = null,
     /// I64 `[n_batch]`.
-    self_k_idxs_swa: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs_swa: ?*ggml.types.ggml_tensor = null,
     self_attn_mask: AttnMask = .{},
     self_attn_mask_swa: AttnMask = .{},
     /// Per model layer, borrowed from the caches.
-    self_k_rot: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
-    self_k_rot_swa: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
+    self_k_rot: []const ?*ggml.types.ggml_tensor = &.{},
+    self_k_rot_swa: []const ?*ggml.types.ggml_tensor = &.{},
     hparams: *const mod.hparams.Hparams,
     cparams: mod.cparams.Cparams,
     mctx: *const mod.kv_cache_iswa.IswaContext,
 
-    pub fn getKIdxs(self: *const InpAttnKIswa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxs(self: *const InpAttnKIswa) *ggml.types.ggml_tensor {
         return self.self_k_idxs.?;
     }
-    pub fn getKIdxsSwa(self: *const InpAttnKIswa) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxsSwa(self: *const InpAttnKIswa) *ggml.types.ggml_tensor {
         return self.self_k_idxs_swa.?;
     }
 
-    fn allocated(t: ?*mod.impl.llama_c.ggml_tensor) ?*mod.impl.llama_c.ggml_tensor {
+    fn allocated(t: ?*ggml.types.ggml_tensor) ?*ggml.types.ggml_tensor {
         const x = t orelse return null;
         return if (x.buffer != null) x else null;
     }
@@ -1431,14 +1432,14 @@ pub const InpAttnKIswa = struct {
 /// not an input of its own; `InpDsv4` owns and sets it.
 pub const InpDsv4Raw = struct {
     /// I64 `[n_batch]`.
-    self_k_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_k_idxs: ?*ggml.types.ggml_tensor = null,
     self_attn_mask: AttnMask = .{},
     /// Per model layer, borrowed from the raw cache.
-    self_k_rot: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
+    self_k_rot: []const ?*ggml.types.ggml_tensor = &.{},
     cparams: mod.cparams.Cparams,
     mctx: *const mod.kv_cache_dsv4.RawContext,
 
-    pub fn getKIdxs(self: *const InpDsv4Raw) *mod.impl.llama_c.ggml_tensor {
+    pub fn getKIdxs(self: *const InpDsv4Raw) *ggml.types.ggml_tensor {
         return self.self_k_idxs.?;
     }
 
@@ -1458,48 +1459,48 @@ pub const InpDsv4Raw = struct {
 /// index list is no tensor at all.
 pub const InpDsv4Comp = struct {
     /// I32 `[n_state]`.
-    state_pos: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_pos: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_state_persist]`.
-    state_persist_src_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_persist_src_idxs: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_state_persist]`.
-    state_persist_dst_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_persist_dst_idxs: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_state_restore]`.
-    state_restore_src_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_restore_src_idxs: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_state_restore]`.
-    state_restore_dst_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_restore_dst_idxs: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_state_snapshot]`.
-    state_snapshot_src_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_snapshot_src_idxs: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_state_snapshot]`.
-    state_snapshot_dst_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_snapshot_dst_idxs: ?*ggml.types.ggml_tensor = null,
     /// I32 `[ratio*n_state_write]`.
-    state_read_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_read_idxs: ?*ggml.types.ggml_tensor = null,
     /// I64 `[n_state_write]`.
-    state_write_idxs: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_write_idxs: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_state_write]`.
-    state_write_pos: ?*mod.impl.llama_c.ggml_tensor = null,
+    state_write_pos: ?*ggml.types.ggml_tensor = null,
     /// F32 `[n_kv, n_batch/n_stream, 1, n_stream]`.
-    kq_mask: ?*mod.impl.llama_c.ggml_tensor = null,
+    kq_mask: ?*ggml.types.ggml_tensor = null,
     /// Per model layer, borrowed from the compressed cache.
-    k_rot: []const ?*mod.impl.llama_c.ggml_tensor = &.{},
+    k_rot: []const ?*ggml.types.ggml_tensor = &.{},
 };
 
 /// Ports `dsv4_set_i64` and `dsv4_set_i32` (llama-graph.cpp:979, 988
 /// @1579b0254): an allocated index input from its plan list.
-fn dsv4SetIdx(comptime T: type, dst_: ?*mod.impl.llama_c.ggml_tensor, src: []const T, comptime line: c_int) void {
+fn dsv4SetIdx(comptime T: type, dst_: ?*ggml.types.ggml_tensor, src: []const T, comptime line: c_int) void {
     const dst = dst_ orelse return;
     if (dst.buffer == null) return;
 
     mod.impl.assert(dst.ne[0] == @as(i64, @intCast(src.len)), "llama-graph.cpp", line, "dst->ne[0] == (int64_t) src.size()");
-    mod.impl.llama_c.ggml_backend_tensor_set(dst, src.ptr, 0, src.len * mod.impl.llama_c.ggml_element_size(dst));
+    ggml.backend.ggml_backend_tensor_set(dst, src.ptr, 0, src.len * ggml.types.ggml_element_size(dst));
 }
 
 /// Ports `dsv4_set_kq_mask` (llama-graph.cpp:997 @1579b0254): each query
 /// token sees its completed compressed rows and none past them.
-fn dsv4SetKqMask(dst_: ?*mod.impl.llama_c.ggml_tensor, plan: *const mod.kv_cache_dsv4.CompPlan, n_tokens: u32, n_stream: i64) void {
+fn dsv4SetKqMask(dst_: ?*ggml.types.ggml_tensor, plan: *const mod.kv_cache_dsv4.CompPlan, n_tokens: u32, n_stream: i64) void {
     const dst = dst_ orelse return;
     if (dst.buffer == null) return;
 
-    mod.impl.assert(dst.type == mod.impl.llama_c.GGML_TYPE_F32 or dst.type == mod.impl.llama_c.GGML_TYPE_F16, "llama-graph.cpp", 1006, "dst->type == GGML_TYPE_F32 || dst->type == GGML_TYPE_F16");
+    mod.impl.assert(dst.type == ggml.types.GGML_TYPE_F32 or dst.type == ggml.types.GGML_TYPE_F16, "llama-graph.cpp", 1006, "dst->type == GGML_TYPE_F32 || dst->type == GGML_TYPE_F16");
     mod.impl.assert(n_stream > 0, "llama-graph.cpp", 1007, "n_stream > 0");
     mod.impl.assert(@rem(@as(i64, n_tokens), n_stream) == 0, "llama-graph.cpp", 1008, "n_tokens%n_stream == 0");
     mod.impl.assert(dst.ne[0] == plan.n_kv, "llama-graph.cpp", 1009, "dst->ne[0] == plan.n_kv");
@@ -1507,19 +1508,19 @@ fn dsv4SetKqMask(dst_: ?*mod.impl.llama_c.ggml_tensor, plan: *const mod.kv_cache
     mod.impl.assert(dst.ne[2] == 1, "llama-graph.cpp", 1011, "dst->ne[2] == 1");
     mod.impl.assert(dst.ne[3] == n_stream, "llama-graph.cpp", 1012, "dst->ne[3] == n_stream");
     mod.impl.assert(@as(i64, @intCast(plan.n_visible.items.len)) == @as(i64, n_tokens), "llama-graph.cpp", 1013, "(int64_t) plan.n_visible.size() == (int64_t) n_tokens");
-    mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(dst.buffer), "llama-graph.cpp", 1014, "ggml_backend_buffer_is_host(dst->buffer)");
+    mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(dst.buffer), "llama-graph.cpp", 1014, "ggml_backend_buffer_is_host(dst->buffer)");
 
     const ne0: usize = @intCast(dst.ne[0]);
-    if (dst.type == mod.impl.llama_c.GGML_TYPE_F32) {
+    if (dst.type == ggml.types.GGML_TYPE_F32) {
         const data: [*]f32 = @ptrCast(@alignCast(dst.data));
         for (0..n_tokens) |i| {
             const n_visible = plan.n_visible.items[i];
             for (0..ne0) |j| data[i * ne0 + j] = if (@as(i64, @intCast(j)) < n_visible) 0.0 else -std.math.inf(f32);
         }
-    } else if (dst.type == mod.impl.llama_c.GGML_TYPE_F16) {
+    } else if (dst.type == ggml.types.GGML_TYPE_F16) {
         const data: [*]u16 = @ptrCast(@alignCast(dst.data));
-        const fp16_ninf: u16 = mod.impl.llama_c.ggml_fp32_to_fp16(-std.math.inf(f32));
-        const fp16_zero: u16 = mod.impl.llama_c.ggml_fp32_to_fp16(0.0);
+        const fp16_ninf: u16 = ggml.runtime.ggml_fp32_to_fp16(-std.math.inf(f32));
+        const fp16_zero: u16 = ggml.runtime.ggml_fp32_to_fp16(0.0);
         for (0..n_tokens) |i| {
             const n_visible = plan.n_visible.items[i];
             for (0..ne0) |j| data[i * ne0 + j] = if (@as(i64, @intCast(j)) < n_visible) fp16_zero else fp16_ninf;
@@ -1528,23 +1529,23 @@ fn dsv4SetKqMask(dst_: ?*mod.impl.llama_c.ggml_tensor, plan: *const mod.kv_cache
 }
 
 /// Ports `dsv4_build_raw_kq_mask` (llama-graph.cpp:1041 @1579b0254).
-fn dsv4BuildRawKqMask(ctx: *mod.impl.llama_c.ggml_context, mctx: *const mod.kv_cache_dsv4.RawContext, ubatch: *const mod.batch.Ubatch, cparams: *const mod.cparams.Cparams, n_stream: i64) *mod.impl.llama_c.ggml_tensor {
+fn dsv4BuildRawKqMask(ctx: *ggml.types.ggml_context, mctx: *const mod.kv_cache_dsv4.RawContext, ubatch: *const mod.batch.Ubatch, cparams: *const mod.cparams.Cparams, n_stream: i64) *ggml.types.ggml_tensor {
     const n_kv: i64 = mctx.getNKv();
     const n_tokens: i64 = ubatch.n_tokens;
 
     mod.impl.assert(n_stream > 0, "llama-graph.cpp", 1050, "n_stream > 0");
     mod.impl.assert(@rem(n_tokens, n_stream) == 0, "llama-graph.cpp", 1051, "n_tokens%n_stream == 0");
 
-    const ty: mod.impl.llama_c.enum_ggml_type = if (cparams.flash_attn) mod.impl.llama_c.GGML_TYPE_F16 else mod.impl.llama_c.GGML_TYPE_F32;
+    const ty: ggml.types.ggml_type = if (cparams.flash_attn) ggml.types.GGML_TYPE_F16 else ggml.types.GGML_TYPE_F32;
 
-    const res: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_4d(ctx, ty, n_kv, @divTrunc(n_tokens, n_stream), 1, n_stream);
-    mod.impl.llama_c.ggml_set_input(res);
-    _ = mod.impl.llama_c.ggml_set_name(res, "attn_inp_kq_mask");
+    const res: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_4d(ctx, ty, n_kv, @divTrunc(n_tokens, n_stream), 1, n_stream);
+    ggml.ops.ggml_set_input(res);
+    _ = ggml.context.ggml_set_name(res, "attn_inp_kq_mask");
     return res;
 }
 
 /// Ports `dsv4_can_reuse_raw_kq_mask` (llama-graph.cpp:1062 @1579b0254).
-fn dsv4CanReuseRawKqMask(kq_mask: *const mod.impl.llama_c.ggml_tensor, mctx: *const mod.kv_cache_dsv4.RawContext, ubatch: *const mod.batch.Ubatch, n_stream: i64) bool {
+fn dsv4CanReuseRawKqMask(kq_mask: *const ggml.types.ggml_tensor, mctx: *const mod.kv_cache_dsv4.RawContext, ubatch: *const mod.batch.Ubatch, n_stream: i64) bool {
     const n_kv: i64 = mctx.getNKv();
     const n_tokens: i64 = ubatch.n_tokens;
 
@@ -1582,13 +1583,13 @@ fn dsv4SetCompInputs(inp: *const InpDsv4Comp, plan: *const mod.kv_cache_dsv4.Com
 }
 
 /// Ports `dsv4_can_reuse_tensor_1d` (llama-graph.cpp:1131 @1579b0254).
-fn dsv4CanReuseTensor1d(t: ?*mod.impl.llama_c.ggml_tensor, ne0: usize) bool {
+fn dsv4CanReuseTensor1d(t: ?*ggml.types.ggml_tensor, ne0: usize) bool {
     if (t) |x| return x.ne[0] == @as(i64, @intCast(ne0));
     return ne0 == 0;
 }
 
 /// Ports `dsv4_can_reuse_kq_mask` (llama-graph.cpp:1135 @1579b0254).
-fn dsv4CanReuseKqMask(t: ?*mod.impl.llama_c.ggml_tensor, plan: *const mod.kv_cache_dsv4.CompPlan, n_tokens: u32, n_stream: i64) bool {
+fn dsv4CanReuseKqMask(t: ?*ggml.types.ggml_tensor, plan: *const mod.kv_cache_dsv4.CompPlan, n_tokens: u32, n_stream: i64) bool {
     if (plan.n_kv == 0) return t == null;
 
     mod.impl.assert(n_stream > 0, "llama-graph.cpp", 1144, "n_stream > 0");
@@ -1619,30 +1620,30 @@ fn dsv4CanReuseCompInput(inp: *const InpDsv4Comp, plan: *const mod.kv_cache_dsv4
 
 /// Ports `dsv4_build_input_1d` (llama-graph.cpp:1174 @1579b0254): no
 /// tensor for an empty list.
-fn dsv4BuildInput1d(ctx: *mod.impl.llama_c.ggml_context, ty: mod.impl.llama_c.enum_ggml_type, ne0: usize, comptime prefix: []const u8, name: []const u8, comptime suffix: []const u8) ?*mod.impl.llama_c.ggml_tensor {
+fn dsv4BuildInput1d(ctx: *ggml.types.ggml_context, ty: ggml.types.ggml_type, ne0: usize, comptime prefix: []const u8, name: []const u8, comptime suffix: []const u8) ?*ggml.types.ggml_tensor {
     if (ne0 == 0) return null;
 
-    const res: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_1d(ctx, ty, @intCast(ne0));
-    mod.impl.llama_c.ggml_set_input(res);
+    const res: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_1d(ctx, ty, @intCast(ne0));
+    ggml.ops.ggml_set_input(res);
     var buf: [64]u8 = undefined;
     const full = std.mem.printSentinel(&buf, prefix ++ "{s}" ++ suffix, .{name}, 0) catch unreachable;
-    _ = mod.impl.llama_c.ggml_set_name(res, full.ptr);
+    _ = ggml.context.ggml_set_name(res, full.ptr);
     return res;
 }
 
 /// Ports `dsv4_build_comp_inputs` (llama-graph.cpp:1190 @1579b0254): the
 /// mask is f16 for flash attention, and always for the lightning indexer.
-fn dsv4BuildCompInputs(ctx: *mod.impl.llama_c.ggml_context, inp: *InpDsv4Comp, plan: *const mod.kv_cache_dsv4.CompPlan, name: []const u8, cparams: *const mod.cparams.Cparams, n_stream: i64) void {
-    inp.state_pos = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_pos.items.len, "dsv4_", name, "_state_pos");
-    inp.state_persist_src_idxs = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_persist_src_idxs.items.len, "dsv4_", name, "_state_persist_src_idxs");
-    inp.state_persist_dst_idxs = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_persist_dst_idxs.items.len, "dsv4_", name, "_state_persist_dst_idxs");
-    inp.state_restore_src_idxs = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_restore_src_idxs.items.len, "dsv4_", name, "_state_restore_src_idxs");
-    inp.state_restore_dst_idxs = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_restore_dst_idxs.items.len, "dsv4_", name, "_state_restore_dst_idxs");
-    inp.state_snapshot_src_idxs = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_snapshot_src_idxs.items.len, "dsv4_", name, "_state_snapshot_src_idxs");
-    inp.state_snapshot_dst_idxs = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_snapshot_dst_idxs.items.len, "dsv4_", name, "_state_snapshot_dst_idxs");
-    inp.state_read_idxs = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_read_idxs.items.len, "dsv4_", name, "_state_read_idxs");
-    inp.state_write_idxs = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I64, plan.state_write_idxs.items.len, "dsv4_", name, "_state_write_idxs");
-    inp.state_write_pos = dsv4BuildInput1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, plan.state_write_pos.items.len, "dsv4_", name, "_state_write_pos");
+fn dsv4BuildCompInputs(ctx: *ggml.types.ggml_context, inp: *InpDsv4Comp, plan: *const mod.kv_cache_dsv4.CompPlan, name: []const u8, cparams: *const mod.cparams.Cparams, n_stream: i64) void {
+    inp.state_pos = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_pos.items.len, "dsv4_", name, "_state_pos");
+    inp.state_persist_src_idxs = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_persist_src_idxs.items.len, "dsv4_", name, "_state_persist_src_idxs");
+    inp.state_persist_dst_idxs = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_persist_dst_idxs.items.len, "dsv4_", name, "_state_persist_dst_idxs");
+    inp.state_restore_src_idxs = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_restore_src_idxs.items.len, "dsv4_", name, "_state_restore_src_idxs");
+    inp.state_restore_dst_idxs = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_restore_dst_idxs.items.len, "dsv4_", name, "_state_restore_dst_idxs");
+    inp.state_snapshot_src_idxs = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_snapshot_src_idxs.items.len, "dsv4_", name, "_state_snapshot_src_idxs");
+    inp.state_snapshot_dst_idxs = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_snapshot_dst_idxs.items.len, "dsv4_", name, "_state_snapshot_dst_idxs");
+    inp.state_read_idxs = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_read_idxs.items.len, "dsv4_", name, "_state_read_idxs");
+    inp.state_write_idxs = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I64, plan.state_write_idxs.items.len, "dsv4_", name, "_state_write_idxs");
+    inp.state_write_pos = dsv4BuildInput1d(ctx, ggml.types.GGML_TYPE_I32, plan.state_write_pos.items.len, "dsv4_", name, "_state_write_pos");
 
     if (plan.n_kv > 0) {
         const n_tokens: i64 = @intCast(plan.n_visible.items.len);
@@ -1652,12 +1653,12 @@ fn dsv4BuildCompInputs(ctx: *mod.impl.llama_c.ggml_context, inp: *InpDsv4Comp, p
 
         const is_lid = std.mem.eql(u8, name, "lid");
         const use_f16 = is_lid or cparams.flash_attn;
-        const m: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_4d(ctx, if (use_f16) mod.impl.llama_c.GGML_TYPE_F16 else mod.impl.llama_c.GGML_TYPE_F32, plan.n_kv, @divTrunc(n_tokens, n_stream), 1, n_stream);
+        const m: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_4d(ctx, if (use_f16) ggml.types.GGML_TYPE_F16 else ggml.types.GGML_TYPE_F32, plan.n_kv, @divTrunc(n_tokens, n_stream), 1, n_stream);
         inp.kq_mask = m;
-        mod.impl.llama_c.ggml_set_input(m);
+        ggml.ops.ggml_set_input(m);
         var buf: [64]u8 = undefined;
         const full = std.mem.printSentinel(&buf, "dsv4_{s}_kq_mask", .{name}, 0) catch unreachable;
-        _ = mod.impl.llama_c.ggml_set_name(m, full.ptr);
+        _ = ggml.context.ggml_set_name(m, full.ptr);
     }
 }
 
@@ -1769,7 +1770,7 @@ pub const InpMemHybrid = struct {
         const recr = self.mctx.getRecr();
         const n_rs = recr.getNRs();
         if (self.inp_rs.s_copy) |s_copy| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 1320, "ggml_backend_buffer_is_host(inp_rs->s_copy->buffer)");
+            mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 1320, "ggml_backend_buffer_is_host(inp_rs->s_copy->buffer)");
             const data: [*]i32 = @ptrCast(@alignCast(s_copy.data));
             for (0..n_rs) |i| data[i] = recr.sCopy(@intCast(i));
         }
@@ -1840,7 +1841,7 @@ pub const InpMemHybridIswa = struct {
         const recr = self.mctx.getRecr();
         const n_rs = recr.getNRs();
         if (self.inp_rs.s_copy) |s_copy| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 1429, "ggml_backend_buffer_is_host(inp_rs->s_copy->buffer)");
+            mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 1429, "ggml_backend_buffer_is_host(inp_rs->s_copy->buffer)");
             const data: [*]i32 = @ptrCast(@alignCast(s_copy.data));
             // Copy destinations are always between head and head + n.
             for (0..n_rs) |i| data[i] = recr.sCopy(@intCast(i));
@@ -1888,9 +1889,9 @@ pub const InpMemHybridIswaRel = struct {
 
     /// I32 `[n_kv, n_batch]`: the distance from the token to the cell,
     /// `extent` for the empty, future and more distant cells.
-    self_rel_pos: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_rel_pos: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_kv_swa, n_batch]`.
-    self_rel_pos_swa: ?*mod.impl.llama_c.ggml_tensor = null,
+    self_rel_pos_swa: ?*ggml.types.ggml_tensor = null,
 
     /// The distance the bias tables of the full layers stop at.
     extent: u32,
@@ -1954,7 +1955,7 @@ pub const InpMemHybridIswaRel = struct {
         const recr = self.mctx.getRecr();
         const n_rs = recr.getNRs();
         if (self.inp_rs.s_copy) |s_copy| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 1511, "ggml_backend_buffer_is_host(inp_rs->s_copy->buffer)");
+            mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 1511, "ggml_backend_buffer_is_host(inp_rs->s_copy->buffer)");
             const data: [*]i32 = @ptrCast(@alignCast(s_copy.data));
             // Copy destinations are always between head and head + n.
             for (0..n_rs) |i| data[i] = recr.sCopy(@intCast(i));
@@ -2037,7 +2038,7 @@ pub const InpMemHybridK = struct {
         const recr = self.mctx.getRecr();
         const n_rs = recr.getNRs();
         if (self.inp_rs.s_copy) |s_copy| {
-            mod.impl.assert(mod.impl.llama_c.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 1369, "ggml_backend_buffer_is_host(inp_rs->s_copy->buffer)");
+            mod.impl.assert(ggml.backend.ggml_backend_buffer_is_host(s_copy.buffer), "llama-graph.cpp", 1369, "ggml_backend_buffer_is_host(inp_rs->s_copy->buffer)");
             const data: [*]i32 = @ptrCast(@alignCast(s_copy.data));
             for (0..n_rs) |i| data[i] = recr.sCopy(@intCast(i));
         }
@@ -2103,7 +2104,7 @@ pub const InpSampling = struct {
 pub const SamplerMap = struct {
     items: std.ArrayList(Entry) = .empty,
 
-    pub const Entry = struct { seq_id: i32, sampler: *mod.impl.llama_c.llama_sampler };
+    pub const Entry = struct { seq_id: i32, sampler: *mod.api.types.llama_sampler };
 
     /// Return: a copy, the caller's to `deinit`.
     pub fn clone(self: *const SamplerMap) SamplerMap {
@@ -2118,7 +2119,7 @@ pub const SamplerMap = struct {
     }
 
     /// Return: the sampler for `seq_id`, or null.
-    pub fn get(self: *const SamplerMap, seq_id: i32) ?*mod.impl.llama_c.llama_sampler {
+    pub fn get(self: *const SamplerMap, seq_id: i32) ?*mod.api.types.llama_sampler {
         for (self.items.items) |e| if (e.seq_id == seq_id) return e.sampler;
         return null;
     }
@@ -2126,7 +2127,7 @@ pub const SamplerMap = struct {
     /// Sets or replaces `seq_id`'s sampler.
     ///
     /// Return: nothing.
-    pub fn put(self: *SamplerMap, seq_id: i32, sampler: *mod.impl.llama_c.llama_sampler) void {
+    pub fn put(self: *SamplerMap, seq_id: i32, sampler: *mod.api.types.llama_sampler) void {
         var pos: usize = 0;
         while (pos < self.items.items.len) : (pos += 1) {
             if (self.items.items[pos].seq_id == seq_id) {
@@ -2163,20 +2164,20 @@ pub const SamplerMap = struct {
 
 /// Ports `build_attn_inp_kq_mask` (llama-graph.cpp:33 @1579b0254);
 /// `force_f16` is the C++'s defaulted argument, false at its default.
-fn buildAttnInpKqMask(ctx: *mod.impl.llama_c.ggml_context, mctx: *const mod.kv_cache.KvCacheContext, ubatch: *const mod.batch.Ubatch, cparams: *const mod.cparams.Cparams, force_f16: bool) *mod.impl.llama_c.ggml_tensor {
+fn buildAttnInpKqMask(ctx: *ggml.types.ggml_context, mctx: *const mod.kv_cache.KvCacheContext, ubatch: *const mod.batch.Ubatch, cparams: *const mod.cparams.Cparams, force_f16: bool) *ggml.types.ggml_tensor {
     const n_kv: i64 = mctx.getNKv();
     const n_tokens: i64 = ubatch.n_tokens;
     const n_stream: i64 = if (cparams.kv_unified) 1 else ubatch.n_seqs_unq;
     // Flash attention and the lightning indexer require an f16 mask.
-    const ty: mod.impl.llama_c.enum_ggml_type = if (cparams.flash_attn or force_f16) mod.impl.llama_c.GGML_TYPE_F16 else mod.impl.llama_c.GGML_TYPE_F32;
-    const res = mod.impl.llama_c.ggml_new_tensor_4d(ctx, ty, n_kv, @divTrunc(n_tokens, n_stream), 1, n_stream);
-    mod.impl.llama_c.ggml_set_input(res);
-    _ = mod.impl.llama_c.ggml_set_name(res, "attn_inp_kq_mask");
+    const ty: ggml.types.ggml_type = if (cparams.flash_attn or force_f16) ggml.types.GGML_TYPE_F16 else ggml.types.GGML_TYPE_F32;
+    const res = ggml.context.ggml_new_tensor_4d(ctx, ty, n_kv, @divTrunc(n_tokens, n_stream), 1, n_stream);
+    ggml.ops.ggml_set_input(res);
+    _ = ggml.context.ggml_set_name(res, "attn_inp_kq_mask");
     return res;
 }
 
 /// Ports `can_reuse_kq_mask` (llama-graph.cpp:53 @1579b0254).
-fn canReuseKqMask(kq_mask: *const mod.impl.llama_c.ggml_tensor, mctx: *const mod.kv_cache.KvCacheContext, ubatch: *const mod.batch.Ubatch, cparams: *const mod.cparams.Cparams) bool {
+fn canReuseKqMask(kq_mask: *const ggml.types.ggml_tensor, mctx: *const mod.kv_cache.KvCacheContext, ubatch: *const mod.batch.Ubatch, cparams: *const mod.cparams.Cparams) bool {
     const n_kv: i64 = mctx.getNKv();
     const n_tokens: i64 = ubatch.n_tokens;
     const n_stream: i64 = if (cparams.kv_unified) 1 else ubatch.n_seqs_unq;
@@ -2223,7 +2224,7 @@ fn canReuseAttnMask(attn_mask: *const AttnMask, mctx: *const mod.kv_cache.KvCach
 /// Ports `build_attn_inp_attn_mask` (llama-graph.cpp:105 @1579b0254): the KQ
 /// mask over the cell lists of kv_rows, or over the whole cache when kv_rows
 /// are not used.
-fn buildAttnInpAttnMask(ctx: *mod.impl.llama_c.ggml_context, mctx: *const mod.kv_cache.KvCacheContext, ubatch: *const mod.batch.Ubatch, cparams: *const mod.cparams.Cparams) AttnMask {
+fn buildAttnInpAttnMask(ctx: *ggml.types.ggml_context, mctx: *const mod.kv_cache.KvCacheContext, ubatch: *const mod.batch.Ubatch, cparams: *const mod.cparams.Cparams) AttnMask {
     var attn_mask: AttnMask = .{};
 
     attn_mask.n_kv = mctx.getNKv();
@@ -2236,14 +2237,14 @@ fn buildAttnInpAttnMask(ctx: *mod.impl.llama_c.ggml_context, mctx: *const mod.kv
     } else {
         const n_slices = mod.kv_cache.KvCache.getNKvSlices(ubatch);
 
-        const rows = mod.impl.llama_c.ggml_new_tensor_2d(ctx, mod.impl.llama_c.GGML_TYPE_I32, n_kv_rows, n_slices);
-        mod.impl.llama_c.ggml_set_input(rows);
-        _ = mod.impl.llama_c.ggml_set_name(rows, "attn_inp_kv_rows");
+        const rows = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_I32, n_kv_rows, n_slices);
+        ggml.ops.ggml_set_input(rows);
+        _ = ggml.context.ggml_set_name(rows, "attn_inp_kv_rows");
         attn_mask.rows = rows;
 
-        const raw = mod.impl.llama_c.ggml_new_tensor_4d(ctx, mod.impl.llama_c.GGML_TYPE_F16, n_kv_rows, ubatch.n_tokens / n_slices, 1, n_slices);
-        mod.impl.llama_c.ggml_set_input(raw);
-        _ = mod.impl.llama_c.ggml_set_name(raw, "attn_inp_kq_mask");
+        const raw = ggml.context.ggml_new_tensor_4d(ctx, ggml.types.GGML_TYPE_F16, n_kv_rows, ubatch.n_tokens / n_slices, 1, n_slices);
+        ggml.ops.ggml_set_input(raw);
+        _ = ggml.context.ggml_set_name(raw, "attn_inp_kq_mask");
         attn_mask.raw = raw;
     }
 
@@ -2257,7 +2258,7 @@ fn buildAttnInpAttnMask(ctx: *mod.impl.llama_c.ggml_context, mctx: *const mod.kv
 /// every named tensor as the graph is built.
 pub const Callback = struct {
     ctx: ?*anyopaque = null,
-    func: ?*const fn (ctx: ?*anyopaque, ubatch: *const mod.batch.Ubatch, cur: *mod.impl.llama_c.ggml_tensor, name: [*:0]const u8, il: c_int) void = null,
+    func: ?*const fn (ctx: ?*anyopaque, ubatch: *const mod.batch.Ubatch, cur: *ggml.types.ggml_tensor, name: [*:0]const u8, il: c_int) void = null,
 };
 
 /// Mirrors `llm_graph_params` (llama-graph.h:877 @1579b0254). The
@@ -2268,21 +2269,21 @@ pub const Params = struct {
     /// A copy, holding a reference to the ubatch's data.
     ubatch: mod.batch.Ubatch = .{},
     gtype: GraphType = .default,
-    sched: mod.impl.llama_c.ggml_backend_sched_t = null,
-    backend_cpu: mod.impl.llama_c.ggml_backend_t = null,
+    sched: ggml.backend.ggml_backend_sched_t = null,
+    backend_cpu: ggml.backend.ggml_backend_t = null,
     cvec: ?*const mod.adapter.Cvec = null,
     loras: ?*const mod.adapter.Loras = null,
     mctx: ?mod.memory.Context = null,
     cross: ?*const Cross = null,
     moe_cache: ?*const mod.moe_cache.MoeCache = null,
     /// This context's layer input device buffer (written).
-    layer_inp_dev: ?*mod.impl.llama_c.ggml_tensor = null,
+    layer_inp_dev: ?*ggml.types.ggml_tensor = null,
     /// `ctx_other`'s layer input device buffer (read).
-    layer_inp_src: ?*mod.impl.llama_c.ggml_tensor = null,
+    layer_inp_src: ?*ggml.types.ggml_tensor = null,
     /// This context's `h_nextn` device buffer (written).
-    h_nextn_dev: ?*mod.impl.llama_c.ggml_tensor = null,
+    h_nextn_dev: ?*ggml.types.ggml_tensor = null,
     /// `ctx_state_src`'s `h_nextn` device buffer (read).
-    h_nextn_src: ?*mod.impl.llama_c.ggml_tensor = null,
+    h_nextn_src: ?*ggml.types.ggml_tensor = null,
     w_scales: ?*const mod.model.WeightScales = null,
     samplers: SamplerMap = .{},
     n_outputs: u32 = 0,
@@ -2363,47 +2364,47 @@ pub const Params = struct {
 /// Mirrors `llm_graph_fused_node` (llama-graph.h:1005 @1579b0254).
 pub const FusedNode = struct {
     op: FusedOp,
-    tensor: *mod.impl.llama_c.ggml_tensor,
+    tensor: *ggml.types.ggml_tensor,
     il: c_int,
 };
 
 /// Ports `llm_graph_result` (llama-graph.h:1011 @1579b0254): a built graph,
 /// its inputs, and the tensors the context reads back.
 pub const Result = struct {
-    const HdmdKey = struct { cur: *const mod.impl.llama_c.ggml_tensor, rot: *const mod.impl.llama_c.ggml_tensor };
+    const HdmdKey = struct { cur: *const ggml.types.ggml_tensor, rot: *const ggml.types.ggml_tensor };
 
-    t_inp_tokens: ?*mod.impl.llama_c.ggml_tensor = null,
+    t_inp_tokens: ?*ggml.types.ggml_tensor = null,
     /// `[n_embd_inp, n_tokens]`.
-    t_inp_embd: ?*mod.impl.llama_c.ggml_tensor = null,
-    t_logits: ?*mod.impl.llama_c.ggml_tensor = null,
-    t_embd: ?*mod.impl.llama_c.ggml_tensor = null,
-    t_embd_pooled: ?*mod.impl.llama_c.ggml_tensor = null,
+    t_inp_embd: ?*ggml.types.ggml_tensor = null,
+    t_logits: ?*ggml.types.ggml_tensor = null,
+    t_embd: ?*ggml.types.ggml_tensor = null,
+    t_embd_pooled: ?*ggml.types.ggml_tensor = null,
     /// `[n_embd_out or 1, n_pooled]`, one row per span.
-    t_embd_span: ?*mod.impl.llama_c.ggml_tensor = null,
+    t_embd_span: ?*ggml.types.ggml_tensor = null,
     /// `[n_embd, n_outputs]`: the hidden state before the output norm.
-    t_h_nextn: ?*mod.impl.llama_c.ggml_tensor = null,
-    t_layer_inp: [mod.hparams.max_layers + 1]?*mod.impl.llama_c.ggml_tensor = @splat(null),
-    t_sampled: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
-    t_sampled_probs: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
-    t_sampled_logits: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
-    t_candidates: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
+    t_h_nextn: ?*ggml.types.ggml_tensor = null,
+    t_layer_inp: [mod.hparams.max_layers + 1]?*ggml.types.ggml_tensor = @splat(null),
+    t_sampled: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
+    t_sampled_probs: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
+    t_sampled_logits: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
+    t_candidates: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
     /// Every sampling chain's tensors, active or not, kept alive as outputs.
-    t_sampling_all: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
+    t_sampling_all: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
     /// `[0]` is the `LLAMA_MOE_RANDOM_ROUTING` input, the rest are views of
     /// it.
-    t_moe_ids: std.ArrayList(*mod.impl.llama_c.ggml_tensor) = .empty,
+    t_moe_ids: std.ArrayList(*ggml.types.ggml_tensor) = .empty,
 
     inputs: std.ArrayList(Input) = .empty,
     fused_nodes: std.ArrayList(FusedNode) = .empty,
 
     /// The Hadamard-transformed activations, keyed by input and rotation:
     /// the folded weights that read one activation share one transform.
-    hdmd_inputs: std.AutoHashMapUnmanaged(HdmdKey, *mod.impl.llama_c.ggml_tensor) = .empty,
+    hdmd_inputs: std.AutoHashMapUnmanaged(HdmdKey, *ggml.types.ggml_tensor) = .empty,
 
-    ctx_compute: ?*mod.impl.llama_c.ggml_context = null,
+    ctx_compute: ?*ggml.types.ggml_context = null,
     /// The memory the compute context lives in.
     buf_compute_meta: []u8 = &.{},
-    gf: ?*mod.impl.llama_c.ggml_cgraph = null,
+    gf: ?*ggml.types.ggml_cgraph = null,
     max_nodes: i64,
 
     /// The previous graph's parameters, for deciding on reuse.
@@ -2433,7 +2434,7 @@ pub const Result = struct {
         self.t_candidates.deinit(std.heap.c_allocator);
         self.t_sampling_all.deinit(std.heap.c_allocator);
         self.t_moe_ids.deinit(std.heap.c_allocator);
-        if (self.ctx_compute) |ctx| mod.impl.llama_c.ggml_free(ctx);
+        if (self.ctx_compute) |ctx| ggml.context.ggml_free(ctx);
         std.heap.c_allocator.free(self.buf_compute_meta);
         if (self.params) |*p| p.deinit();
         std.heap.c_allocator.destroy(self);
@@ -2449,29 +2450,29 @@ pub const Result = struct {
         return self.max_nodes;
     }
 
-    pub fn getCtx(self: *const Result) *mod.impl.llama_c.ggml_context {
+    pub fn getCtx(self: *const Result) *ggml.types.ggml_context {
         return self.ctx_compute.?;
     }
-    pub fn getGf(self: *const Result) *mod.impl.llama_c.ggml_cgraph {
+    pub fn getGf(self: *const Result) *ggml.types.ggml_cgraph {
         return self.gf.?;
     }
-    pub fn getLogits(self: *const Result) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getLogits(self: *const Result) ?*ggml.types.ggml_tensor {
         return self.t_logits;
     }
-    pub fn getEmbd(self: *const Result) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getEmbd(self: *const Result) ?*ggml.types.ggml_tensor {
         return self.t_embd;
     }
-    pub fn getEmbdPooled(self: *const Result) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getEmbdPooled(self: *const Result) ?*ggml.types.ggml_tensor {
         return self.t_embd_pooled;
     }
 
-    pub fn getEmbdSpan(self: *const Result) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getEmbdSpan(self: *const Result) ?*ggml.types.ggml_tensor {
         return self.t_embd_span;
     }
-    pub fn getHNextn(self: *const Result) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getHNextn(self: *const Result) ?*ggml.types.ggml_tensor {
         return self.t_h_nextn;
     }
-    pub fn getInpTokens(self: *const Result) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getInpTokens(self: *const Result) ?*ggml.types.ggml_tensor {
         return self.t_inp_tokens;
     }
 
@@ -2504,11 +2505,11 @@ pub const Result = struct {
         self.fused_nodes.clearRetainingCapacity();
         self.hdmd_inputs.clearRetainingCapacity();
 
-        if (self.ctx_compute) |ctx| mod.impl.llama_c.ggml_free(ctx);
+        if (self.ctx_compute) |ctx| ggml.context.ggml_free(ctx);
         self.ctx_compute = null;
 
         const n_nodes: usize = @intCast(self.max_nodes);
-        const meta_size = mod.impl.llama_c.ggml_tensor_overhead() * n_nodes + mod.impl.llama_c.ggml_graph_overhead_custom(n_nodes, false);
+        const meta_size = ggml.types.ggml_tensor_overhead() * n_nodes + ggml.graph.ggml_graph_overhead_custom(n_nodes, false);
         if (meta_size != self.buf_compute_meta.len) {
             // a fresh allocation, never zeroed or copied: that would make
             // the whole reserve's pages resident
@@ -2516,12 +2517,12 @@ pub const Result = struct {
             self.buf_compute_meta = std.heap.c_allocator.alloc(u8, meta_size) catch oom();
         }
 
-        self.ctx_compute = mod.impl.llama_c.ggml_init(.{
+        self.ctx_compute = ggml.context.ggml_init(.{
             .mem_size = self.buf_compute_meta.len,
             .mem_buffer = self.buf_compute_meta.ptr,
             .no_alloc = true,
         });
-        self.gf = mod.impl.llama_c.ggml_new_graph_custom(self.ctx_compute, n_nodes, false);
+        self.gf = ggml.graph.ggml_new_graph_custom(self.ctx_compute.?, n_nodes, false);
     }
 
     /// Ports `llm_graph_result`'s `set_inputs` (llama-graph.cpp:1664 @1579b0254).
@@ -2532,20 +2533,20 @@ pub const Result = struct {
     /// Ports `llm_graph_result`'s `set_outputs` (llama-graph.cpp:1670 @1579b0254):
     /// layer inputs written to the device buffer are not outputs.
     pub fn setOutputs(self: *Result, params: *const Params) void {
-        if (self.t_logits) |t| mod.impl.llama_c.ggml_set_output(t);
-        if (self.t_embd) |t| mod.impl.llama_c.ggml_set_output(t);
-        if (self.t_embd_pooled) |t| mod.impl.llama_c.ggml_set_output(t);
-        if (self.t_embd_span) |t| mod.impl.llama_c.ggml_set_output(t);
-        if (self.t_h_nextn) |t| mod.impl.llama_c.ggml_set_output(t);
+        if (self.t_logits) |t| ggml.ops.ggml_set_output(t);
+        if (self.t_embd) |t| ggml.ops.ggml_set_output(t);
+        if (self.t_embd_pooled) |t| ggml.ops.ggml_set_output(t);
+        if (self.t_embd_span) |t| ggml.ops.ggml_set_output(t);
+        if (self.t_h_nextn) |t| ggml.ops.ggml_set_output(t);
         for (params.cparams.embeddings_layer_inp, 0..) |want, il| {
             if (params.cparams.embeddings_layer_inp_dev) break;
             if (want) {
                 mod.impl.assert(self.t_layer_inp[il] != null, "llama-graph.cpp", 1690, "t_layer_inp[il] != nullptr && \"layer input tensor is null\"");
-                mod.impl.llama_c.ggml_set_output(self.t_layer_inp[il]);
+                ggml.ops.ggml_set_output(self.t_layer_inp[il].?);
             }
         }
         // the chains are read on the host after compute, so keep every one alive
-        for (self.t_sampling_all.items) |t| if (t) |x| mod.impl.llama_c.ggml_set_output(x);
+        for (self.t_sampling_all.items) |t| if (t) |x| ggml.ops.ggml_set_output(x);
     }
 
     /// Ports `llm_graph_result`'s `can_reuse` (llama-graph.cpp:1703 @1579b0254):
@@ -2585,13 +2586,13 @@ pub const Result = struct {
     /// @1579b0254).
     ///
     /// Return: the transform of `cur` by `rot` already built, or null.
-    pub fn getHdmdInput(self: *const Result, cur: *const mod.impl.llama_c.ggml_tensor, rot: *const mod.impl.llama_c.ggml_tensor) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getHdmdInput(self: *const Result, cur: *const ggml.types.ggml_tensor, rot: *const ggml.types.ggml_tensor) ?*ggml.types.ggml_tensor {
         return self.hdmd_inputs.get(.{ .cur = cur, .rot = rot });
     }
 
     /// Ports `llm_graph_result`'s `set_hdmd_input` (llama-graph.cpp:1749
     /// @1579b0254).
-    pub fn setHdmdInput(self: *Result, cur: *const mod.impl.llama_c.ggml_tensor, rot: *const mod.impl.llama_c.ggml_tensor, res: *mod.impl.llama_c.ggml_tensor) void {
+    pub fn setHdmdInput(self: *Result, cur: *const ggml.types.ggml_tensor, rot: *const ggml.types.ggml_tensor, res: *ggml.types.ggml_tensor) void {
         self.hdmd_inputs.put(std.heap.c_allocator, .{ .cur = cur, .rot = rot }, res) catch oom();
     }
 
@@ -2604,15 +2605,15 @@ pub const Result = struct {
 };
 
 /// Ports `llama_mul_mat_hadamard` (llama-impl.h:57 @1579b0254).
-pub fn mulMatHadamard(ctx: *mod.impl.llama_c.ggml_context, cur: *mod.impl.llama_c.ggml_tensor, rot: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+pub fn mulMatHadamard(ctx: *ggml.types.ggml_context, cur: *ggml.types.ggml_tensor, rot: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
     const n = rot.ne[0];
-    var res: *mod.impl.llama_c.ggml_tensor = if (!mod.impl.llama_c.ggml_is_contiguous(cur))
-        mod.impl.llama_c.ggml_cont_2d(ctx, cur, n, @divTrunc(mod.impl.llama_c.ggml_nelements(cur), n))
+    var res: *ggml.types.ggml_tensor = if (!ggml.types.ggml_is_contiguous(cur))
+        ggml.ops.ggml_cont_2d(ctx, cur, n, @divTrunc(ggml.types.ggml_nelements(cur), n))
     else
-        mod.impl.llama_c.ggml_reshape_2d(ctx, cur, n, @divTrunc(mod.impl.llama_c.ggml_nelements(cur), n));
-    res = mod.impl.llama_c.ggml_mul_mat(ctx, rot, res);
-    mod.impl.llama_c.ggml_mul_mat_set_hint(res, mod.impl.llama_c.GGML_HINT_SRC0_IS_HADAMARD);
-    res = mod.impl.llama_c.ggml_reshape_4d(ctx, res, cur.ne[0], cur.ne[1], cur.ne[2], cur.ne[3]);
+        ggml.ops.ggml_reshape_2d(ctx, cur, n, @divTrunc(ggml.types.ggml_nelements(cur), n));
+    res = ggml.ops.ggml_mul_mat(ctx, rot, res);
+    ggml.ops.ggml_mul_mat_set_hint(res, ggml.types.GGML_HINT_SRC0_IS_HADAMARD);
+    res = ggml.ops.ggml_reshape_4d(ctx, res, cur.ne[0], cur.ne[1], cur.ne[2], cur.ne[3]);
     return res;
 }
 
@@ -2658,10 +2659,10 @@ pub fn relativePositionBucket(x: i32, y: i32, n_buckets_: u64, bidirectional: bo
 /// Mamba's capture what the scan reads; `context` is that capture.
 pub const GetRowsFn = struct {
     context: ?*const anyopaque = null,
-    func: *const fn (context: ?*const anyopaque, ctx: *mod.impl.llama_c.ggml_context, states: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor,
+    func: *const fn (context: ?*const anyopaque, ctx: *ggml.types.ggml_context, states: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor,
 
     /// Return: the gathered states, or whatever the closure builds from them.
-    pub fn call(self: GetRowsFn, ctx: *mod.impl.llama_c.ggml_context, states: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+    pub fn call(self: GetRowsFn, ctx: *ggml.types.ggml_context, states: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         return self.func(self.context, ctx, states, ids);
     }
 };
@@ -2669,18 +2670,18 @@ pub const GetRowsFn = struct {
 /// `build_rs`'s default, `ggml_get_rows` itself.
 const ggml_get_rows_fn: GetRowsFn = .{ .func = ggmlGetRows };
 
-fn ggmlGetRows(_: ?*const anyopaque, ctx: *mod.impl.llama_c.ggml_context, states: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
-    return mod.impl.llama_c.ggml_get_rows(ctx, states, ids);
+fn ggmlGetRows(_: ?*const anyopaque, ctx: *ggml.types.ggml_context, states: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
+    return ggml.ops.ggml_get_rows(ctx, states, ids);
 }
 
 /// Mirrors `llm_graph_qkv` (llama-graph.h:1112 @1579b0254).
 pub const Qkv = struct {
     /// `[n_embd_head, n_head, n_tokens]`.
-    q: *mod.impl.llama_c.ggml_tensor,
+    q: *ggml.types.ggml_tensor,
     /// `[n_embd_head, n_head_kv, n_tokens]`.
-    k: *mod.impl.llama_c.ggml_tensor,
+    k: *ggml.types.ggml_tensor,
     /// `[n_embd_head, n_head_kv, n_tokens]`.
-    v: *mod.impl.llama_c.ggml_tensor,
+    v: *ggml.types.ggml_tensor,
 };
 
 /// Ports `llm_graph_context` (llama-graph.h:1123 @1579b0254): the state an
@@ -2722,11 +2723,11 @@ pub const Builder = struct {
     /// For YaRN.
     n_ctx_orig: i32,
 
-    pooling_type: mod.impl.llama_c.enum_llama_pooling_type,
-    rope_type: mod.impl.llama_c.enum_llama_rope_type,
+    pooling_type: mod.api.types.llama_pooling_type,
+    rope_type: mod.api.types.llama_rope_type,
 
-    sched: mod.impl.llama_c.ggml_backend_sched_t,
-    backend_cpu: mod.impl.llama_c.ggml_backend_t,
+    sched: ggml.backend.ggml_backend_sched_t,
+    backend_cpu: ggml.backend.ggml_backend_t,
 
     cvec: ?*const mod.adapter.Cvec,
     loras: ?*const mod.adapter.Loras,
@@ -2736,21 +2737,21 @@ pub const Builder = struct {
     hdmd: ?*const mod.model.Hadamard,
 
     /// This context's layer input device buffer (written).
-    layer_inp_dev: ?*mod.impl.llama_c.ggml_tensor,
+    layer_inp_dev: ?*ggml.types.ggml_tensor,
     /// `ctx_other`'s layer input device buffer (read).
-    layer_inp_src: ?*mod.impl.llama_c.ggml_tensor,
+    layer_inp_src: ?*ggml.types.ggml_tensor,
     /// This context's `h_nextn` device buffer (written).
-    h_nextn_dev: ?*mod.impl.llama_c.ggml_tensor,
+    h_nextn_dev: ?*ggml.types.ggml_tensor,
     /// `ctx_state_src`'s `h_nextn` device buffer (read).
-    h_nextn_src: ?*mod.impl.llama_c.ggml_tensor,
+    h_nextn_src: ?*ggml.types.ggml_tensor,
     w_scales: ?*const mod.model.WeightScales,
 
     samplers: *const SamplerMap,
 
     cb_func: Callback,
     res: *Result,
-    ctx0: *mod.impl.llama_c.ggml_context,
-    gf: *mod.impl.llama_c.ggml_cgraph,
+    ctx0: *ggml.types.ggml_context,
+    gf: *ggml.types.ggml_cgraph,
 
     /// Ports the constructor of `llm_graph_context` (llama-graph.cpp:1761
     /// @1579b0254): the hyperparameters and precision policy are the
@@ -2820,7 +2821,7 @@ pub const Builder = struct {
     }
 
     /// Ports `llm_graph_context`'s `cb` (llama-graph.cpp:1814 @1579b0254).
-    pub fn cb(self: *const Builder, cur: *mod.impl.llama_c.ggml_tensor, name: [*:0]const u8, il: c_int) void {
+    pub fn cb(self: *const Builder, cur: *ggml.types.ggml_tensor, name: [*:0]const u8, il: c_int) void {
         if (self.cb_func.func) |f| f(self.cb_func.ctx, self.ubatch, cur, name, il);
     }
 
@@ -2829,7 +2830,7 @@ pub const Builder = struct {
     ///
     /// Return: whether the last layer must be narrowed to the output rows
     /// before the NextN hidden state is captured.
-    pub fn cropBeforeNextn(self: *const Builder, inp_out_ids: ?*const mod.impl.llama_c.ggml_tensor) bool {
+    pub fn cropBeforeNextn(self: *const Builder, inp_out_ids: ?*const ggml.types.ggml_tensor) bool {
         return inp_out_ids != null and (!self.cparams.embeddings_nextn or self.cparams.embeddings_nextn_masked);
     }
 
@@ -2838,12 +2839,12 @@ pub const Builder = struct {
     ///
     /// Return: whether the NextN hidden state must be narrowed to the
     /// output rows after it is captured.
-    pub fn cropAfterNextn(self: *const Builder, inp_out_ids: ?*const mod.impl.llama_c.ggml_tensor) bool {
+    pub fn cropAfterNextn(self: *const Builder, inp_out_ids: ?*const ggml.types.ggml_tensor) bool {
         return inp_out_ids != null and self.cparams.embeddings_nextn and !self.cparams.embeddings_nextn_masked;
     }
 
     /// Ports `llm_graph_context`'s `build_cvec` (llama-graph.cpp:1822 @1579b0254).
-    pub fn buildCvec(self: *const Builder, cur: *mod.impl.llama_c.ggml_tensor, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildCvec(self: *const Builder, cur: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         return self.cvec.?.applyTo(self.ctx0, cur, il);
     }
 
@@ -2852,36 +2853,36 @@ pub const Builder = struct {
     }
 
     /// Ports `build_rope_impl` (llama-graph.cpp:1859 @1579b0254).
-    fn buildRopeImpl(ctx: *mod.impl.llama_c.ggml_context, cur: *mod.impl.llama_c.ggml_tensor, pos: ?*mod.impl.llama_c.ggml_tensor, hparams: *const mod.hparams.Hparams, rp: mod.model.RopeParams) *mod.impl.llama_c.ggml_tensor {
+    fn buildRopeImpl(ctx: *ggml.types.ggml_context, cur: *ggml.types.ggml_tensor, pos: ?*ggml.types.ggml_tensor, hparams: *const mod.hparams.Hparams, rp: mod.model.RopeParams) *ggml.types.ggml_tensor {
         if (rp.n_rot == 0) {
             return cur;
         }
 
-        if ((rp.type & mod.impl.llama_c.GGML_ROPE_TYPE_MROPE) != 0) {
-            var sections: [mod.impl.llama_c.GGML_MROPE_SECTIONS]c_int = hparams.rope_sections;
+        if ((rp.type & ggml.types.GGML_ROPE_TYPE_MROPE) != 0) {
+            var sections: [ggml.types.GGML_MROPE_SECTIONS]c_int = hparams.rope_sections;
 
-            return mod.impl.llama_c.ggml_rope_multi(ctx, cur, pos, rp.factors, rp.n_rot, &sections, rp.type, rp.n_ctx_orig, rp.freq_base, rp.freq_scale, rp.ext_factor, rp.attn_factor, rp.beta_fast, rp.beta_slow);
+            return ggml.ops.ggml_rope_multi(ctx, cur, pos.?, rp.factors, rp.n_rot, &sections, rp.type, rp.n_ctx_orig, rp.freq_base, rp.freq_scale, rp.ext_factor, rp.attn_factor, rp.beta_fast, rp.beta_slow);
         }
 
-        return mod.impl.llama_c.ggml_rope_ext(ctx, cur, pos, rp.factors, rp.n_rot, rp.type, rp.n_ctx_orig, rp.freq_base, rp.freq_scale, rp.ext_factor, rp.attn_factor, rp.beta_fast, rp.beta_slow);
+        return ggml.ops.ggml_rope_ext(ctx, cur, pos.?, rp.factors, rp.n_rot, rp.type, rp.n_ctx_orig, rp.freq_base, rp.freq_scale, rp.ext_factor, rp.attn_factor, rp.beta_fast, rp.beta_slow);
     }
 
     /// Ports `llm_graph_context`'s `build_rope` (llama-graph.cpp:1878
     /// @1579b0254): the RoPE of layer `il`.
     ///
     /// Return: the rotated `cur`, or `cur` as is if the layer has none.
-    pub fn buildRope(self: *const Builder, cur: *mod.impl.llama_c.ggml_tensor, pos: ?*mod.impl.llama_c.ggml_tensor, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildRope(self: *const Builder, cur: *ggml.types.ggml_tensor, pos: ?*ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         return buildRopeImpl(self.ctx0, cur, pos, self.hparams, self.model.getRopeParams(self.cparams, @intCast(il)));
     }
 
     /// Ports `llm_graph_context`'s `build_rope_indexer` (llama-graph.cpp:1882
     /// @1579b0254): `buildRope` for the lightning indexer's keys.
-    pub fn buildRopeIndexer(self: *const Builder, cur: *mod.impl.llama_c.ggml_tensor, pos: ?*mod.impl.llama_c.ggml_tensor, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildRopeIndexer(self: *const Builder, cur: *ggml.types.ggml_tensor, pos: ?*ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         const rp = self.model.getRopeParamsIndexer(self.cparams, @intCast(il));
 
         const res = buildRopeImpl(self.ctx0, cur, pos, self.hparams, rp);
 
-        return if (rp.n_rot > 0 and rp.n_offs > 0) mod.impl.llama_c.ggml_rope_set_offset(res, rp.n_offs) else res;
+        return if (rp.n_rot > 0 and rp.n_offs > 0) ggml.ops.ggml_rope_set_offset(res, rp.n_offs) else res;
     }
 
     /// Ports `llm_graph_context`'s `build_hadamard_input` (llama-graph.cpp:1828
@@ -2890,7 +2891,7 @@ pub const Builder = struct {
     /// signs, then the rotation -- built once per input and rotation.
     ///
     /// Return: the transformed input, or `cur`.
-    pub fn buildHadamardInput(self: *const Builder, w: *mod.impl.llama_c.ggml_tensor, cur: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildHadamardInput(self: *const Builder, w: *ggml.types.ggml_tensor, cur: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const hdmd = self.hdmd orelse return cur;
         const t = hdmd.rot.get(w) orelse return cur;
         if (self.res.getHdmdInput(cur, t.rot)) |x| {
@@ -2900,16 +2901,16 @@ pub const Builder = struct {
         var x = cur;
         if (t.perm_rep > 1) {
             // tiled [hd, nk, rep] -> grouped [hd, rep, nk] feature order
-            x = if (mod.impl.llama_c.ggml_is_contiguous(x)) x else mod.impl.llama_c.ggml_cont(ctx, x);
+            x = if (ggml.types.ggml_is_contiguous(x)) x else ggml.ops.ggml_cont(ctx, x);
             const ne1 = x.ne[1];
             const ne2 = x.ne[2];
             const ne3 = x.ne[3];
-            x = mod.impl.llama_c.ggml_reshape_4d(ctx, x, t.perm_hd, t.perm_nk, t.perm_rep, ne1 * ne2 * ne3);
-            x = mod.impl.llama_c.ggml_cont(ctx, mod.impl.llama_c.ggml_permute(ctx, x, 0, 2, 1, 3));
-            x = mod.impl.llama_c.ggml_reshape_4d(ctx, x, t.perm_hd * t.perm_nk * t.perm_rep, ne1, ne2, ne3);
+            x = ggml.ops.ggml_reshape_4d(ctx, x, t.perm_hd, t.perm_nk, t.perm_rep, ne1 * ne2 * ne3);
+            x = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_permute(ctx, x, 0, 2, 1, 3));
+            x = ggml.ops.ggml_reshape_4d(ctx, x, t.perm_hd * t.perm_nk * t.perm_rep, ne1, ne2, ne3);
         }
         if (t.signs) |signs| {
-            x = mod.impl.llama_c.ggml_mul(ctx, x, signs);
+            x = ggml.ops.ggml_mul(ctx, x, signs);
         }
         x = mulMatHadamard(ctx, x, t.rot);
         self.res.setHdmdInput(cur, t.rot, x);
@@ -2921,7 +2922,7 @@ pub const Builder = struct {
     ///
     /// Return: the scale tensor of a weight, from the target model for
     /// weights shared from it; null if it has none.
-    pub fn getWeightScale(self: *const Builder, w: *const mod.impl.llama_c.ggml_tensor) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getWeightScale(self: *const Builder, w: *const ggml.types.ggml_tensor) ?*ggml.types.ggml_tensor {
         var s = if (self.w_scales) |ws| ws.get(w) else null;
         // weights shared from the target model
         if (s == null and self.cparams.ctx_other != null) {
@@ -2935,7 +2936,7 @@ pub const Builder = struct {
     ///
     /// Return: the input scale tensor of a weight, as `getWeightScale`
     /// finds it.
-    pub fn getInputScale(self: *const Builder, w: *const mod.impl.llama_c.ggml_tensor) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getInputScale(self: *const Builder, w: *const ggml.types.ggml_tensor) ?*ggml.types.ggml_tensor {
         var s = if (self.w_scales) |ws| ws.getInput(w) else null;
         // weights shared from the target model
         if (s == null and self.cparams.ctx_other != null) {
@@ -2950,17 +2951,17 @@ pub const Builder = struct {
     /// policy and every active LoRA's delta. A folded weight reads the
     /// transformed input; a LoRA delta lives in the primal basis and reads
     /// `cur`.
-    pub fn buildLoraMm(self: *const Builder, w: *mod.impl.llama_c.ggml_tensor, cur: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildLoraMm(self: *const Builder, w: *ggml.types.ggml_tensor, cur: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const cur_mm = self.buildHadamardInput(w, cur);
-        var res = mod.impl.llama_c.ggml_mul_mat_ext(self.ctx0, w, cur_mm, self.getWeightScale(w), self.getInputScale(w));
-        if (w.type == mod.impl.llama_c.GGML_TYPE_NVFP4) _ = mod.impl.llama_c.ggml_prec_set_acc(res, mod.impl.llama_c.GGML_PREC_BF16);
+        var res = ggml.ops.ggml_mul_mat_ext(self.ctx0, w, cur_mm, self.getWeightScale(w), self.getInputScale(w));
+        if (w.type == ggml.types.GGML_TYPE_NVFP4) _ = ggml.ops.ggml_prec_set_acc(res, ggml.types.GGML_PREC_BF16);
         _ = self.prec_policy.apply(res, w);
         for (self.lorasOf()) |lora| {
             const lw = lora.lora.getWeight(w) orelse continue;
             const scale = lw.getScale(lora.lora.alpha, lora.scale);
-            var ab_cur = mod.impl.llama_c.ggml_mul_mat(self.ctx0, lw.b, mod.impl.llama_c.ggml_mul_mat(self.ctx0, lw.a, cur));
-            ab_cur = mod.impl.llama_c.ggml_scale(self.ctx0, ab_cur, scale);
-            res = mod.impl.llama_c.ggml_add(self.ctx0, res, ab_cur);
+            var ab_cur = ggml.ops.ggml_mul_mat(self.ctx0, lw.b.?, ggml.ops.ggml_mul_mat(self.ctx0, lw.a.?, cur));
+            ab_cur = ggml.ops.ggml_scale(self.ctx0, ab_cur, scale);
+            res = ggml.ops.ggml_add(self.ctx0, res, ab_cur);
         }
         return res;
     }
@@ -2968,22 +2969,22 @@ pub const Builder = struct {
     /// Mirrors `llm_graph_amax_src1` (llama-graph.h:1118 @1579b0254).
     pub const AmaxSrc1 = struct {
         /// `cur` rescaled.
-        res: *mod.impl.llama_c.ggml_tensor,
+        res: *ggml.types.ggml_tensor,
         /// The scale to undo on the matmul result.
-        scale_s: ?*mod.impl.llama_c.ggml_tensor,
+        scale_s: ?*ggml.types.ggml_tensor,
     };
 
     /// Ports `llm_graph_context`'s `build_amax_src1_f16` (llama-graph.cpp:1942
     /// @1579b0254): rescale `cur`, the src1 of a matmul, by a power of two
     /// computed from its maximum absolute, keeping both individual values
     /// and Q8 activation block sums within F16 range.
-    pub fn buildAmaxSrc1F16(self: *const Builder, cur: *mod.impl.llama_c.ggml_tensor) AmaxSrc1 {
+    pub fn buildAmaxSrc1F16(self: *const Builder, cur: *ggml.types.ggml_tensor) AmaxSrc1 {
         const ctx = self.ctx0;
         const n_embd = cur.ne[0];
 
         // amax = max|cur| along the rows for each [expert, token] -> [1, n_expert, n_tokens]
-        const ab: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_abs(ctx, cur);
-        const amax: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_pool_1d(ctx, ab, mod.impl.llama_c.GGML_OP_POOL_MAX, @intCast(n_embd), @intCast(n_embd), 0);
+        const ab: *ggml.types.ggml_tensor = ggml.ops.ggml_abs(ctx, cur);
+        const amax: *ggml.types.ggml_tensor = ggml.ops.ggml_pool_1d(ctx, ab, ggml.types.GGML_OP_POOL_MAX, @intCast(n_embd), @intCast(n_embd), 0);
 
         // ref: https://github.com/ggml-org/llama.cpp/pull/26223
         const k_log2_e: f32 = 1.4426950408889634; // 1 / ln(2)
@@ -2991,19 +2992,19 @@ pub const Builder = struct {
 
         // note: this can technically be 1.0/32768.0, but we leave x32
         // headroom for the F16 sums of 32 values in Q8 activation blocks
-        var e: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_scale(ctx, amax, 1.0 / 1024.0);
-        e = mod.impl.llama_c.ggml_log(ctx, e);
-        e = mod.impl.llama_c.ggml_scale(ctx, e, k_log2_e);
-        e = mod.impl.llama_c.ggml_ceil(ctx, e);
-        e = mod.impl.llama_c.ggml_clamp(ctx, e, 0.0, 127.0);
-        e = mod.impl.llama_c.ggml_scale(ctx, e, k_ln_2);
-        e = mod.impl.llama_c.ggml_exp(ctx, e);
+        var e: *ggml.types.ggml_tensor = ggml.ops.ggml_scale(ctx, amax, 1.0 / 1024.0);
+        e = ggml.ops.ggml_log(ctx, e);
+        e = ggml.ops.ggml_scale(ctx, e, k_log2_e);
+        e = ggml.ops.ggml_ceil(ctx, e);
+        e = ggml.ops.ggml_clamp(ctx, e, 0.0, 127.0);
+        e = ggml.ops.ggml_scale(ctx, e, k_ln_2);
+        e = ggml.ops.ggml_exp(ctx, e);
 
-        return .{ .res = mod.impl.llama_c.ggml_div(ctx, cur, e), .scale_s = e };
+        return .{ .res = ggml.ops.ggml_div(ctx, cur, e), .scale_s = e };
     }
 
     /// `build_lora_mm_id` with `slots` at its default, null.
-    pub fn buildLoraMmId(self: *const Builder, w: *mod.impl.llama_c.ggml_tensor, cur: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildLoraMmId(self: *const Builder, w: *ggml.types.ggml_tensor, cur: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         return self.buildLoraMmIdSlots(w, cur, ids, null, true);
     }
 
@@ -3013,23 +3014,23 @@ pub const Builder = struct {
     /// `ids`, from the MoE cache if `cached` (see `MoeCache.buildLookup`).
     /// As in `buildLoraMm`, the folded weight reads the transformed input
     /// and the delta `cur`.
-    pub fn buildLoraMmIdSlots(self: *const Builder, w: *mod.impl.llama_c.ggml_tensor, cur: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor, slots: ?*mod.impl.llama_c.ggml_tensor, cached: bool) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildLoraMmIdSlots(self: *const Builder, w: *ggml.types.ggml_tensor, cur: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor, slots: ?*ggml.types.ggml_tensor, cached: bool) *ggml.types.ggml_tensor {
         const w_s = self.getWeightScale(w);
         const x_s = self.getInputScale(w);
         const cur_mm = self.buildHadamardInput(w, cur);
         // the experts in the MoE cache are selected by their slots
         var res = if (slots) |sl|
-            mod.impl.llama_c.ggml_mul_mat_id_ext(
+            ggml.ops.ggml_mul_mat_id_ext(
                 self.ctx0,
-                if (cached) self.moe_cache.?.getExperts(w) else w,
+                if (cached) self.moe_cache.?.getExperts(w).? else w,
                 cur_mm,
                 sl,
                 if (w_s != null) (if (cached) self.moe_cache.?.getScales(w, .weight) else w_s) else null,
                 if (x_s != null) (if (cached) self.moe_cache.?.getScales(w, .input) else x_s) else null,
             )
         else
-            mod.impl.llama_c.ggml_mul_mat_id_ext(self.ctx0, w, cur_mm, ids, w_s, x_s);
-        if (w.type == mod.impl.llama_c.GGML_TYPE_NVFP4) _ = mod.impl.llama_c.ggml_prec_set_acc(res, mod.impl.llama_c.GGML_PREC_BF16);
+            ggml.ops.ggml_mul_mat_id_ext(self.ctx0, w, cur_mm, ids, w_s, x_s);
+        if (w.type == ggml.types.GGML_TYPE_NVFP4) _ = ggml.ops.ggml_prec_set_acc(res, ggml.types.GGML_PREC_BF16);
         // after the NVFP4 default, so that the policy can request a higher
         // precision
         _ = self.prec_policy.apply(res, w);
@@ -3038,38 +3039,38 @@ pub const Builder = struct {
             const alpha = lora.lora.alpha;
             const rank: f32 = @floatFromInt(lw.b.?.ne[0]);
             const scale = if (alpha != 0) lora.scale * alpha / rank else lora.scale;
-            var ab_cur = mod.impl.llama_c.ggml_mul_mat_id(self.ctx0, lw.b, mod.impl.llama_c.ggml_mul_mat_id(self.ctx0, lw.a, cur, ids), ids);
-            ab_cur = mod.impl.llama_c.ggml_scale(self.ctx0, ab_cur, scale);
-            res = mod.impl.llama_c.ggml_add(self.ctx0, res, ab_cur);
+            var ab_cur = ggml.ops.ggml_mul_mat_id(self.ctx0, lw.b.?, ggml.ops.ggml_mul_mat_id(self.ctx0, lw.a.?, cur, ids), ids);
+            ab_cur = ggml.ops.ggml_scale(self.ctx0, ab_cur, scale);
+            res = ggml.ops.ggml_add(self.ctx0, res, ab_cur);
         }
         return res;
     }
 
     /// Ports `llm_graph_context`'s `build_norm` (llama-graph.cpp:2026 @1579b0254).
-    pub fn buildNorm(self: *const Builder, cur_: *mod.impl.llama_c.ggml_tensor, mw: ?*mod.impl.llama_c.ggml_tensor, mb: ?*mod.impl.llama_c.ggml_tensor, ty: NormType, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildNorm(self: *const Builder, cur_: *ggml.types.ggml_tensor, mw: ?*ggml.types.ggml_tensor, mb: ?*ggml.types.ggml_tensor, ty: NormType, il: c_int) *ggml.types.ggml_tensor {
         var cur = cur_;
         switch (ty) {
-            .norm => cur = mod.impl.llama_c.ggml_norm(self.ctx0, cur, self.hparams.f_norm_eps),
-            .rms => cur = mod.impl.llama_c.ggml_rms_norm(self.ctx0, cur, self.hparams.f_norm_rms_eps),
+            .norm => cur = ggml.ops.ggml_norm(self.ctx0, cur, self.hparams.f_norm_eps),
+            .rms => cur = ggml.ops.ggml_rms_norm(self.ctx0, cur, self.hparams.f_norm_rms_eps),
             .group => {
-                cur = mod.impl.llama_c.ggml_reshape_3d(self.ctx0, cur, cur.ne[0], 1, cur.ne[1]);
-                cur = mod.impl.llama_c.ggml_group_norm(self.ctx0, cur, @intCast(self.hparams.n_norm_groups), self.hparams.f_norm_group_eps);
-                cur = mod.impl.llama_c.ggml_reshape_2d(self.ctx0, cur, cur.ne[0], cur.ne[2]);
+                cur = ggml.ops.ggml_reshape_3d(self.ctx0, cur, cur.ne[0], 1, cur.ne[1]);
+                cur = ggml.ops.ggml_group_norm(self.ctx0, cur, @intCast(self.hparams.n_norm_groups), self.hparams.f_norm_group_eps);
+                cur = ggml.ops.ggml_reshape_2d(self.ctx0, cur, cur.ne[0], cur.ne[2]);
             },
         }
         if (mw != null or mb != null) self.cb(cur, "norm", il);
         if (mw) |w| {
-            cur = mod.impl.llama_c.ggml_mul(self.ctx0, cur, w);
+            cur = ggml.ops.ggml_mul(self.ctx0, cur, w);
             if (mb != null) self.cb(cur, "norm_w", il);
         }
-        if (mb) |b| cur = mod.impl.llama_c.ggml_add(self.ctx0, cur, b);
+        if (mb) |b| cur = ggml.ops.ggml_add(self.ctx0, cur, b);
         return cur;
     }
 
     /// Ports `llm_graph_context`'s `build_qkv` (llama-graph.cpp:2062 @1579b0254):
     /// the Q, K and V projections, fused or separate, biased and clamped
     /// where the model says, every head `n_embd_head` wide.
-    pub fn buildQkv(self: *const Builder, layer: *const mod.model.Layer, cur: *mod.impl.llama_c.ggml_tensor, n_embd_head: i64, n_head: i64, n_head_kv: i64, il: c_int) Qkv {
+    pub fn buildQkv(self: *const Builder, layer: *const mod.model.Layer, cur: *ggml.types.ggml_tensor, n_embd_head: i64, n_head: i64, n_head_kv: i64, il: c_int) Qkv {
         return self.buildQkvHeads(layer, cur, n_embd_head, n_head, n_embd_head, n_head_kv, n_embd_head, n_head_kv, il, true);
     }
 
@@ -3080,7 +3081,7 @@ pub const Builder = struct {
     pub fn buildQkvHeads(
         self: *const Builder,
         layer: *const mod.model.Layer,
-        cur: *mod.impl.llama_c.ggml_tensor,
+        cur: *ggml.types.ggml_tensor,
         n_embd_head_q: i64,
         n_head_q: i64,
         n_embd_head_k: i64,
@@ -3094,76 +3095,76 @@ pub const Builder = struct {
         const n_embd_q = n_embd_head_q * n_head_q;
         const n_embd_k = n_embd_head_k * n_head_k;
         const clamp = self.hparams.f_clamp_kqv;
-        var q: *mod.impl.llama_c.ggml_tensor = undefined;
-        var k: *mod.impl.llama_c.ggml_tensor = undefined;
-        var v: *mod.impl.llama_c.ggml_tensor = undefined;
+        var q: *ggml.types.ggml_tensor = undefined;
+        var k: *ggml.types.ggml_tensor = undefined;
+        var v: *ggml.types.ggml_tensor = undefined;
 
         if (layer.wqkv) |wqkv| {
             var qkv = self.buildLoraMm(wqkv, cur);
             self.cb(qkv, "wqkv", il);
             if (layer.wqkv_b) |b| {
-                qkv = mod.impl.llama_c.ggml_add(ctx, qkv, b);
+                qkv = ggml.ops.ggml_add(ctx, qkv, b);
                 self.cb(qkv, "wqkv_b", il);
             } else if (layer.wq_b != null and layer.wk_b != null and layer.wv_b != null) {
                 // Fused weights may coexist with separate Q/K/V biases in
                 // legacy or custom GGUFs.
-                const qkv_b = mod.impl.llama_c.ggml_concat(ctx, mod.impl.llama_c.ggml_concat(ctx, layer.wq_b, layer.wk_b, 0), layer.wv_b, 0);
-                qkv = mod.impl.llama_c.ggml_add(ctx, qkv, qkv_b);
+                const qkv_b = ggml.ops.ggml_concat(ctx, ggml.ops.ggml_concat(ctx, layer.wq_b.?, layer.wk_b.?, 0), layer.wv_b.?, 0);
+                qkv = ggml.ops.ggml_add(ctx, qkv, qkv_b);
                 self.cb(qkv, "wqkv_b", il);
             }
             if (reshape and clamp > 0.0) {
-                qkv = mod.impl.llama_c.ggml_clamp(ctx, qkv, -clamp, clamp);
+                qkv = ggml.ops.ggml_clamp(ctx, qkv, -clamp, clamp);
                 self.cb(qkv, "wqkv_clamped", il);
             }
             if (reshape) {
-                q = mod.impl.llama_c.ggml_view_3d(ctx, qkv, n_embd_head_q, n_head_q, self.n_tokens, mod.impl.llama_c.ggml_row_size(qkv.type, n_embd_head_q), qkv.nb[1], 0);
-                k = mod.impl.llama_c.ggml_view_3d(ctx, qkv, n_embd_head_k, n_head_k, self.n_tokens, mod.impl.llama_c.ggml_row_size(qkv.type, n_embd_head_k), qkv.nb[1], mod.impl.llama_c.ggml_row_size(qkv.type, n_embd_q));
-                v = mod.impl.llama_c.ggml_view_3d(ctx, qkv, n_embd_head_v, n_head_v, self.n_tokens, mod.impl.llama_c.ggml_row_size(qkv.type, n_embd_head_v), qkv.nb[1], mod.impl.llama_c.ggml_row_size(qkv.type, n_embd_q + n_embd_k));
+                q = ggml.ops.ggml_view_3d(ctx, qkv, n_embd_head_q, n_head_q, self.n_tokens, ggml.types.ggml_row_size(qkv.type, n_embd_head_q), qkv.nb[1], 0);
+                k = ggml.ops.ggml_view_3d(ctx, qkv, n_embd_head_k, n_head_k, self.n_tokens, ggml.types.ggml_row_size(qkv.type, n_embd_head_k), qkv.nb[1], ggml.types.ggml_row_size(qkv.type, n_embd_q));
+                v = ggml.ops.ggml_view_3d(ctx, qkv, n_embd_head_v, n_head_v, self.n_tokens, ggml.types.ggml_row_size(qkv.type, n_embd_head_v), qkv.nb[1], ggml.types.ggml_row_size(qkv.type, n_embd_q + n_embd_k));
             } else {
-                q = mod.impl.llama_c.ggml_view_2d(ctx, qkv, n_embd_q, self.n_tokens, qkv.nb[1], 0);
-                k = mod.impl.llama_c.ggml_view_2d(ctx, qkv, n_embd_k, self.n_tokens, qkv.nb[1], mod.impl.llama_c.ggml_row_size(qkv.type, n_embd_q));
-                v = mod.impl.llama_c.ggml_view_2d(ctx, qkv, n_embd_head_v * n_head_v, self.n_tokens, qkv.nb[1], mod.impl.llama_c.ggml_row_size(qkv.type, n_embd_q + n_embd_k));
+                q = ggml.ops.ggml_view_2d(ctx, qkv, n_embd_q, self.n_tokens, qkv.nb[1], 0);
+                k = ggml.ops.ggml_view_2d(ctx, qkv, n_embd_k, self.n_tokens, qkv.nb[1], ggml.types.ggml_row_size(qkv.type, n_embd_q));
+                v = ggml.ops.ggml_view_2d(ctx, qkv, n_embd_head_v * n_head_v, self.n_tokens, qkv.nb[1], ggml.types.ggml_row_size(qkv.type, n_embd_q + n_embd_k));
             }
             if (!reshape) {
-                q = mod.impl.llama_c.ggml_cont(ctx, q);
-                k = mod.impl.llama_c.ggml_cont(ctx, k);
-                v = mod.impl.llama_c.ggml_cont(ctx, v);
+                q = ggml.ops.ggml_cont(ctx, q);
+                k = ggml.ops.ggml_cont(ctx, k);
+                v = ggml.ops.ggml_cont(ctx, v);
             }
         } else {
             q = self.buildLoraMm(layer.wq.?, cur);
             if (reshape) self.cb(q, "Qcur", il);
             if (layer.wq_b) |b| {
-                q = mod.impl.llama_c.ggml_add(ctx, q, b);
+                q = ggml.ops.ggml_add(ctx, q, b);
                 if (reshape) self.cb(q, "Qcur", il);
             }
             if (reshape and clamp > 0.0) {
-                q = mod.impl.llama_c.ggml_clamp(ctx, q, -clamp, clamp);
+                q = ggml.ops.ggml_clamp(ctx, q, -clamp, clamp);
                 self.cb(q, "Qcur_clamped", il);
             }
             k = self.buildLoraMm(layer.wk.?, cur);
             if (reshape) self.cb(k, "Kcur", il);
             if (layer.wk_b) |b| {
-                k = mod.impl.llama_c.ggml_add(ctx, k, b);
+                k = ggml.ops.ggml_add(ctx, k, b);
                 if (reshape) self.cb(k, "Kcur", il);
             }
             if (reshape and clamp > 0.0) {
-                k = mod.impl.llama_c.ggml_clamp(ctx, k, -clamp, clamp);
+                k = ggml.ops.ggml_clamp(ctx, k, -clamp, clamp);
                 self.cb(k, "Kcur_clamped", il);
             }
             v = self.buildLoraMm(layer.wv.?, cur);
             if (reshape) self.cb(v, "Vcur", il);
             if (layer.wv_b) |b| {
-                v = mod.impl.llama_c.ggml_add(ctx, v, b);
+                v = ggml.ops.ggml_add(ctx, v, b);
                 if (reshape) self.cb(v, "Vcur", il);
             }
             if (reshape and clamp > 0.0) {
-                v = mod.impl.llama_c.ggml_clamp(ctx, v, -clamp, clamp);
+                v = ggml.ops.ggml_clamp(ctx, v, -clamp, clamp);
                 self.cb(v, "Vcur_clamped", il);
             }
             if (reshape) {
-                q = mod.impl.llama_c.ggml_reshape_3d(ctx, q, n_embd_head_q, n_head_q, self.n_tokens);
-                k = mod.impl.llama_c.ggml_reshape_3d(ctx, k, n_embd_head_k, n_head_k, self.n_tokens);
-                v = mod.impl.llama_c.ggml_reshape_3d(ctx, v, n_embd_head_v, n_head_v, self.n_tokens);
+                q = ggml.ops.ggml_reshape_3d(ctx, q, n_embd_head_q, n_head_q, self.n_tokens);
+                k = ggml.ops.ggml_reshape_3d(ctx, k, n_embd_head_k, n_head_k, self.n_tokens);
+                v = ggml.ops.ggml_reshape_3d(ctx, v, n_embd_head_v, n_head_v, self.n_tokens);
             }
         }
         if (reshape) {
@@ -3179,18 +3180,18 @@ pub const Builder = struct {
     /// `buildLoraMm`.
     pub fn buildFfn(
         self: *const Builder,
-        cur_: *mod.impl.llama_c.ggml_tensor,
-        up: ?*mod.impl.llama_c.ggml_tensor,
-        up_b: ?*mod.impl.llama_c.ggml_tensor,
-        gate: ?*mod.impl.llama_c.ggml_tensor,
-        gate_b: ?*mod.impl.llama_c.ggml_tensor,
-        down: ?*mod.impl.llama_c.ggml_tensor,
-        down_b: ?*mod.impl.llama_c.ggml_tensor,
-        act_scales: ?*mod.impl.llama_c.ggml_tensor,
+        cur_: *ggml.types.ggml_tensor,
+        up: ?*ggml.types.ggml_tensor,
+        up_b: ?*ggml.types.ggml_tensor,
+        gate: ?*ggml.types.ggml_tensor,
+        gate_b: ?*ggml.types.ggml_tensor,
+        down: ?*ggml.types.ggml_tensor,
+        down_b: ?*ggml.types.ggml_tensor,
+        act_scales: ?*ggml.types.ggml_tensor,
         type_op: FfnOp,
         type_gate_: FfnGate,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         var cur = cur_;
         var type_gate = type_gate_;
@@ -3198,7 +3199,7 @@ pub const Builder = struct {
         var tmp = if (up) |u| self.buildLoraMm(u, cur) else cur;
         self.cb(tmp, "ffn_up", il);
         if (up_b) |b| {
-            tmp = mod.impl.llama_c.ggml_add(ctx, tmp, b);
+            tmp = ggml.ops.ggml_add(ctx, tmp, b);
             self.cb(tmp, "ffn_up_b", il);
         }
 
@@ -3214,7 +3215,7 @@ pub const Builder = struct {
                 },
             }
             if (gate_b) |b| {
-                cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
+                cur = ggml.ops.ggml_add(ctx, cur, b);
                 self.cb(cur, "ffn_gate_b", il);
             }
         } else {
@@ -3229,81 +3230,81 @@ pub const Builder = struct {
                         const eps: f32 = 1e-6;
                         if (limit > eps) {
                             if (self.model.arch == .deepseek4 or self.model.arch == .deepseek41 or self.model.arch == .glm5_next or (self.model.arch == .dflash and self.hparams.dsv4_hc_mult > 0)) {
-                                cur = mod.impl.llama_c.ggml_swiglu_clamp(ctx, cur, tmp, limit);
+                                cur = ggml.ops.ggml_swiglu_clamp(ctx, cur, tmp, limit);
                             } else {
-                                tmp = mod.impl.llama_c.ggml_clamp(ctx, tmp, -limit, limit);
+                                tmp = ggml.ops.ggml_clamp(ctx, tmp, -limit, limit);
                                 self.cb(tmp, "ffn_up_clamped", il);
-                                var gate_act = mod.impl.llama_c.ggml_silu(ctx, cur);
+                                var gate_act = ggml.ops.ggml_silu(ctx, cur);
                                 self.cb(gate_act, "ffn_silu", il);
-                                gate_act = mod.impl.llama_c.ggml_clamp(ctx, gate_act, -std.math.inf(f32), limit);
+                                gate_act = ggml.ops.ggml_clamp(ctx, gate_act, -std.math.inf(f32), limit);
                                 self.cb(gate_act, "ffn_silu_clamped", il);
-                                cur = mod.impl.llama_c.ggml_mul(ctx, gate_act, tmp);
+                                cur = ggml.ops.ggml_mul(ctx, gate_act, tmp);
                             }
                             self.cb(cur, "ffn_swiglu_limited", il);
                             type_gate = .seq;
                             break :silu;
                         }
                     }
-                    cur = mod.impl.llama_c.ggml_swiglu_split(ctx, cur, tmp);
+                    cur = ggml.ops.ggml_swiglu_split(ctx, cur, tmp);
                     self.cb(cur, "ffn_swiglu", il);
                     type_gate = .seq;
                 } else {
-                    cur = mod.impl.llama_c.ggml_silu(ctx, cur);
+                    cur = ggml.ops.ggml_silu(ctx, cur);
                     self.cb(cur, "ffn_silu", il);
                 }
             },
             .gelu => {
                 if (gate != null and type_gate == .par) {
-                    cur = mod.impl.llama_c.ggml_geglu_split(ctx, cur, tmp);
+                    cur = ggml.ops.ggml_geglu_split(ctx, cur, tmp);
                     self.cb(cur, "ffn_geglu", il);
                     type_gate = .seq;
                 } else {
-                    cur = mod.impl.llama_c.ggml_gelu(ctx, cur);
+                    cur = ggml.ops.ggml_gelu(ctx, cur);
                     self.cb(cur, "ffn_gelu", il);
                     if (act_scales) |s| {
-                        cur = mod.impl.llama_c.ggml_div(ctx, cur, s);
+                        cur = ggml.ops.ggml_div(ctx, cur, s);
                         self.cb(cur, "ffn_act", il);
                     }
                 }
             },
             .gelu_erf => {
                 if (gate != null and type_gate == .par) {
-                    cur = mod.impl.llama_c.ggml_geglu_erf_split(ctx, cur, tmp);
+                    cur = ggml.ops.ggml_geglu_erf_split(ctx, cur, tmp);
                     self.cb(cur, "ffn_geglu_erf", il);
                     type_gate = .seq;
                 } else {
-                    cur = mod.impl.llama_c.ggml_gelu_erf(ctx, cur);
+                    cur = ggml.ops.ggml_gelu_erf(ctx, cur);
                     self.cb(cur, "ffn_gelu_erf", il);
                     if (act_scales) |s| {
-                        cur = mod.impl.llama_c.ggml_div(ctx, cur, s);
+                        cur = ggml.ops.ggml_div(ctx, cur, s);
                         self.cb(cur, "ffn_act", il);
                     }
                 }
             },
             .relu => {
                 if (gate != null and type_gate == .par) {
-                    cur = mod.impl.llama_c.ggml_reglu_split(ctx, cur, tmp);
+                    cur = ggml.ops.ggml_reglu_split(ctx, cur, tmp);
                     self.cb(cur, "ffn_reglu", il);
                     type_gate = .seq;
                 } else {
-                    cur = mod.impl.llama_c.ggml_relu(ctx, cur);
+                    cur = ggml.ops.ggml_relu(ctx, cur);
                     self.cb(cur, "ffn_relu", il);
                 }
             },
             .relu_sqr => {
-                cur = mod.impl.llama_c.ggml_relu(ctx, cur);
+                cur = ggml.ops.ggml_relu(ctx, cur);
                 self.cb(cur, "ffn_relu", il);
-                cur = mod.impl.llama_c.ggml_sqr(ctx, cur);
+                cur = ggml.ops.ggml_sqr(ctx, cur);
                 self.cb(cur, "ffn_sqr(relu)", il);
             },
             .swiglu => {
-                cur = mod.impl.llama_c.ggml_swiglu(ctx, cur);
+                cur = ggml.ops.ggml_swiglu(ctx, cur);
                 self.cb(cur, "ffn_swiglu", il);
             },
             .swiglu_oai_moe => {
                 if (gate != null and type_gate == .par) {
                     // The same alpha and limit as gpt-oss.
-                    cur = mod.impl.llama_c.ggml_swiglu_oai(ctx, cur, tmp, 1.702, 7.0);
+                    cur = ggml.ops.ggml_swiglu_oai(ctx, cur, tmp, 1.702, 7.0);
                     self.cb(cur, "ffn_swiglu_oai", il);
                     type_gate = .seq;
                 } else {
@@ -3311,15 +3312,15 @@ pub const Builder = struct {
                 }
             },
             .geglu => {
-                cur = mod.impl.llama_c.ggml_geglu(ctx, cur);
+                cur = ggml.ops.ggml_geglu(ctx, cur);
                 self.cb(cur, "ffn_geglu", il);
             },
             .geglu_erf => {
-                cur = mod.impl.llama_c.ggml_geglu_erf(ctx, cur);
+                cur = ggml.ops.ggml_geglu_erf(ctx, cur);
                 self.cb(cur, "ffn_geglu_erf", il);
             },
             .reglu => {
-                cur = mod.impl.llama_c.ggml_reglu(ctx, cur);
+                cur = ggml.ops.ggml_reglu(ctx, cur);
                 self.cb(cur, "ffn_reglu", il);
             },
             .situ => mod.impl.abort("llama-graph.cpp", 2342, "not yet supported"),
@@ -3327,7 +3328,7 @@ pub const Builder = struct {
         }
 
         if (gate != null and type_gate == .par) {
-            cur = mod.impl.llama_c.ggml_mul(ctx, cur, tmp);
+            cur = ggml.ops.ggml_mul(ctx, cur, tmp);
             self.cb(cur, "ffn_gate_par", il);
         }
 
@@ -3335,7 +3336,7 @@ pub const Builder = struct {
             cur = self.buildLoraMm(d, cur);
         }
         if (down_b != null) self.cb(cur, "ffn_down", il);
-        if (down_b) |b| cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
+        if (down_b) |b| cur = ggml.ops.ggml_add(ctx, cur, b);
         return cur;
     }
 
@@ -3345,26 +3346,26 @@ pub const Builder = struct {
     /// defaults are that `nullptr`, and the trailing defaults are the C++'s.
     /// The experts' scales are the ones the model loaded (`buildLoraMmId`).
     pub const MoeFfn = struct {
-        gate_inp: ?*mod.impl.llama_c.ggml_tensor,
-        gate_inp_b: ?*mod.impl.llama_c.ggml_tensor = null,
-        up_exps: ?*mod.impl.llama_c.ggml_tensor,
-        up_exps_b: ?*mod.impl.llama_c.ggml_tensor = null,
-        gate_exps: ?*mod.impl.llama_c.ggml_tensor,
-        gate_exps_b: ?*mod.impl.llama_c.ggml_tensor = null,
-        down_exps: *mod.impl.llama_c.ggml_tensor,
-        down_exps_b: ?*mod.impl.llama_c.ggml_tensor = null,
-        exp_probs_b: ?*mod.impl.llama_c.ggml_tensor = null,
+        gate_inp: ?*ggml.types.ggml_tensor,
+        gate_inp_b: ?*ggml.types.ggml_tensor = null,
+        up_exps: ?*ggml.types.ggml_tensor,
+        up_exps_b: ?*ggml.types.ggml_tensor = null,
+        gate_exps: ?*ggml.types.ggml_tensor,
+        gate_exps_b: ?*ggml.types.ggml_tensor = null,
+        down_exps: *ggml.types.ggml_tensor,
+        down_exps_b: ?*ggml.types.ggml_tensor = null,
+        exp_probs_b: ?*ggml.types.ggml_tensor = null,
         n_expert: i64,
         n_expert_used: i64,
         type_op: FfnOp,
         norm_w: bool,
         w_scale: f32,
         gating_op: mod.hparams.ExpertGatingFunc,
-        probs_in: ?*mod.impl.llama_c.ggml_tensor = null,
-        gate_up_exps: ?*mod.impl.llama_c.ggml_tensor = null,
-        gate_up_exps_b: ?*mod.impl.llama_c.ggml_tensor = null,
-        selected_experts_in: ?*mod.impl.llama_c.ggml_tensor = null,
-        post_exp_norm: ?*mod.impl.llama_c.ggml_tensor = null,
+        probs_in: ?*ggml.types.ggml_tensor = null,
+        gate_up_exps: ?*ggml.types.ggml_tensor = null,
+        gate_up_exps_b: ?*ggml.types.ggml_tensor = null,
+        selected_experts_in: ?*ggml.types.ggml_tensor = null,
+        post_exp_norm: ?*ggml.types.ggml_tensor = null,
         post_exp_norm_eps: f32 = 1e-5,
     };
 
@@ -3372,11 +3373,11 @@ pub const Builder = struct {
     /// @1579b0254): the experts selected by `mm_ids`, up to the down
     /// projection, from the MoE cache if `cached`; `ids` are the selected
     /// experts, for the biases and scales.
-    fn buildMoeExperts(self: *const Builder, a: *const MoeFfn, cur_: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor, mm_ids: ?*mod.impl.llama_c.ggml_tensor, cached: bool, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    fn buildMoeExperts(self: *const Builder, a: *const MoeFfn, cur_: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor, mm_ids: ?*ggml.types.ggml_tensor, cached: bool, il: c_int) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         const hp = self.hparams;
         var cur = cur_;
-        var up: *mod.impl.llama_c.ggml_tensor = undefined;
+        var up: *ggml.types.ggml_tensor = undefined;
 
         if (a.gate_up_exps) |gue| {
             // Merged gate and up: one mul_mat_id, split into two views.
@@ -3384,14 +3385,14 @@ pub const Builder = struct {
             self.cb(gate_up, "ffn_moe_gate_up", il);
 
             if (a.gate_up_exps_b) |b| {
-                gate_up = mod.impl.llama_c.ggml_add_id(ctx, gate_up, b, ids);
+                gate_up = ggml.ops.ggml_add_id(ctx, gate_up, b, ids);
                 self.cb(gate_up, "ffn_moe_gate_up_biased", il);
             }
 
             const n_ff = @divTrunc(gate_up.ne[0], 2);
-            cur = mod.impl.llama_c.ggml_view_3d(ctx, gate_up, n_ff, gate_up.ne[1], gate_up.ne[2], gate_up.nb[1], gate_up.nb[2], 0);
+            cur = ggml.ops.ggml_view_3d(ctx, gate_up, n_ff, gate_up.ne[1], gate_up.ne[2], gate_up.nb[1], gate_up.nb[2], 0);
             self.cb(cur, "ffn_moe_gate", il);
-            up = mod.impl.llama_c.ggml_view_3d(ctx, gate_up, n_ff, gate_up.ne[1], gate_up.ne[2], gate_up.nb[1], gate_up.nb[2], @as(usize, @intCast(n_ff)) * gate_up.nb[0]);
+            up = ggml.ops.ggml_view_3d(ctx, gate_up, n_ff, gate_up.ne[1], gate_up.ne[2], gate_up.nb[1], gate_up.nb[2], @as(usize, @intCast(n_ff)) * gate_up.nb[0]);
             self.cb(up, "ffn_moe_up", il);
         } else {
             // Separate gate and up.
@@ -3399,7 +3400,7 @@ pub const Builder = struct {
             self.cb(up, "ffn_moe_up", il);
 
             if (a.up_exps_b) |b| {
-                up = mod.impl.llama_c.ggml_add_id(ctx, up, b, ids);
+                up = ggml.ops.ggml_add_id(ctx, up, b, ids);
                 self.cb(up, "ffn_moe_up_biased", il);
             }
 
@@ -3411,7 +3412,7 @@ pub const Builder = struct {
             }
 
             if (a.gate_exps_b) |b| {
-                cur = mod.impl.llama_c.ggml_add_id(ctx, cur, b, ids);
+                cur = ggml.ops.ggml_add_id(ctx, cur, b, ids);
                 self.cb(cur, "ffn_moe_gate_biased", il);
             }
         }
@@ -3425,15 +3426,15 @@ pub const Builder = struct {
                     const eps: f32 = 1e-6;
                     if (limit > eps) {
                         if (self.model.arch == .maple or self.model.arch == .deepseek4 or self.model.arch == .deepseek41 or self.model.arch == .glm5_next or (self.model.arch == .dflash and hp.dsv4_hc_mult > 0) or self.model.arch == .hy_v4 or self.model.arch == .hy_v4_flash) {
-                            cur = mod.impl.llama_c.ggml_swiglu_clamp(ctx, cur, up, limit);
+                            cur = ggml.ops.ggml_swiglu_clamp(ctx, cur, up, limit);
                         } else {
-                            up = mod.impl.llama_c.ggml_clamp(ctx, up, -limit, limit);
+                            up = ggml.ops.ggml_clamp(ctx, up, -limit, limit);
                             self.cb(up, "ffn_moe_up_clamped", il);
-                            var gate_act: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_silu(ctx, cur);
+                            var gate_act: *ggml.types.ggml_tensor = ggml.ops.ggml_silu(ctx, cur);
                             self.cb(gate_act, "ffn_moe_silu", il);
-                            gate_act = mod.impl.llama_c.ggml_clamp(ctx, gate_act, -std.math.inf(f32), limit);
+                            gate_act = ggml.ops.ggml_clamp(ctx, gate_act, -std.math.inf(f32), limit);
                             self.cb(gate_act, "ffn_moe_silu_clamped", il);
-                            cur = mod.impl.llama_c.ggml_mul(ctx, gate_act, up);
+                            cur = ggml.ops.ggml_mul(ctx, gate_act, up);
                         }
                         self.cb(cur, "ffn_moe_swiglu_limited", il);
                         break :silu;
@@ -3441,10 +3442,10 @@ pub const Builder = struct {
                 }
 
                 if (has_gate) {
-                    cur = mod.impl.llama_c.ggml_swiglu_split(ctx, cur, up);
+                    cur = ggml.ops.ggml_swiglu_split(ctx, cur, up);
                     self.cb(cur, "ffn_moe_swiglu", il);
                 } else {
-                    cur = mod.impl.llama_c.ggml_silu(ctx, cur);
+                    cur = ggml.ops.ggml_silu(ctx, cur);
                     self.cb(cur, "ffn_moe_silu", il);
                 }
             },
@@ -3454,18 +3455,18 @@ pub const Builder = struct {
                 const beta = hp.situ_beta;
                 const lb = hp.situ_linear_beta;
 
-                var act: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_scale(ctx, mod.impl.llama_c.ggml_tanh(ctx, mod.impl.llama_c.ggml_scale(ctx, cur, 1.0 / beta)), beta);
-                act = mod.impl.llama_c.ggml_mul(ctx, act, mod.impl.llama_c.ggml_sigmoid(ctx, cur));
-                if (lb > 0.0) up = mod.impl.llama_c.ggml_scale(ctx, mod.impl.llama_c.ggml_tanh(ctx, mod.impl.llama_c.ggml_scale(ctx, up, 1.0 / lb)), lb);
-                cur = mod.impl.llama_c.ggml_mul(ctx, act, up);
+                var act: *ggml.types.ggml_tensor = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_tanh(ctx, ggml.ops.ggml_scale(ctx, cur, 1.0 / beta)), beta);
+                act = ggml.ops.ggml_mul(ctx, act, ggml.ops.ggml_sigmoid(ctx, cur));
+                if (lb > 0.0) up = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_tanh(ctx, ggml.ops.ggml_scale(ctx, up, 1.0 / lb)), lb);
+                cur = ggml.ops.ggml_mul(ctx, act, up);
                 self.cb(cur, "ffn_moe_situ", il);
             },
             .gelu => {
                 if (has_gate) {
-                    cur = mod.impl.llama_c.ggml_geglu_split(ctx, cur, up);
+                    cur = ggml.ops.ggml_geglu_split(ctx, cur, up);
                     self.cb(cur, "ffn_moe_geglu", il);
                 } else {
-                    cur = mod.impl.llama_c.ggml_gelu(ctx, cur);
+                    cur = ggml.ops.ggml_gelu(ctx, cur);
                     self.cb(cur, "ffn_moe_gelu", il);
                 }
             },
@@ -3473,23 +3474,23 @@ pub const Builder = struct {
                 // The C++'s TODO: move these to the hparams.
                 const alpha: f32 = 1.702;
                 const limit: f32 = 7.0;
-                cur = mod.impl.llama_c.ggml_swiglu_oai(ctx, cur, up, alpha, limit);
+                cur = ggml.ops.ggml_swiglu_oai(ctx, cur, up, alpha, limit);
                 self.cb(cur, "ffn_moe_swiglu_oai", il);
             },
             .relu => {
                 if (has_gate) {
-                    cur = mod.impl.llama_c.ggml_reglu_split(ctx, cur, up);
+                    cur = ggml.ops.ggml_reglu_split(ctx, cur, up);
                     self.cb(cur, "ffn_moe_reglu", il);
                 } else {
-                    cur = mod.impl.llama_c.ggml_relu(ctx, cur);
+                    cur = ggml.ops.ggml_relu(ctx, cur);
                     self.cb(cur, "ffn_moe_relu", il);
                 }
             },
             .relu_sqr => {
                 // The C++'s TODO: gated squared ReLU.
                 if (has_gate) mod.impl.abort("llama-graph.cpp", 2725, "fatal error: gated squared relu not implemented");
-                cur = mod.impl.llama_c.ggml_relu(ctx, cur);
-                cur = mod.impl.llama_c.ggml_sqr(ctx, cur);
+                cur = ggml.ops.ggml_relu(ctx, cur);
+                cur = ggml.ops.ggml_sqr(ctx, cur);
                 self.cb(cur, "ffn_moe_relu_sqr", il);
             },
             else => mod.impl.abort("llama-graph.cpp", 2732, "fatal error"),
@@ -3500,19 +3501,19 @@ pub const Builder = struct {
         // ggml_prec_set_src(experts, GGML_PREC_BF16, 1). The amax op cannot
         // be split across devices, so these architectures are denied
         // -sm tensor [TAG_MOE_AMAX_SCALE].
-        const use_amax = mod.arch.mmidDownBf16(self.model.arch) and self.prec_policy.getSrc1(a.down_exps) != mod.impl.llama_c.GGML_PREC_BF16;
+        const use_amax = mod.arch.mmidDownBf16(self.model.arch) and self.prec_policy.getSrc1(a.down_exps) != ggml.types.GGML_PREC_BF16;
 
-        var amax_scale_s: ?*mod.impl.llama_c.ggml_tensor = null;
+        var amax_scale_s: ?*ggml.types.ggml_tensor = null;
         if (use_amax) {
             const amax_src1 = self.buildAmaxSrc1F16(cur);
             cur = amax_src1.res;
             amax_scale_s = amax_src1.scale_s;
         }
 
-        var experts: *mod.impl.llama_c.ggml_tensor = self.buildLoraMmIdSlots(a.down_exps, cur, ids, mm_ids, cached); // [n_embd, n_expert_used, n_tokens]
+        var experts: *ggml.types.ggml_tensor = self.buildLoraMmIdSlots(a.down_exps, cur, ids, mm_ids, cached); // [n_embd, n_expert_used, n_tokens]
         self.cb(experts, "ffn_moe_down", il);
 
-        if (amax_scale_s) |s| experts = mod.impl.llama_c.ggml_mul(ctx, experts, s);
+        if (amax_scale_s) |s| experts = ggml.ops.ggml_mul(ctx, experts, s);
 
         return experts;
     }
@@ -3524,7 +3525,7 @@ pub const Builder = struct {
     /// router's.
     ///
     /// Return: `[n_embd, n_tokens]`, contiguous.
-    pub fn buildMoeFfn(self: *const Builder, cur_: *mod.impl.llama_c.ggml_tensor, a: MoeFfn, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildMoeFfn(self: *const Builder, cur_: *ggml.types.ggml_tensor, a: MoeFfn, il: c_int) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         const hp = self.hparams;
         var cur = cur_;
@@ -3533,7 +3534,7 @@ pub const Builder = struct {
         // Llama 4 applies the sigmoid-ed weights before the FFN.
         const weight_before_ffn = self.model.arch == .llama4;
 
-        var logits: *mod.impl.llama_c.ggml_tensor = undefined;
+        var logits: *ggml.types.ggml_tensor = undefined;
         if (a.probs_in) |p| {
             logits = p;
         } else {
@@ -3542,15 +3543,15 @@ pub const Builder = struct {
         }
 
         if (a.gate_inp_b) |b| {
-            logits = mod.impl.llama_c.ggml_add(ctx, logits, b);
+            logits = ggml.ops.ggml_add(ctx, logits, b);
             self.cb(logits, "ffn_moe_logits_biased", il);
         }
 
-        var probs: *mod.impl.llama_c.ggml_tensor = switch (a.gating_op) {
-            .softmax => mod.impl.llama_c.ggml_soft_max(ctx, logits), // [n_expert, n_tokens]
-            .sigmoid => mod.impl.llama_c.ggml_sigmoid(ctx, logits), // [n_expert, n_tokens]
+        var probs: *ggml.types.ggml_tensor = switch (a.gating_op) {
+            .softmax => ggml.ops.ggml_soft_max(ctx, logits), // [n_expert, n_tokens]
+            .sigmoid => ggml.ops.ggml_sigmoid(ctx, logits), // [n_expert, n_tokens]
             .softmax_weight => logits, // [n_expert, n_tokens]
-            .sqrt_softplus => mod.impl.llama_c.ggml_sqrt(ctx, mod.impl.llama_c.ggml_softplus(ctx, logits)), // [n_expert, n_tokens]
+            .sqrt_softplus => ggml.ops.ggml_sqrt(ctx, ggml.ops.ggml_softplus(ctx, logits)), // [n_expert, n_tokens]
             else => mod.impl.abort("llama-graph.cpp", 2471, "fatal error"),
         };
         self.cb(probs, "ffn_moe_probs", il);
@@ -3559,7 +3560,7 @@ pub const Builder = struct {
         // unbiased, since they become the expert weights.
         var selection_probs = probs;
         if (a.exp_probs_b) |b| {
-            selection_probs = mod.impl.llama_c.ggml_add(ctx, probs, b);
+            selection_probs = ggml.ops.ggml_add(ctx, probs, b);
             self.cb(selection_probs, "ffn_moe_probs_biased", il);
         }
 
@@ -3567,7 +3568,7 @@ pub const Builder = struct {
         if (self.model.arch == .llama4) selection_probs = logits;
 
         if (self.model.arch == .grovemoe) {
-            selection_probs = mod.impl.llama_c.ggml_sigmoid(ctx, logits); // [n_expert, n_tokens]
+            selection_probs = ggml.ops.ggml_sigmoid(ctx, logits); // [n_expert, n_tokens]
             self.cb(selection_probs, "ffn_moe_probs_biased", il);
         }
 
@@ -3576,85 +3577,85 @@ pub const Builder = struct {
             const n_exp_per_group = @divTrunc(a.n_expert, @as(i64, hp.n_expert_groups));
 
             // Organize the experts into n_expert_groups.
-            const selection_groups: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_reshape_3d(ctx, selection_probs, n_exp_per_group, hp.n_expert_groups, n_tokens); // [n_exp_per_group, n_expert_groups, n_tokens]
+            const selection_groups: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, selection_probs, n_exp_per_group, hp.n_expert_groups, n_tokens); // [n_exp_per_group, n_expert_groups, n_tokens]
 
-            var group_scores: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_argsort_top_k(ctx, selection_groups, 2); // [2, n_expert_groups, n_tokens]
-            group_scores = mod.impl.llama_c.ggml_get_rows(ctx, mod.impl.llama_c.ggml_reshape_4d(ctx, selection_groups, 1, selection_groups.ne[0], selection_groups.ne[1], selection_groups.ne[2]), group_scores); // [1, 2, n_expert_groups, n_tokens]
+            var group_scores: *ggml.types.ggml_tensor = ggml.ops.ggml_argsort_top_k(ctx, selection_groups, 2); // [2, n_expert_groups, n_tokens]
+            group_scores = ggml.ops.ggml_get_rows(ctx, ggml.ops.ggml_reshape_4d(ctx, selection_groups, 1, selection_groups.ne[0], selection_groups.ne[1], selection_groups.ne[2]), group_scores); // [1, 2, n_expert_groups, n_tokens]
 
             // The top n_group_used expert groups.
-            group_scores = mod.impl.llama_c.ggml_sum_rows(ctx, mod.impl.llama_c.ggml_reshape_3d(ctx, group_scores, group_scores.ne[1], group_scores.ne[2], group_scores.ne[3])); // [1, n_expert_groups, n_tokens]
-            group_scores = mod.impl.llama_c.ggml_reshape_2d(ctx, group_scores, group_scores.ne[1], group_scores.ne[2]); // [n_expert_groups, n_tokens]
+            group_scores = ggml.ops.ggml_sum_rows(ctx, ggml.ops.ggml_reshape_3d(ctx, group_scores, group_scores.ne[1], group_scores.ne[2], group_scores.ne[3])); // [1, n_expert_groups, n_tokens]
+            group_scores = ggml.ops.ggml_reshape_2d(ctx, group_scores, group_scores.ne[1], group_scores.ne[2]); // [n_expert_groups, n_tokens]
 
-            const expert_groups: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_argsort_top_k(ctx, group_scores, @intCast(hp.n_group_used)); // [n_group_used, n_tokens]
+            const expert_groups: *ggml.types.ggml_tensor = ggml.ops.ggml_argsort_top_k(ctx, group_scores, @intCast(hp.n_group_used)); // [n_group_used, n_tokens]
             self.cb(expert_groups, "ffn_moe_group_topk", il);
 
             // Mask out the other groups.
-            selection_probs = mod.impl.llama_c.ggml_get_rows(ctx, selection_groups, expert_groups); // [n_exp_per_group, n_group_used, n_tokens]
-            selection_probs = mod.impl.llama_c.ggml_set_rows(ctx, mod.impl.llama_c.ggml_fill(ctx, selection_groups, -std.math.inf(f32)), selection_probs, expert_groups); // [n_exp_per_group, n_expert_groups, n_tokens]
-            selection_probs = mod.impl.llama_c.ggml_reshape_2d(ctx, selection_probs, a.n_expert, n_tokens); // [n_expert, n_tokens]
+            selection_probs = ggml.ops.ggml_get_rows(ctx, selection_groups, expert_groups); // [n_exp_per_group, n_group_used, n_tokens]
+            selection_probs = ggml.ops.ggml_set_rows(ctx, ggml.ops.ggml_fill(ctx, selection_groups, -std.math.inf(f32)), selection_probs, expert_groups); // [n_exp_per_group, n_expert_groups, n_tokens]
+            selection_probs = ggml.ops.ggml_reshape_2d(ctx, selection_probs, a.n_expert, n_tokens); // [n_expert, n_tokens]
             self.cb(selection_probs, "ffn_moe_probs_masked", il);
         }
 
         // Select the experts.
-        var selected_experts: *mod.impl.llama_c.ggml_tensor = undefined;
+        var selected_experts: *ggml.types.ggml_tensor = undefined;
         if (a.selected_experts_in) |s| {
             selected_experts = s;
         } else {
-            selected_experts = mod.impl.llama_c.ggml_argsort_top_k(ctx, selection_probs, @intCast(a.n_expert_used)); // [n_expert_used, n_tokens]
-            const argsort: *mod.impl.llama_c.ggml_tensor = selected_experts.src[0];
+            selected_experts = ggml.ops.ggml_argsort_top_k(ctx, selection_probs, @intCast(a.n_expert_used)); // [n_expert_used, n_tokens]
+            const argsort: *ggml.types.ggml_tensor = selected_experts.src[0];
             self.cb(argsort, "ffn_moe_argsort", il);
         }
         self.cb(selected_experts, "ffn_moe_topk", il);
 
         if (self.model.arch == .grovemoe and a.n_expert != hp.n_expert) {
             // The C++'s TODO: a scalar division once ggml has one.
-            const f_sel: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_cast(ctx, selected_experts, mod.impl.llama_c.GGML_TYPE_F32);
-            selected_experts = mod.impl.llama_c.ggml_cast(ctx, mod.impl.llama_c.ggml_scale(ctx, f_sel, 1.0 / @as(f32, @floatFromInt(hp.n_group_experts))), mod.impl.llama_c.GGML_TYPE_I32);
-            probs = mod.impl.llama_c.ggml_reshape_3d(ctx, probs, 1, hp.n_expert, n_tokens);
+            const f_sel: *ggml.types.ggml_tensor = ggml.ops.ggml_cast(ctx, selected_experts, ggml.types.GGML_TYPE_F32);
+            selected_experts = ggml.ops.ggml_cast(ctx, ggml.ops.ggml_scale(ctx, f_sel, 1.0 / @as(f32, @floatFromInt(hp.n_group_experts))), ggml.types.GGML_TYPE_I32);
+            probs = ggml.ops.ggml_reshape_3d(ctx, probs, 1, hp.n_expert, n_tokens);
         } else {
-            probs = mod.impl.llama_c.ggml_reshape_3d(ctx, probs, 1, a.n_expert, n_tokens);
+            probs = ggml.ops.ggml_reshape_3d(ctx, probs, 1, a.n_expert, n_tokens);
         }
 
-        var weights: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_get_rows(ctx, probs, selected_experts); // [1, n_expert_used, n_tokens]
+        var weights: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx, probs, selected_experts); // [1, n_expert_used, n_tokens]
         self.cb(weights, "ffn_moe_weights", il);
 
         if (a.gating_op == .softmax_weight) {
-            weights = mod.impl.llama_c.ggml_reshape_2d(ctx, weights, a.n_expert_used, n_tokens);
-            weights = mod.impl.llama_c.ggml_soft_max(ctx, weights); // [n_expert_used, n_tokens]
-            weights = mod.impl.llama_c.ggml_reshape_3d(ctx, weights, 1, a.n_expert_used, n_tokens);
+            weights = ggml.ops.ggml_reshape_2d(ctx, weights, a.n_expert_used, n_tokens);
+            weights = ggml.ops.ggml_soft_max(ctx, weights); // [n_expert_used, n_tokens]
+            weights = ggml.ops.ggml_reshape_3d(ctx, weights, 1, a.n_expert_used, n_tokens);
             self.cb(weights, "ffn_moe_weights_softmax", il);
         }
 
         if (a.norm_w) {
-            weights = mod.impl.llama_c.ggml_reshape_2d(ctx, weights, a.n_expert_used, n_tokens);
+            weights = ggml.ops.ggml_reshape_2d(ctx, weights, a.n_expert_used, n_tokens);
 
-            var weights_sum: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_sum_rows(ctx, weights); // [1, n_tokens]
+            var weights_sum: *ggml.types.ggml_tensor = ggml.ops.ggml_sum_rows(ctx, weights); // [1, n_tokens]
             self.cb(weights_sum, "ffn_moe_weights_sum", il);
 
             if (self.model.arch == .deepseek41) {
                 // model.py Gate.forward: weights / (sum + 1e-20); the sum can
                 // fall below the F16 clamp below
-                weights_sum = mod.impl.llama_c.ggml_scale_bias(ctx, weights_sum, 1.0, 1e-20);
+                weights_sum = ggml.ops.ggml_scale_bias(ctx, weights_sum, 1.0, 1e-20);
             } else if (hp.expert_weights_norm_eps > 0.0) {
-                weights_sum = mod.impl.llama_c.ggml_scale_bias(ctx, weights_sum, 1.0, hp.expert_weights_norm_eps);
+                weights_sum = ggml.ops.ggml_scale_bias(ctx, weights_sum, 1.0, hp.expert_weights_norm_eps);
             } else {
                 // Avoid a division by zero: clamp to the smallest normal F16.
-                weights_sum = mod.impl.llama_c.ggml_clamp(ctx, weights_sum, 6.103515625e-5, std.math.inf(f32));
+                weights_sum = ggml.ops.ggml_clamp(ctx, weights_sum, 6.103515625e-5, std.math.inf(f32));
             }
             self.cb(weights_sum, "ffn_moe_weights_sum_clamped", il);
 
-            weights = mod.impl.llama_c.ggml_div(ctx, weights, weights_sum); // [n_expert_used, n_tokens]
+            weights = ggml.ops.ggml_div(ctx, weights, weights_sum); // [n_expert_used, n_tokens]
             self.cb(weights, "ffn_moe_weights_norm", il);
 
-            weights = mod.impl.llama_c.ggml_reshape_3d(ctx, weights, 1, a.n_expert_used, n_tokens);
+            weights = ggml.ops.ggml_reshape_3d(ctx, weights, 1, a.n_expert_used, n_tokens);
         }
         if (a.w_scale != 0.0 and a.w_scale != 1.0) {
-            weights = mod.impl.llama_c.ggml_scale(ctx, weights, a.w_scale);
+            weights = ggml.ops.ggml_scale(ctx, weights, a.w_scale);
             self.cb(weights, "ffn_moe_weights_scaled", il);
         }
 
         // Early, so that the top-k MoE fusion can see it.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, weights);
+        ggml.graph.ggml_build_forward_expand(self.gf, weights);
 
         // benchmark only: the expert GEMMs use random ids, the router above
         // is not changed
@@ -3662,21 +3663,21 @@ pub const Builder = struct {
             // fused top-k kernels write the router ids together with the
             // weights, so keep the ids alive until here; the empty get_rows
             // is skipped by the backends, it only adds this dependency
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, mod.impl.llama_c.ggml_get_rows(ctx, weights, mod.impl.llama_c.ggml_view_2d(ctx, selected_experts, 0, n_tokens, selected_experts.nb[1], 0)));
+            ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_get_rows(ctx, weights, ggml.ops.ggml_view_2d(ctx, selected_experts, 0, n_tokens, selected_experts.nb[1], 0)));
 
             selected_experts = self.buildInpMoeIds(a.n_expert_used, n_tokens);
 
             // host experts: compute the ids on the device, as the router ids
             // are, because the MoE cache and the expert copy read them there
-            if (a.down_exps.buffer != null and mod.impl.llama_c.ggml_backend_buffer_is_host(a.down_exps.buffer)) {
-                selected_experts = mod.impl.llama_c.ggml_cont(ctx, selected_experts);
+            if (a.down_exps.buffer != null and ggml.backend.ggml_backend_buffer_is_host(a.down_exps.buffer)) {
+                selected_experts = ggml.ops.ggml_cont(ctx, selected_experts);
             }
         }
 
         // compute the expert input before the slot lookup, so that the
         // scheduler prefetches it for the CPU part (the router can read a
         // different tensor)
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, cur);
 
         // the experts of host-resident layers may be read from the MoE cache
         // (see `MoeCache.buildLookup`)
@@ -3685,12 +3686,12 @@ pub const Builder = struct {
         else
             .{};
 
-        cur = mod.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd, 1, n_tokens);
+        cur = ggml.ops.ggml_reshape_3d(ctx, cur, n_embd, 1, n_tokens);
 
         if (weight_before_ffn) {
             // Repeat cur to [n_embd, n_expert_used, n_tokens].
-            const repeated: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_repeat_4d(ctx, cur, n_embd, a.n_expert_used, n_tokens, 1);
-            cur = mod.impl.llama_c.ggml_mul(ctx, repeated, weights);
+            const repeated: *ggml.types.ggml_tensor = ggml.ops.ggml_repeat_4d(ctx, cur, n_embd, a.n_expert_used, n_tokens, 1);
+            cur = ggml.ops.ggml_mul(ctx, repeated, weights);
             self.cb(cur, "ffn_moe_weighted", il);
         }
 
@@ -3700,7 +3701,7 @@ pub const Builder = struct {
             a: *const MoeFfn,
             il: c_int,
 
-            fn call(x: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor, mm_ids: ?*mod.impl.llama_c.ggml_tensor, cached: bool, user_data: ?*anyopaque) *mod.impl.llama_c.ggml_tensor {
+            fn call(x: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor, mm_ids: ?*ggml.types.ggml_tensor, cached: bool, user_data: ?*anyopaque) *ggml.types.ggml_tensor {
                 const c: *const @This() = @ptrCast(@alignCast(user_data.?));
                 return c.b.buildMoeExperts(c.a, x, ids, mm_ids, cached, c.il);
             }
@@ -3713,7 +3714,7 @@ pub const Builder = struct {
             self.moe_cache.?.buildExperts(self, cache, cur, selected_experts, Closure.call, &closure);
 
         if (a.down_exps_b) |b| {
-            experts = mod.impl.llama_c.ggml_add_id(ctx, experts, b, selected_experts);
+            experts = ggml.ops.ggml_add_id(ctx, experts, b, selected_experts);
             self.cb(experts, "ffn_moe_down_biased", il);
         }
 
@@ -3722,26 +3723,26 @@ pub const Builder = struct {
         // ergo: each expert has its own norm weight [n_embd, n_expert],
         // applied after the norm
         if (a.post_exp_norm != null and self.model.arch != .ergo) {
-            experts = mod.impl.llama_c.ggml_mul(ctx, experts, a.post_exp_norm);
-            experts = mod.impl.llama_c.ggml_rms_norm(ctx, experts, a.post_exp_norm_eps);
+            experts = ggml.ops.ggml_mul(ctx, experts, a.post_exp_norm.?);
+            experts = ggml.ops.ggml_rms_norm(ctx, experts, a.post_exp_norm_eps);
             self.cb(experts, "ffn_moe_post_exp_norm", il);
         } else if (a.post_exp_norm) |n| {
             mod.impl.assert(n.ne[1] == a.n_expert, "llama-graph.cpp", 2777, "post_exp_norm->ne[1] == n_expert");
-            var ids_e: *mod.impl.llama_c.ggml_tensor = if (mod.impl.llama_c.ggml_is_contiguous(selected_experts)) selected_experts else mod.impl.llama_c.ggml_cont(ctx, selected_experts);
-            ids_e = mod.impl.llama_c.ggml_reshape_1d(ctx, ids_e, a.n_expert_used * n_tokens);
-            var norm_w: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_get_rows(ctx, n, ids_e); // [n_embd, n_expert_used * n_tokens]
-            norm_w = mod.impl.llama_c.ggml_reshape_3d(ctx, norm_w, experts.ne[0], a.n_expert_used, n_tokens);
-            experts = mod.impl.llama_c.ggml_rms_norm(ctx, experts, a.post_exp_norm_eps);
-            experts = mod.impl.llama_c.ggml_mul(ctx, experts, norm_w);
+            var ids_e: *ggml.types.ggml_tensor = if (ggml.types.ggml_is_contiguous(selected_experts)) selected_experts else ggml.ops.ggml_cont(ctx, selected_experts);
+            ids_e = ggml.ops.ggml_reshape_1d(ctx, ids_e, a.n_expert_used * n_tokens);
+            var norm_w: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx, n, ids_e); // [n_embd, n_expert_used * n_tokens]
+            norm_w = ggml.ops.ggml_reshape_3d(ctx, norm_w, experts.ne[0], a.n_expert_used, n_tokens);
+            experts = ggml.ops.ggml_rms_norm(ctx, experts, a.post_exp_norm_eps);
+            experts = ggml.ops.ggml_mul(ctx, experts, norm_w);
             self.cb(experts, "ffn_moe_post_exp_norm", il);
         }
 
         if (!weight_before_ffn) {
-            experts = mod.impl.llama_c.ggml_mul(ctx, experts, weights);
+            experts = ggml.ops.ggml_mul(ctx, experts, weights);
             self.cb(experts, "ffn_moe_weighted", il);
         }
 
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, experts);
+        ggml.graph.ggml_build_forward_expand(self.gf, experts);
 
         std.debug.assert(a.n_expert_used > 0);
 
@@ -3751,20 +3752,20 @@ pub const Builder = struct {
         // Puzzle-style model with per-layer counts sums the right number.
         // ref: https://github.com/ggml-org/llama.cpp/pull/14753
         const n_expert_used_il = hp.nExpertUsed(@intCast(il));
-        var cur_experts: [mod.hparams.max_experts]*mod.impl.llama_c.ggml_tensor = undefined;
+        var cur_experts: [mod.hparams.max_experts]*ggml.types.ggml_tensor = undefined;
         for (0..n_expert_used_il) |i| {
-            cur_experts[i] = mod.impl.llama_c.ggml_view_2d(ctx, experts, n_embd, n_tokens, experts.nb[2], i * experts.nb[1]);
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, cur_experts[i]);
+            cur_experts[i] = ggml.ops.ggml_view_2d(ctx, experts, n_embd, n_tokens, experts.nb[2], i * experts.nb[1]);
+            ggml.graph.ggml_build_forward_expand(self.gf, cur_experts[i]);
         }
 
         var moe_out = cur_experts[0];
         for (1..n_expert_used_il) |i| {
-            moe_out = mod.impl.llama_c.ggml_add(ctx, moe_out, cur_experts[i]);
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, moe_out);
+            moe_out = ggml.ops.ggml_add(ctx, moe_out, cur_experts[i]);
+            ggml.graph.ggml_build_forward_expand(self.gf, moe_out);
         }
 
         // A single expert's view is not contiguous.
-        if (n_expert_used_il == 1) moe_out = mod.impl.llama_c.ggml_cont(ctx, moe_out);
+        if (n_expert_used_il == 1) moe_out = ggml.ops.ggml_cont(ctx, moe_out);
 
         self.cb(moe_out, "ffn_moe_out", il);
 
@@ -3775,14 +3776,14 @@ pub const Builder = struct {
     // Inputs
 
     /// `build_inp_embd` with `tok_scale` at its default, 1.
-    pub fn buildInpEmbd(self: *const Builder, tok_embd: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpEmbd(self: *const Builder, tok_embd: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         return self.buildInpEmbdScaled(tok_embd, 1.0);
     }
 
     /// The token rows' embeddings from their `GET_ROWS`, with the inverse
     /// Hadamard transform of a latent table, the LoRA deltas and padding:
     /// `build_inp_embd`'s `build_tok` lambda.
-    fn buildTok(self: *const Builder, tok_embd: *mod.impl.llama_c.ggml_tensor, cur_: *mod.impl.llama_c.ggml_tensor, ids: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+    fn buildTok(self: *const Builder, tok_embd: *ggml.types.ggml_tensor, cur_: *ggml.types.ggml_tensor, ids: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         const n_embd_inp: i64 = self.hparams.nEmbdInp();
         const n_embd: i64 = self.hparams.n_embd;
@@ -3793,17 +3794,17 @@ pub const Builder = struct {
             if (hdmd.inv.get(tok_embd)) |t| {
                 cur = mulMatHadamard(ctx, cur, t.rot);
                 if (t.signs) |signs| {
-                    cur = mod.impl.llama_c.ggml_mul(ctx, cur, signs);
+                    cur = ggml.ops.ggml_mul(ctx, cur, signs);
                 }
             }
         }
         for (self.lorasOf()) |lora| {
             const lw = lora.lora.getWeight(tok_embd) orelse continue;
             const scale = lw.getScale(lora.lora.alpha, lora.scale);
-            const delta = mod.impl.llama_c.ggml_scale(ctx, mod.impl.llama_c.ggml_mul_mat(ctx, lw.b, mod.impl.llama_c.ggml_get_rows(ctx, lw.a, ids)), scale);
-            cur = mod.impl.llama_c.ggml_add(ctx, cur, delta);
+            const delta = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_mul_mat(ctx, lw.b.?, ggml.ops.ggml_get_rows(ctx, lw.a.?, ids)), scale);
+            cur = ggml.ops.ggml_add(ctx, cur, delta);
         }
-        if (n_embd_inp != n_embd) cur = mod.impl.llama_c.ggml_pad(ctx, cur, @intCast(@as(i64, self.hparams.nEmbdInp()) - n_embd), 0, 0, 0);
+        if (n_embd_inp != n_embd) cur = ggml.ops.ggml_pad(ctx, cur, @intCast(@as(i64, self.hparams.nEmbdInp()) - n_embd), 0, 0, 0);
         return cur;
     }
 
@@ -3819,7 +3820,7 @@ pub const Builder = struct {
     /// - `tok_scale`: a scale for the token rows only.
     ///
     /// Return: `[n_embd, n_tokens]`.
-    pub fn buildInpEmbdScaled(self: *const Builder, tok_embd: *mod.impl.llama_c.ggml_tensor, tok_scale: f32) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpEmbdScaled(self: *const Builder, tok_embd: *ggml.types.ggml_tensor, tok_scale: f32) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         const n_embd_inp: i64 = self.hparams.nEmbdInp();
         const n_embd: i64 = self.hparams.n_embd;
@@ -3830,41 +3831,41 @@ pub const Builder = struct {
         // the mixed path: set_rows the token rows into a copy of the
         // embedding rows, with inputs of its own, as select branches must
         // not share tensors
-        const has_mixed = mod.arch.supportsMixedBatch(self.model.arch) and self.cparams.ctx_type == mod.impl.llama_c.LLAMA_CONTEXT_TYPE_DEFAULT;
+        const has_mixed = mod.arch.supportsMixedBatch(self.model.arch) and self.cparams.ctx_type == mod.api.types.LLAMA_CONTEXT_TYPE_DEFAULT;
 
         const n_tok_rows: i64 = if (has_mixed) nTokRows(self.ubatch) else 0;
 
         // the input tensors
-        inp.tokens = mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, self.ubatch.n_tokens);
+        inp.tokens = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, self.ubatch.n_tokens);
         self.cb(inp.tokens.?, "inp_tokens", -1);
-        mod.impl.llama_c.ggml_set_input(inp.tokens);
+        ggml.ops.ggml_set_input(inp.tokens.?);
         self.res.t_inp_tokens = inp.tokens;
 
-        inp.embd = mod.impl.llama_c.ggml_new_tensor_2d(ctx, mod.impl.llama_c.GGML_TYPE_F32, n_embd_inp, self.ubatch.n_tokens);
+        inp.embd = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, n_embd_inp, self.ubatch.n_tokens);
         self.cb(inp.embd.?, "inp_embd", -1);
-        mod.impl.llama_c.ggml_set_input(inp.embd);
+        ggml.ops.ggml_set_input(inp.embd.?);
 
         if (has_mixed) {
-            inp.mixed_tokens = mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, n_tok_rows);
+            inp.mixed_tokens = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, n_tok_rows);
             self.cb(inp.mixed_tokens.?, "inp_mixed_tokens", -1);
-            mod.impl.llama_c.ggml_set_input(inp.mixed_tokens);
+            ggml.ops.ggml_set_input(inp.mixed_tokens.?);
         }
 
         // the embeddings of the three paths: the token ids through
         // `tok_embd`, the raw embeddings, and both mixed
-        const embd0: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_get_rows(ctx, tok_embd, inp.tokens);
-        mod.impl.llama_c.ggml_build_forward_order(self.gf, embd0);
+        const embd0: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx, tok_embd, inp.tokens.?);
+        ggml.graph.ggml_build_forward_order(self.gf, embd0);
 
-        const embd1: *mod.impl.llama_c.ggml_tensor = inp.embd.?;
+        const embd1: *ggml.types.ggml_tensor = inp.embd.?;
 
-        var embd2: ?*mod.impl.llama_c.ggml_tensor = null;
+        var embd2: ?*ggml.types.ggml_tensor = null;
         if (has_mixed) {
-            embd2 = mod.impl.llama_c.ggml_get_rows(ctx, tok_embd, inp.mixed_tokens);
-            mod.impl.llama_c.ggml_build_forward_order(self.gf, embd2);
+            embd2 = ggml.ops.ggml_get_rows(ctx, tok_embd, inp.mixed_tokens.?);
+            ggml.graph.ggml_build_forward_order(self.gf, embd2.?);
         }
 
         // Select one of the three inputs, by the batch's contents.
-        var inps: [3]?*mod.impl.llama_c.ggml_tensor = .{ null, null, null };
+        var inps: [3]?*ggml.types.ggml_tensor = .{ null, null, null };
 
         // The token embeddings path.
         inps[0] = self.buildTok(tok_embd, embd0, inp.tokens.?);
@@ -3873,23 +3874,23 @@ pub const Builder = struct {
         inps[1] = embd1;
 
         if (has_mixed) {
-            inp.mixed_slots = mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_I64, n_tok_rows);
+            inp.mixed_slots = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I64, n_tok_rows);
             self.cb(inp.mixed_slots.?, "inp_mixed_slots", -1);
-            mod.impl.llama_c.ggml_set_input(inp.mixed_slots);
+            ggml.ops.ggml_set_input(inp.mixed_slots.?);
 
-            inp.mixed_embd = mod.impl.llama_c.ggml_new_tensor_2d(ctx, mod.impl.llama_c.GGML_TYPE_F32, n_embd_inp, self.ubatch.n_tokens);
+            inp.mixed_embd = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, n_embd_inp, self.ubatch.n_tokens);
             self.cb(inp.mixed_embd.?, "inp_mixed_embd", -1);
-            mod.impl.llama_c.ggml_set_input(inp.mixed_embd);
+            ggml.ops.ggml_set_input(inp.mixed_embd.?);
 
             // set_rows writes into its destination, so it gets a copy
             const embd_mixed = self.buildTok(tok_embd, embd2.?, inp.mixed_tokens.?);
-            inps[2] = mod.impl.llama_c.ggml_set_rows(ctx, mod.impl.llama_c.ggml_dup(ctx, inp.mixed_embd), embd_mixed, inp.mixed_slots);
+            inps[2] = ggml.ops.ggml_set_rows(ctx, ggml.ops.ggml_dup(ctx, inp.mixed_embd.?), embd_mixed, inp.mixed_slots.?);
         }
 
         const idx: c_int = if (self.ubatch.isMixed()) 2 else if (self.ubatch.token != null) 0 else 1;
 
-        var cur = mod.impl.llama_c.ggml_build_forward_select(self.gf, @ptrCast(&inps), if (has_mixed) 3 else 2, idx);
-        if (n_embd_inp != n_embd) cur = mod.impl.llama_c.ggml_view_2d(ctx, cur, n_embd, self.n_tokens, cur.*.nb[1], 0);
+        var cur = ggml.graph.ggml_build_forward_select(self.gf, @ptrCast(&inps), if (has_mixed) 3 else 2, idx);
+        if (n_embd_inp != n_embd) cur = ggml.ops.ggml_view_2d(ctx, cur, n_embd, self.n_tokens, cur.*.nb[1], 0);
 
         self.res.t_inp_embd = cur;
 
@@ -3899,59 +3900,59 @@ pub const Builder = struct {
 
         // Granite
         if (self.hparams.f_embedding_scale != 0.0 and !scale_tok_only) {
-            if (!mod.impl.llama_c.ggml_is_contiguous(cur)) cur = mod.impl.llama_c.ggml_cont(ctx, cur);
-            cur = mod.impl.llama_c.ggml_scale(ctx, cur, self.hparams.f_embedding_scale);
+            if (!ggml.types.ggml_is_contiguous(cur)) cur = ggml.ops.ggml_cont(ctx, cur);
+            cur = ggml.ops.ggml_scale(ctx, cur, self.hparams.f_embedding_scale);
         }
 
         // Scale the token rows only, after the select, so the graph is the
         // same whatever the batch holds.
         inp.scale_tok = tok_scale * (if (scale_tok_only) self.hparams.f_embedding_scale else 1.0);
         if (inp.scale_tok != 1.0) {
-            inp.scale_rows = mod.impl.llama_c.ggml_new_tensor_2d(ctx, mod.impl.llama_c.GGML_TYPE_F32, 1, self.ubatch.n_tokens);
+            inp.scale_rows = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, 1, self.ubatch.n_tokens);
             self.cb(inp.scale_rows.?, "inp_scale_rows", -1);
-            mod.impl.llama_c.ggml_set_input(inp.scale_rows);
+            ggml.ops.ggml_set_input(inp.scale_rows.?);
 
-            if (!mod.impl.llama_c.ggml_is_contiguous(cur)) cur = mod.impl.llama_c.ggml_cont(ctx, cur);
-            cur = mod.impl.llama_c.ggml_mul(ctx, cur, inp.scale_rows);
+            if (!ggml.types.ggml_is_contiguous(cur)) cur = ggml.ops.ggml_cont(ctx, cur);
+            cur = ggml.ops.ggml_mul(ctx, cur, inp.scale_rows.?);
         }
 
         self.cb(cur, "embd", -1);
         _ = self.res.addInput(InpEmbd, inp);
 
         // The embeddings are materialized in the graph immediately.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, cur);
         return cur;
     }
 
     /// Ports `llm_graph_context`'s `build_inp_embd_state` (llama-graph.cpp:2999
     /// @1579b0254): the state input of an MTP graph, rows of the `h_nextn`
     /// device buffer of `ctx_state_src`, or uploaded from `ubatch.embd_state`.
-    pub fn buildInpEmbdState(self: *const Builder, inp: *InpEmbdH, n_embd_state: i64) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpEmbdState(self: *const Builder, inp: *InpEmbdH, n_embd_state: i64) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         if (self.ubatch.data != null and self.ubatch.data.?.embd_state_row.items.len != 0) {
             mod.impl.assert(self.h_nextn_src != null and self.h_nextn_src.?.ne[0] == n_embd_state, "llama-graph.cpp", 3001, "h_nextn_src != nullptr && h_nextn_src->ne[0] == n_embd_state");
 
-            const h_rows = mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_I32, self.n_tokens);
-            mod.impl.llama_c.ggml_set_input(h_rows);
-            _ = mod.impl.llama_c.ggml_set_name(h_rows, "mtp_h_rows");
+            const h_rows = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, self.n_tokens);
+            ggml.ops.ggml_set_input(h_rows);
+            _ = ggml.context.ggml_set_name(h_rows, "mtp_h_rows");
             inp.h_rows = h_rows;
 
-            return mod.impl.llama_c.ggml_get_rows(ctx, self.h_nextn_src, h_rows);
+            return ggml.ops.ggml_get_rows(ctx, self.h_nextn_src.?, h_rows);
         }
 
-        const h = mod.impl.llama_c.ggml_new_tensor_2d(ctx, mod.impl.llama_c.GGML_TYPE_F32, n_embd_state, self.n_tokens);
-        mod.impl.llama_c.ggml_set_input(h);
-        _ = mod.impl.llama_c.ggml_set_name(h, "mtp_h_input");
+        const h = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, n_embd_state, self.n_tokens);
+        ggml.ops.ggml_set_input(h);
+        _ = ggml.context.ggml_set_name(h, "mtp_h_input");
 
         return h;
     }
 
     /// Ports `llm_graph_context`'s `build_inp_pos` (llama-graph.cpp:3017 @1579b0254).
-    pub fn buildInpPos(self: *const Builder) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpPos(self: *const Builder) *ggml.types.ggml_tensor {
         const inp = std.heap.c_allocator.create(InpPos) catch oom();
         inp.* = .{ .n_pos_per_embd = self.hparams.nPosPerEmbd(), .rope_section_order = self.hparams.rope_section_order };
-        inp.pos = mod.impl.llama_c.ggml_new_tensor_1d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, self.n_tokens * self.hparams.nPosPerEmbd());
-        mod.impl.llama_c.ggml_set_input(inp.pos);
+        inp.pos = ggml.context.ggml_new_tensor_1d(self.ctx0, ggml.types.GGML_TYPE_I32, self.n_tokens * self.hparams.nPosPerEmbd());
+        ggml.ops.ggml_set_input(inp.pos.?);
         self.cb(inp.pos.?, "inp_pos", -1);
         _ = self.res.addInput(InpPos, inp);
         return inp.pos.?;
@@ -3960,7 +3961,7 @@ pub const Builder = struct {
     /// Ports `llm_graph_context`'s `build_inp_attn_scale` (llama-graph.cpp:3031
     /// @1579b0254): Llama 4's temperature-tuning scale, `[1, 1, n_tokens]`
     /// so it broadcasts over Q.
-    pub fn buildInpAttnScale(self: *const Builder) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpAttnScale(self: *const Builder) *ggml.types.ggml_tensor {
         const hp = self.hparams;
         const inp = std.heap.c_allocator.create(InpAttnTemp) catch oom();
         inp.* = .{
@@ -3971,8 +3972,8 @@ pub const Builder = struct {
         };
 
         // This needs to be 1x1xN for broadcasting.
-        inp.attn_scale = mod.impl.llama_c.ggml_new_tensor_3d(self.ctx0, mod.impl.llama_c.GGML_TYPE_F32, 1, 1, self.n_tokens);
-        mod.impl.llama_c.ggml_set_input(inp.attn_scale);
+        inp.attn_scale = ggml.context.ggml_new_tensor_3d(self.ctx0, ggml.types.GGML_TYPE_F32, 1, 1, self.n_tokens);
+        ggml.ops.ggml_set_input(inp.attn_scale.?);
         self.cb(inp.attn_scale.?, "inp_attn_scale", -1);
 
         _ = self.res.addInput(InpAttnTemp, inp);
@@ -3982,34 +3983,34 @@ pub const Builder = struct {
     /// Ports `llm_graph_context`'s `build_inp_out_ids` (llama-graph.cpp:3046
     /// @1579b0254). Always built, even when every token is an output, so the
     /// graph's topology does not depend on the output count.
-    pub fn buildInpOutIds(self: *const Builder) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpOutIds(self: *const Builder) *ggml.types.ggml_tensor {
         const inp = std.heap.c_allocator.create(InpOutIds) catch oom();
         inp.* = .{ .n_outputs = @intCast(self.n_outputs) };
-        inp.out_ids = mod.impl.llama_c.ggml_new_tensor_1d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, self.n_outputs);
-        mod.impl.llama_c.ggml_set_input(inp.out_ids);
-        _ = mod.impl.llama_c.ggml_set_name(inp.out_ids, "out_ids");
+        inp.out_ids = ggml.context.ggml_new_tensor_1d(self.ctx0, ggml.types.GGML_TYPE_I32, self.n_outputs);
+        ggml.ops.ggml_set_input(inp.out_ids.?);
+        _ = ggml.context.ggml_set_name(inp.out_ids.?, "out_ids");
         _ = self.res.addInput(InpOutIds, inp);
         return inp.out_ids.?;
     }
 
     /// Ports `llm_graph_context`'s `build_inp_mean` (llama-graph.cpp:3068 @1579b0254).
-    pub fn buildInpMean(self: *const Builder) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpMean(self: *const Builder) *ggml.types.ggml_tensor {
         const inp = std.heap.c_allocator.create(InpMean) catch oom();
         inp.* = .{ .cparams = self.cparams.* };
-        inp.mean = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx0, mod.impl.llama_c.GGML_TYPE_F32, self.n_tokens, nPooled(self.cparams, self.ubatch));
-        mod.impl.llama_c.ggml_set_input(inp.mean);
-        _ = mod.impl.llama_c.ggml_set_name(inp.mean, "mean");
+        inp.mean = ggml.context.ggml_new_tensor_2d(self.ctx0, ggml.types.GGML_TYPE_F32, self.n_tokens, nPooled(self.cparams, self.ubatch));
+        ggml.ops.ggml_set_input(inp.mean.?);
+        _ = ggml.context.ggml_set_name(inp.mean.?, "mean");
         _ = self.res.addInput(InpMean, inp);
         return inp.mean.?;
     }
 
     /// Ports `llm_graph_context`'s `build_inp_cls` (llama-graph.cpp:3082 @1579b0254).
-    pub fn buildInpCls(self: *const Builder) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpCls(self: *const Builder) *ggml.types.ggml_tensor {
         const inp = std.heap.c_allocator.create(InpCls) catch oom();
         inp.* = .{ .cparams = self.cparams.*, .arch = self.model.arch };
-        inp.cls = mod.impl.llama_c.ggml_new_tensor_1d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, nPooled(self.cparams, self.ubatch));
-        mod.impl.llama_c.ggml_set_input(inp.cls);
-        _ = mod.impl.llama_c.ggml_set_name(inp.cls, "cls");
+        inp.cls = ggml.context.ggml_new_tensor_1d(self.ctx0, ggml.types.GGML_TYPE_I32, nPooled(self.cparams, self.ubatch));
+        ggml.ops.ggml_set_input(inp.cls.?);
+        _ = ggml.context.ggml_set_name(inp.cls.?, "cls");
         _ = self.res.addInput(InpCls, inp);
         return inp.cls.?;
     }
@@ -4025,16 +4026,16 @@ pub const Builder = struct {
     /// - `n_rows`: the tokens.
     ///
     /// Return: I32 `[n_used, n_rows]`, owned by the graph.
-    pub fn buildInpMoeIds(self: *const Builder, n_used: i64, n_rows: i64) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpMoeIds(self: *const Builder, n_used: i64, n_rows: i64) *ggml.types.ggml_tensor {
         const ts = &self.res.t_moe_ids;
 
         if (ts.items.len == 0) {
             const inp = std.heap.c_allocator.create(InpMoeIds) catch oom();
             inp.* = .{ .n_expert = self.hparams.n_expert };
 
-            const cur: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, self.hparams.nExpertUsedMax(), self.n_tokens);
+            const cur: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx0, ggml.types.GGML_TYPE_I32, self.hparams.nExpertUsedMax(), self.n_tokens);
             inp.ids = cur;
-            mod.impl.llama_c.ggml_set_input(cur);
+            ggml.ops.ggml_set_input(cur);
             self.cb(cur, "inp_moe_ids", -1);
 
             ts.append(std.heap.c_allocator, cur) catch oom();
@@ -4051,7 +4052,7 @@ pub const Builder = struct {
         }
 
         const t0 = ts.items[0];
-        ts.append(std.heap.c_allocator, mod.impl.llama_c.ggml_view_2d(self.ctx0, t0, n_used, n_rows, t0.nb[1], 0)) catch oom();
+        ts.append(std.heap.c_allocator, ggml.ops.ggml_view_2d(self.ctx0, t0, n_used, n_rows, t0.nb[1], 0)) catch oom();
 
         return ts.items[ts.items.len - 1];
     }
@@ -4061,7 +4062,7 @@ pub const Builder = struct {
 
     /// `build_attn_mha` with `k_scale` and `v_scale` at their defaults,
     /// null.
-    pub fn buildAttnMha(self: *const Builder, q_: *mod.impl.llama_c.ggml_tensor, k_: *mod.impl.llama_c.ggml_tensor, v_: *mod.impl.llama_c.ggml_tensor, kq_mask: ?*mod.impl.llama_c.ggml_tensor, kv_rows: ?*mod.impl.llama_c.ggml_tensor, bias: ?*mod.impl.llama_c.ggml_tensor, bias_idxs: ?*mod.impl.llama_c.ggml_tensor, sinks: ?*mod.impl.llama_c.ggml_tensor, v_mla: ?*mod.impl.llama_c.ggml_tensor, n_kv_max: i64, kq_scale: f32, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildAttnMha(self: *const Builder, q_: *ggml.types.ggml_tensor, k_: *ggml.types.ggml_tensor, v_: *ggml.types.ggml_tensor, kq_mask: ?*ggml.types.ggml_tensor, kv_rows: ?*ggml.types.ggml_tensor, bias: ?*ggml.types.ggml_tensor, bias_idxs: ?*ggml.types.ggml_tensor, sinks: ?*ggml.types.ggml_tensor, v_mla: ?*ggml.types.ggml_tensor, n_kv_max: i64, kq_scale: f32, il: c_int) *ggml.types.ggml_tensor {
         return self.buildAttnMhaScaled(q_, k_, v_, kq_mask, kv_rows, bias, bias_idxs, sinks, v_mla, n_kv_max, kq_scale, il, null, null);
     }
 
@@ -4081,7 +4082,7 @@ pub const Builder = struct {
     ///   mask.
     /// - `k_scale`, `v_scale`: the dequantization scales of the K and V
     ///   cache, or null.
-    pub fn buildAttnMhaScaled(self: *const Builder, q_: *mod.impl.llama_c.ggml_tensor, k_: *mod.impl.llama_c.ggml_tensor, v_: *mod.impl.llama_c.ggml_tensor, kq_mask_: ?*mod.impl.llama_c.ggml_tensor, kv_rows: ?*mod.impl.llama_c.ggml_tensor, bias: ?*mod.impl.llama_c.ggml_tensor, bias_idxs: ?*mod.impl.llama_c.ggml_tensor, sinks: ?*mod.impl.llama_c.ggml_tensor, v_mla: ?*mod.impl.llama_c.ggml_tensor, n_kv_max: i64, kq_scale: f32, il: c_int, k_scale_: ?*mod.impl.llama_c.ggml_tensor, v_scale_: ?*mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildAttnMhaScaled(self: *const Builder, q_: *ggml.types.ggml_tensor, k_: *ggml.types.ggml_tensor, v_: *ggml.types.ggml_tensor, kq_mask_: ?*ggml.types.ggml_tensor, kv_rows: ?*ggml.types.ggml_tensor, bias: ?*ggml.types.ggml_tensor, bias_idxs: ?*ggml.types.ggml_tensor, sinks: ?*ggml.types.ggml_tensor, v_mla: ?*ggml.types.ggml_tensor, n_kv_max: i64, kq_scale: f32, il: c_int, k_scale_: ?*ggml.types.ggml_tensor, v_scale_: ?*ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         var q = q_;
         var k = k_;
@@ -4096,111 +4097,111 @@ pub const Builder = struct {
         // The stream dimension steps over one stream's tokens, ne[2]/n_stream
         // rows of stride nb[2]: nb[3]/n_stream is that only for a contiguous
         // q, and nope-only MLA (glm5-next) passes a permuted one.
-        q = mod.impl.llama_c.ggml_view_4d(ctx, q, q.ne[0], q.ne[1], @divTrunc(q.ne[2], n_stream), n_stream, q.nb[1], q.nb[2], q.nb[2] *% @as(usize, @intCast(@divTrunc(q.ne[2], n_stream))), 0);
+        q = ggml.ops.ggml_view_4d(ctx, q, q.ne[0], q.ne[1], @divTrunc(q.ne[2], n_stream), n_stream, q.nb[1], q.nb[2], q.nb[2] *% @as(usize, @intCast(@divTrunc(q.ne[2], n_stream))), 0);
 
-        q = mod.impl.llama_c.ggml_permute(ctx, q, 0, 2, 1, 3);
-        k = mod.impl.llama_c.ggml_permute(ctx, k, 0, 2, 1, 3);
-        v = mod.impl.llama_c.ggml_permute(ctx, v, 0, 2, 1, 3);
+        q = ggml.ops.ggml_permute(ctx, q, 0, 2, 1, 3);
+        k = ggml.ops.ggml_permute(ctx, k, 0, 2, 1, 3);
+        v = ggml.ops.ggml_permute(ctx, v, 0, 2, 1, 3);
 
-        var cur: *mod.impl.llama_c.ggml_tensor = undefined;
+        var cur: *ggml.types.ggml_tensor = undefined;
         const use_flash_attn = self.cparams.flash_attn and (bias == null or bias_idxs != null);
         mod.impl.assert(use_flash_attn or kv_rows == null, "llama-graph.cpp", 3229, "use_flash_attn || kv_rows == nullptr");
         if (use_flash_attn) {
             mod.impl.assert(bias == null or bias_idxs != null, "llama-graph.cpp", 3231, "!bias || bias_idxs");
 
             if (k_scale) |ks| {
-                q = mod.impl.llama_c.ggml_mul(ctx, q, ks);
+                q = ggml.ops.ggml_mul(ctx, q, ks);
             }
 
-            if (v_trans) v = mod.impl.llama_c.ggml_transpose(ctx, v);
+            if (v_trans) v = ggml.ops.ggml_transpose(ctx, v);
             // Without a KV cache, as in a non-causal embedding model.
-            if (k.type == mod.impl.llama_c.GGML_TYPE_F32) k = mod.impl.llama_c.ggml_cast(ctx, k, mod.impl.llama_c.GGML_TYPE_F16);
-            if (v.type == mod.impl.llama_c.GGML_TYPE_F32) v = mod.impl.llama_c.ggml_cast(ctx, v, mod.impl.llama_c.GGML_TYPE_F16);
+            if (k.type == ggml.types.GGML_TYPE_F32) k = ggml.ops.ggml_cast(ctx, k, ggml.types.GGML_TYPE_F16);
+            if (v.type == ggml.types.GGML_TYPE_F32) v = ggml.ops.ggml_cast(ctx, v, ggml.types.GGML_TYPE_F16);
 
             const softcap: f32 = if (self.hparams.attn_soft_cap) self.hparams.f_attn_logit_softcapping else 0.0;
             if (kv_rows) |rows| {
-                cur = mod.impl.llama_c.ggml_flash_attn_ext_rows(ctx, q, k, v, kq_mask, rows, kq_scale, self.hparams.f_max_alibi_bias, softcap);
+                cur = ggml.ops.ggml_flash_attn_ext_rows(ctx, q, k, v, kq_mask, rows, kq_scale, self.hparams.f_max_alibi_bias, softcap);
             } else {
-                cur = mod.impl.llama_c.ggml_flash_attn_ext(ctx, q, k, v, kq_mask, kq_scale, self.hparams.f_max_alibi_bias, softcap);
+                cur = ggml.ops.ggml_flash_attn_ext(ctx, q, k, v, kq_mask, kq_scale, self.hparams.f_max_alibi_bias, softcap);
             }
             self.res.addFusedNode(.{ .op = if (kv_rows != null) .flash_attn_kv_rows else .flash_attn, .tensor = cur, .il = il });
 
-            mod.impl.llama_c.ggml_flash_attn_ext_set_bias(cur, bias, bias_idxs);
-            mod.impl.llama_c.ggml_flash_attn_ext_set_sinks(cur, sinks);
+            ggml.ops.ggml_flash_attn_ext_set_bias(cur, bias, bias_idxs);
+            ggml.ops.ggml_flash_attn_ext_set_sinks(cur, sinks);
             mod.impl.assert(n_kv_max >= 0 and n_kv_max <= std.math.maxInt(i32), "llama-graph.cpp", 3261, "n_kv_max >= 0 && n_kv_max <= INT32_MAX");
-            mod.impl.llama_c.ggml_flash_attn_ext_set_n_kv_max(cur, @intCast(n_kv_max));
-            _ = mod.impl.llama_c.ggml_prec_set_acc(cur, mod.impl.llama_c.GGML_PREC_F32);
+            ggml.ops.ggml_flash_attn_ext_set_n_kv_max(cur, @intCast(n_kv_max));
+            _ = ggml.ops.ggml_prec_set_acc(cur, ggml.types.GGML_PREC_F32);
 
             if (v_mla) |vm| {
                 // As a matrix-matrix product with n_tokens in dimension 1;
                 // the permutations only reinterpret the data.
-                cur = mod.impl.llama_c.ggml_permute(ctx, cur, 0, 2, 1, 3);
+                cur = ggml.ops.ggml_permute(ctx, cur, 0, 2, 1, 3);
                 cur = self.buildLoraMm(vm, cur);
                 self.cb(cur, "fattn_mla", il);
-                cur = mod.impl.llama_c.ggml_permute(ctx, cur, 0, 2, 1, 3);
-                cur = mod.impl.llama_c.ggml_cont(ctx, cur);
+                cur = ggml.ops.ggml_permute(ctx, cur, 0, 2, 1, 3);
+                cur = ggml.ops.ggml_cont(ctx, cur);
             }
-            cur = mod.impl.llama_c.ggml_reshape_2d(ctx, cur, cur.ne[0] * cur.ne[1], cur.ne[2] * cur.ne[3]);
+            cur = ggml.ops.ggml_reshape_2d(ctx, cur, cur.ne[0] * cur.ne[1], cur.ne[2] * cur.ne[3]);
             if (v_scale) |vs| {
-                cur = mod.impl.llama_c.ggml_mul(ctx, cur, vs);
+                cur = ggml.ops.ggml_mul(ctx, cur, vs);
             }
         } else {
             // add the bias to the mask
             if (bias) |bs| {
-                var bias_dense: *mod.impl.llama_c.ggml_tensor = bs;
+                var bias_dense: *ggml.types.ggml_tensor = bs;
                 if (bias_idxs) |idxs| {
                     // convert the indexed bias to dense
-                    const bias_table: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_cont(ctx, mod.impl.llama_c.ggml_permute(ctx, bs, 1, 0, 2, 3));
-                    bias_dense = mod.impl.llama_c.ggml_get_rows(ctx, bias_table, idxs);
-                    bias_dense = mod.impl.llama_c.ggml_reshape_4d(ctx, bias_dense, q.ne[2], idxs.ne[0], q.ne[1], n_stream);
-                    bias_dense = mod.impl.llama_c.ggml_permute(ctx, bias_dense, 2, 0, 1, 3);
+                    const bias_table: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_permute(ctx, bs, 1, 0, 2, 3));
+                    bias_dense = ggml.ops.ggml_get_rows(ctx, bias_table, idxs);
+                    bias_dense = ggml.ops.ggml_reshape_4d(ctx, bias_dense, q.ne[2], idxs.ne[0], q.ne[1], n_stream);
+                    bias_dense = ggml.ops.ggml_permute(ctx, bias_dense, 2, 0, 1, 3);
                 }
-                bias_dense = mod.impl.llama_c.ggml_cast(ctx, bias_dense, kq_mask.?.type);
+                bias_dense = ggml.ops.ggml_cast(ctx, bias_dense, kq_mask.?.type);
                 self.cb(bias_dense, "kq_bias", il);
-                kq_mask = mod.impl.llama_c.ggml_add(ctx, bias_dense, kq_mask);
+                kq_mask = ggml.ops.ggml_add(ctx, bias_dense, kq_mask.?);
                 self.cb(kq_mask.?, "kq_mask_bias", il);
             }
             // A cache without an exported scale uses a unit scale.
-            if ((mod.impl.llama_c.ggml_needs_scale(k.type) and k_scale == null) or (mod.impl.llama_c.ggml_needs_scale(v.type) and v_scale == null)) {
-                const unit_scale = mod.impl.llama_c.ggml_fill(ctx, mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_F32, 1), 1.0);
-                if (mod.impl.llama_c.ggml_needs_scale(k.type) and k_scale == null) {
+            if ((ggml.types.ggml_needs_scale(k.type) and k_scale == null) or (ggml.types.ggml_needs_scale(v.type) and v_scale == null)) {
+                const unit_scale = ggml.ops.ggml_fill(ctx, ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_F32, 1), 1.0);
+                if (ggml.types.ggml_needs_scale(k.type) and k_scale == null) {
                     k_scale = unit_scale;
                 }
-                if (mod.impl.llama_c.ggml_needs_scale(v.type) and v_scale == null) {
+                if (ggml.types.ggml_needs_scale(v.type) and v_scale == null) {
                     v_scale = unit_scale;
                 }
             }
-            var kq = mod.impl.llama_c.ggml_mul_mat_ext(ctx, k, q, k_scale, null);
+            var kq = ggml.ops.ggml_mul_mat_ext(ctx, k, q, k_scale, null);
             self.cb(kq, "kq", il);
-            _ = mod.impl.llama_c.ggml_prec_set_acc(kq, mod.impl.llama_c.GGML_PREC_BF16);
+            _ = ggml.ops.ggml_prec_set_acc(kq, ggml.types.GGML_PREC_BF16);
 
             if (self.model.arch == .grok) {
                 // kq = 30 * tanh(kq / 30), after the output multiplier.
-                kq = mod.impl.llama_c.ggml_tanh(ctx, mod.impl.llama_c.ggml_scale(ctx, kq, self.hparams.f_attn_out_scale / self.hparams.f_attn_logit_softcapping));
+                kq = ggml.ops.ggml_tanh(ctx, ggml.ops.ggml_scale(ctx, kq, self.hparams.f_attn_out_scale / self.hparams.f_attn_logit_softcapping));
                 self.cb(kq, "kq_tanh", il);
-                kq = mod.impl.llama_c.ggml_scale(ctx, kq, self.hparams.f_attn_logit_softcapping);
+                kq = ggml.ops.ggml_scale(ctx, kq, self.hparams.f_attn_logit_softcapping);
                 self.cb(kq, "kq_scaled", il);
             }
             if (self.hparams.attn_soft_cap) {
-                kq = mod.impl.llama_c.ggml_scale(ctx, kq, 1.0 / self.hparams.f_attn_logit_softcapping);
+                kq = ggml.ops.ggml_scale(ctx, kq, 1.0 / self.hparams.f_attn_logit_softcapping);
                 self.cb(kq, "kq_scaled_1", il);
-                kq = mod.impl.llama_c.ggml_tanh(ctx, kq);
+                kq = ggml.ops.ggml_tanh(ctx, kq);
                 self.cb(kq, "kq_tanh", il);
-                kq = mod.impl.llama_c.ggml_scale(ctx, kq, self.hparams.f_attn_logit_softcapping);
+                kq = ggml.ops.ggml_scale(ctx, kq, self.hparams.f_attn_logit_softcapping);
                 self.cb(kq, "kq_scaled_2", il);
             }
 
-            kq = mod.impl.llama_c.ggml_soft_max_ext(ctx, kq, kq_mask, kq_scale, self.hparams.f_max_alibi_bias);
-            mod.impl.llama_c.ggml_soft_max_add_sinks(kq, sinks);
+            kq = ggml.ops.ggml_soft_max_ext(ctx, kq, kq_mask, kq_scale, self.hparams.f_max_alibi_bias);
+            ggml.ops.ggml_soft_max_add_sinks(kq, sinks);
             self.cb(kq, "kq_soft_max", il);
 
             if (!v_trans) {
                 // Avoid this branch.
-                v = mod.impl.llama_c.ggml_cont(ctx, mod.impl.llama_c.ggml_transpose(ctx, v));
+                v = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, v));
                 self.cb(v, "v_cont", il);
             }
 
-            var kqv = mod.impl.llama_c.ggml_mul_mat_ext(ctx, v, kq, v_scale, null);
+            var kqv = ggml.ops.ggml_mul_mat_ext(ctx, v, kq, v_scale, null);
             self.cb(kqv, "kqv", il);
 
             // MLA with absorption decompresses from MQA back to MHA.
@@ -4209,17 +4210,17 @@ pub const Builder = struct {
                 self.cb(kqv, "kqv_mla", il);
             }
 
-            cur = mod.impl.llama_c.ggml_permute(ctx, kqv, 0, 2, 1, 3);
+            cur = ggml.ops.ggml_permute(ctx, kqv, 0, 2, 1, 3);
             // Recombine the streams.
-            cur = mod.impl.llama_c.ggml_cont_2d(ctx, cur, cur.ne[0] * cur.ne[1], cur.ne[2] * cur.ne[3]);
+            cur = ggml.ops.ggml_cont_2d(ctx, cur, cur.ne[0] * cur.ne[1], cur.ne[2] * cur.ne[3]);
 
             if (!self.cparams.offload_kqv) {
                 // Every node between the KV store and the output runs on the CPU.
-                mod.impl.llama_c.ggml_backend_sched_set_tensor_backend(self.sched, cur, self.backend_cpu);
+                ggml.backend_sched.ggml_backend_sched_set_tensor_backend(self.sched, cur, self.backend_cpu);
             }
         }
 
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, cur);
         return cur;
     }
 
@@ -4281,17 +4282,17 @@ pub const Builder = struct {
     pub fn buildAttn(
         self: *const Builder,
         inp: anytype,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur: *mod.impl.llama_c.ggml_tensor,
-        k_cur: ?*mod.impl.llama_c.ggml_tensor,
-        v_cur: ?*mod.impl.llama_c.ggml_tensor,
-        kq_b: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur: *ggml.types.ggml_tensor,
+        k_cur: ?*ggml.types.ggml_tensor,
+        v_cur: ?*ggml.types.ggml_tensor,
+        kq_b: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         return switch (@TypeOf(inp)) {
             *InpAttnKv => self.buildAttnKv(inp, wo, wo_b, q_cur, k_cur.?, v_cur.?, kq_b, sinks, v_mla, kq_scale, il),
             *InpAttnNoCache => self.buildAttnNoCache(inp, wo, wo_b, q_cur, k_cur.?, v_cur.?, kq_b, sinks, v_mla, kq_scale, il),
@@ -4310,16 +4311,16 @@ pub const Builder = struct {
     /// Ports `build_attn_scale_kv_inputs` (llama-graph.cpp:3491 @1579b0254):
     /// for a scaled (FP8) cache, store K/s and V/s; `build_attn_mha` applies
     /// the dequant scales.
-    fn buildAttnScaleKvInputs(ctx: *mod.impl.llama_c.ggml_context, mctx: *const mod.kv_cache.KvCacheContext, k: *?*mod.impl.llama_c.ggml_tensor, v: *?*mod.impl.llama_c.ggml_tensor, il: c_int) void {
+    fn buildAttnScaleKvInputs(ctx: *ggml.types.ggml_context, mctx: *const mod.kv_cache.KvCacheContext, k: *?*ggml.types.ggml_tensor, v: *?*ggml.types.ggml_tensor, il: c_int) void {
         if (k.*) |kk| {
             if (mctx.getKScale(il)) |scale| {
-                k.* = mod.impl.llama_c.ggml_div(ctx, kk, scale);
+                k.* = ggml.ops.ggml_div(ctx, kk, scale);
             }
         }
 
         if (v.*) |vv| {
             if (mctx.getVScale(il)) |scale| {
-                v.* = mod.impl.llama_c.ggml_div(ctx, vv, scale);
+                v.* = ggml.ops.ggml_div(ctx, vv, scale);
             }
         }
     }
@@ -4331,17 +4332,17 @@ pub const Builder = struct {
     fn buildAttnKv(
         self: *const Builder,
         inp: *InpAttnKv,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur_: *mod.impl.llama_c.ggml_tensor,
-        k_cur_: *mod.impl.llama_c.ggml_tensor,
-        v_cur_: *mod.impl.llama_c.ggml_tensor,
-        kq_b: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur_: *ggml.types.ggml_tensor,
+        k_cur_: *ggml.types.ggml_tensor,
+        v_cur_: *ggml.types.ggml_tensor,
+        kq_b: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         mod.impl.assert(v_mla == null, "llama-graph.cpp", 3522, "v_mla == nullptr");
         var q_cur = q_cur_;
@@ -4358,8 +4359,8 @@ pub const Builder = struct {
         const mctx_cur = inp.mctx;
 
         {
-            var k_opt: ?*mod.impl.llama_c.ggml_tensor = k_cur;
-            var v_opt: ?*mod.impl.llama_c.ggml_tensor = v_cur;
+            var k_opt: ?*ggml.types.ggml_tensor = k_cur;
+            var v_opt: ?*ggml.types.ggml_tensor = v_cur;
             buildAttnScaleKvInputs(ctx, mctx_cur, &k_opt, &v_opt, il);
             k_cur = k_opt.?;
             v_cur = v_opt.?;
@@ -4367,20 +4368,20 @@ pub const Builder = struct {
 
         // Added together so they are not reordered, which reduces the
         // number of splits; k last, so RoPE can fuse into the cache write.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, q_cur);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, v_cur);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, k_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, q_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, v_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, k_cur);
 
-        var k: *mod.impl.llama_c.ggml_tensor = undefined;
-        var v: *mod.impl.llama_c.ggml_tensor = undefined;
+        var k: *ggml.types.ggml_tensor = undefined;
+        var v: *ggml.types.ggml_tensor = undefined;
         if (self.cparams.training) {
             mod.impl.assert(mctx_cur.getNKv() == self.n_tokens, "llama-graph.cpp", 3549, "mctx_cur->get_n_kv() == n_tokens");
             k = k_cur;
             v = v_cur;
         } else {
             // Store to the KV cache.
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, k_cur, inp.getKIdxs(), il));
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, mctx_cur.cpyV(ctx, v_cur, inp.getVIdxs(), il));
+            ggml.graph.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, k_cur, inp.getKIdxs(), il));
+            ggml.graph.ggml_build_forward_expand(self.gf, mctx_cur.cpyV(ctx, v_cur, inp.getVIdxs(), il));
             k = mctx_cur.getK(ctx, il);
             v = mctx_cur.getV(ctx, il);
         }
@@ -4394,7 +4395,7 @@ pub const Builder = struct {
         if (inp.self_v_rot[ilu]) |r| cur = mulMatHadamard(ctx, cur, r);
 
         if (wo) |w| cur = self.buildLoraMm(w, cur);
-        if (wo_b) |b| cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
+        if (wo_b) |b| cur = ggml.ops.ggml_add(ctx, cur, b);
         return cur;
     }
 
@@ -4405,19 +4406,19 @@ pub const Builder = struct {
         inp.* = .{ .hparams = self.hparams, .cparams = self.cparams.*, .debug = inputDebug() };
 
         // Flash attention needs an F16 mask.
-        const type_mask: mod.impl.llama_c.enum_ggml_type = if (self.cparams.flash_attn) mod.impl.llama_c.GGML_TYPE_F16 else mod.impl.llama_c.GGML_TYPE_F32;
+        const type_mask: ggml.types.ggml_type = if (self.cparams.flash_attn) ggml.types.GGML_TYPE_F16 else ggml.types.GGML_TYPE_F32;
 
         // Without a KV cache, the KV values are the tokens of the batch,
         // padded as the KV cache pads them (`llama_kv_cache::get_n_kv`).
         const n_kv: i64 = @divTrunc(self.n_tokens + 255, 256) * 256;
 
-        inp.self_attn_mask.raw = mod.impl.llama_c.ggml_new_tensor_4d(self.ctx0, type_mask, n_kv, self.n_tokens, 1, 1);
-        mod.impl.llama_c.ggml_set_input(inp.self_attn_mask.raw);
+        inp.self_attn_mask.raw = ggml.context.ggml_new_tensor_4d(self.ctx0, type_mask, n_kv, self.n_tokens, 1, 1);
+        ggml.ops.ggml_set_input(inp.self_attn_mask.raw.?);
         self.cb(inp.self_attn_mask.raw.?, "self_kq_mask", -1);
 
         if (@as(mod.hparams.SwaType, @fromBackingInt(@intCast(self.hparams.swa_type))) != .none) {
-            inp.self_attn_mask_swa.raw = mod.impl.llama_c.ggml_new_tensor_4d(self.ctx0, type_mask, n_kv, self.n_tokens, 1, 1);
-            mod.impl.llama_c.ggml_set_input(inp.self_attn_mask_swa.raw);
+            inp.self_attn_mask_swa.raw = ggml.context.ggml_new_tensor_4d(self.ctx0, type_mask, n_kv, self.n_tokens, 1, 1);
+            ggml.ops.ggml_set_input(inp.self_attn_mask_swa.raw.?);
         } else {
             inp.self_attn_mask_swa.raw = null;
         }
@@ -4431,22 +4432,22 @@ pub const Builder = struct {
     fn buildAttnNoCache(
         self: *const Builder,
         inp: *InpAttnNoCache,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur: *mod.impl.llama_c.ggml_tensor,
-        k_cur: *mod.impl.llama_c.ggml_tensor,
-        v_cur: *mod.impl.llama_c.ggml_tensor,
-        kq_b: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur: *ggml.types.ggml_tensor,
+        k_cur: *ggml.types.ggml_tensor,
+        v_cur: *ggml.types.ggml_tensor,
+        kq_b: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         // Added together so they are not reordered, which reduces the
         // number of splits.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, q_cur);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, k_cur);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, v_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, q_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, k_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, v_cur);
 
         const is_swa = self.hparams.isSwa(@intCast(il));
 
@@ -4465,17 +4466,17 @@ pub const Builder = struct {
         // dimension of the mask
         const n_kv_pad: c_int = @intCast(kq_mask.?.ne[0] - k.ne[2]);
 
-        k = mod.impl.llama_c.ggml_pad(self.ctx0, k, 0, 0, n_kv_pad, 0);
-        v = mod.impl.llama_c.ggml_pad(self.ctx0, v, 0, 0, n_kv_pad, 0);
+        k = ggml.ops.ggml_pad(self.ctx0, k, 0, 0, n_kv_pad, 0);
+        v = ggml.ops.ggml_pad(self.ctx0, v, 0, 0, n_kv_pad, 0);
 
-        const kq_b_pad: ?*mod.impl.llama_c.ggml_tensor = if (kq_b) |b| mod.impl.llama_c.ggml_pad(self.ctx0, b, n_kv_pad, 0, 0, 0) else null;
+        const kq_b_pad: ?*ggml.types.ggml_tensor = if (kq_b) |b| ggml.ops.ggml_pad(self.ctx0, b, n_kv_pad, 0, 0, 0) else null;
 
         var cur = self.buildAttnMha(q, k, v, kq_mask, kv_rows, kq_b_pad, null, sinks, v_mla, 0, kq_scale, il);
         self.cb(cur, "kqv_out", il);
 
         if (wo) |w| cur = self.buildLoraMm(w, cur);
 
-        if (wo_b) |b| cur = mod.impl.llama_c.ggml_add(self.ctx0, cur, b);
+        if (wo_b) |b| cur = ggml.ops.ggml_add(self.ctx0, cur, b);
 
         return cur;
     }
@@ -4506,43 +4507,43 @@ pub const Builder = struct {
     fn buildAttnK(
         self: *const Builder,
         inp: *InpAttnK,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur: *mod.impl.llama_c.ggml_tensor,
-        k_cur: *mod.impl.llama_c.ggml_tensor,
-        v_cur: *mod.impl.llama_c.ggml_tensor,
-        kq_b: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur: *ggml.types.ggml_tensor,
+        k_cur: *ggml.types.ggml_tensor,
+        v_cur: *ggml.types.ggml_tensor,
+        kq_b: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
 
         // Added together so they are not reordered, which reduces the
         // number of splits; k last, so RoPE can fuse into the cache write.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, q_cur);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, v_cur);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, k_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, q_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, v_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, k_cur);
 
         const mctx_cur = inp.mctx;
 
         // Store to the KV cache.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, k_cur, inp.getKIdxs(), il));
+        ggml.graph.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, k_cur, inp.getKIdxs(), il));
 
         const kq_mask = inp.self_attn_mask.raw;
         const kv_rows = inp.self_attn_mask.rows;
 
         const q = q_cur;
         const k = mctx_cur.getK(ctx, il);
-        const v: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_view_4d(ctx, k, v_cur.ne[0], k.ne[1], k.ne[2], k.ne[3], k.nb[1], k.nb[2], k.nb[3], 0);
+        const v: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, k, v_cur.ne[0], k.ne[1], k.ne[2], k.ne[3], k.nb[1], k.nb[2], k.nb[3], 0);
 
         var cur = self.buildAttnMha(q, k, v, kq_mask, kv_rows, kq_b, null, sinks, v_mla, 0, kq_scale, il);
         self.cb(cur, "kqv_out", il);
 
         if (wo) |w| cur = self.buildLoraMm(w, cur);
 
-        if (wo_b) |b| cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
+        if (wo_b) |b| cur = ggml.ops.ggml_add(ctx, cur, b);
 
         return cur;
     }
@@ -4554,11 +4555,11 @@ pub const Builder = struct {
     /// Parameters:
     /// - `kq_mask`: `[n_kv, n_tokens/n_stream, 1, n_stream]`.
     /// - `top_k`: `[n_top, n_tokens]`.
-    pub fn buildFusedTopKMask(self: *const Builder, kq_mask: *mod.impl.llama_c.ggml_tensor, top_k_: *mod.impl.llama_c.ggml_tensor, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildFusedTopKMask(self: *const Builder, kq_mask: *ggml.types.ggml_tensor, top_k_: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
-        const top_k: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_reshape_4d(ctx, top_k_, top_k_.ne[0], kq_mask.ne[1], kq_mask.ne[2], kq_mask.ne[3]);
+        const top_k: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, top_k_, top_k_.ne[0], kq_mask.ne[1], kq_mask.ne[2], kq_mask.ne[3]);
 
-        const cur: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_top_k_mask(ctx, kq_mask, top_k, null, null, null);
+        const cur: *ggml.types.ggml_tensor = ggml.ops.ggml_top_k_mask(ctx, kq_mask, top_k, null, null, null);
         self.res.addFusedNode(.{ .op = .top_k_mask, .tensor = cur, .il = il });
 
         return cur;
@@ -4571,38 +4572,38 @@ pub const Builder = struct {
     /// Parameters:
     /// - `kq_mask`: `[n_kv, n_tokens/n_stream, 1, n_stream]`.
     /// - `top_k`: `[n_top, n_tokens]`.
-    pub fn buildTopKMask(self: *const Builder, kq_mask: *mod.impl.llama_c.ggml_tensor, top_k: *mod.impl.llama_c.ggml_tensor, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildTopKMask(self: *const Builder, kq_mask: *ggml.types.ggml_tensor, top_k: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         if (self.cparams.fused_top_k_mask) {
             return self.buildFusedTopKMask(kq_mask, top_k, il);
         }
 
         const ctx = self.ctx0;
         // A new KQ mask, filled with -INFINITY.
-        var kq_mask_all: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_fill(ctx, kq_mask, -std.math.inf(f32));
+        var kq_mask_all: *ggml.types.ggml_tensor = ggml.ops.ggml_fill(ctx, kq_mask, -std.math.inf(f32));
 
         // Reshaped into rows of size 1:
         // `[n_kv, n_batch, 1, n_stream]` -> `[1, n_kv, n_batch, n_stream]`.
-        kq_mask_all = mod.impl.llama_c.ggml_view_4d(ctx, kq_mask_all, 1, kq_mask_all.ne[0], kq_mask_all.ne[1], kq_mask_all.ne[3], kq_mask_all.nb[0], kq_mask_all.nb[1], kq_mask_all.nb[2], 0);
+        kq_mask_all = ggml.ops.ggml_view_4d(ctx, kq_mask_all, 1, kq_mask_all.ne[0], kq_mask_all.ne[1], kq_mask_all.ne[3], kq_mask_all.nb[0], kq_mask_all.nb[1], kq_mask_all.nb[2], 0);
 
         // The top-k indices reshaped:
         // `[n_top_k, n_batch, 1, n_stream]` -> `[n_top_k, n_batch, n_stream, 1]`.
-        const top_k_3d: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_view_4d(ctx, top_k, top_k.ne[0], top_k.ne[1], top_k.ne[3], 1, top_k.nb[1], top_k.nb[2], @as(usize, @intCast(top_k.ne[3])) * top_k.nb[3], 0);
+        const top_k_3d: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, top_k, top_k.ne[0], top_k.ne[1], top_k.ne[3], 1, top_k.nb[1], top_k.nb[2], @as(usize, @intCast(top_k.ne[3])) * top_k.nb[3], 0);
 
         // Zeros in rows of size 1, `[1, n_top_k, n_batch, n_stream]`: the
         // values that unmask the top-k elements.
-        var zeros: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_4d(ctx, mod.impl.llama_c.GGML_TYPE_F32, 1, top_k_3d.ne[0], top_k_3d.ne[1], top_k_3d.ne[2]);
-        zeros = mod.impl.llama_c.ggml_fill(ctx, zeros, 0.0);
+        var zeros: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_4d(ctx, ggml.types.GGML_TYPE_F32, 1, top_k_3d.ne[0], top_k_3d.ne[1], top_k_3d.ne[2]);
+        zeros = ggml.ops.ggml_fill(ctx, zeros, 0.0);
 
         // Unmask the elements at the top-k indices:
         // `ggml_set_rows([1, n_kv, n_batch, n_stream], [1, n_top_k, n_batch, n_stream], [n_top_k, n_batch, n_stream, 1])`.
-        var kq_mask_top_k: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_set_rows(ctx, kq_mask_all, zeros, top_k_3d);
+        var kq_mask_top_k: *ggml.types.ggml_tensor = ggml.ops.ggml_set_rows(ctx, kq_mask_all, zeros, top_k_3d);
 
         // Restore the KQ mask's shape:
         // `[1, n_kv, n_batch, n_stream]` -> `[n_kv, n_batch, 1, n_stream]`.
-        kq_mask_top_k = mod.impl.llama_c.ggml_view_4d(ctx, kq_mask_top_k, kq_mask_top_k.ne[1], kq_mask_top_k.ne[2], 1, kq_mask_top_k.ne[3], kq_mask_top_k.nb[2], kq_mask_top_k.nb[3], kq_mask_top_k.nb[3], 0);
+        kq_mask_top_k = ggml.ops.ggml_view_4d(ctx, kq_mask_top_k, kq_mask_top_k.ne[1], kq_mask_top_k.ne[2], 1, kq_mask_top_k.ne[3], kq_mask_top_k.nb[2], kq_mask_top_k.nb[3], kq_mask_top_k.nb[3], 0);
 
         // Combined with the original KQ mask.
-        return mod.impl.llama_c.ggml_add(ctx, kq_mask_top_k, kq_mask);
+        return ggml.ops.ggml_add(ctx, kq_mask_top_k, kq_mask);
     }
 
     /// Ports `llm_graph_context`'s `build_attn` over a DSA cache
@@ -4619,30 +4620,30 @@ pub const Builder = struct {
     pub fn buildAttnDsa(
         self: *const Builder,
         inp: *InpAttnKDsa,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur: *mod.impl.llama_c.ggml_tensor,
-        k_cur: ?*mod.impl.llama_c.ggml_tensor,
-        v_cur: ?*mod.impl.llama_c.ggml_tensor,
-        kq_b: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
-        top_k: *mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur: *ggml.types.ggml_tensor,
+        k_cur: ?*ggml.types.ggml_tensor,
+        v_cur: ?*ggml.types.ggml_tensor,
+        kq_b: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
+        top_k: *ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
 
         // Added together so they are not reordered, which reduces the
         // number of splits; k last, so RoPE can fuse into the cache write.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, q_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, q_cur);
 
         if (v_cur) |t| {
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, t);
+            ggml.graph.ggml_build_forward_expand(self.gf, t);
         }
 
         if (k_cur) |t| {
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, t);
+            ggml.graph.ggml_build_forward_expand(self.gf, t);
         }
 
         const mctx_cur = inp.mctx.getMla();
@@ -4650,7 +4651,7 @@ pub const Builder = struct {
         // Store to the KV cache; k_cur is null for layers that reuse the KV
         // cache of another layer.
         if (k_cur) |t| {
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, t, inp.getKIdxsMla(), il));
+            ggml.graph.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, t, inp.getKIdxsMla(), il));
         }
 
         // top_k indexes the cells, and the indexer mask of the same type is
@@ -4668,14 +4669,14 @@ pub const Builder = struct {
 
         // MLA: V is a view of the first n_embd_v elements of K.
         const n_embd_v = if (v_cur) |t| t.ne[0] else v_mla.?.ne[0];
-        const v: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_view_4d(ctx, k, n_embd_v, k.ne[1], k.ne[2], k.ne[3], k.nb[1], k.nb[2], k.nb[3], 0);
+        const v: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, k, n_embd_v, k.ne[1], k.ne[2], k.ne[3], k.nb[1], k.nb[2], k.nb[3], 0);
 
         var cur = self.buildAttnMha(q, k, v, kq_mask_top_k, null, kq_b, null, sinks, v_mla, top_k.ne[0], kq_scale, il);
         self.cb(cur, "kqv_out", il);
 
         if (wo) |w| cur = self.buildLoraMm(w, cur);
 
-        if (wo_b) |b| cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
+        if (wo_b) |b| cur = ggml.ops.ggml_add(ctx, cur, b);
 
         return cur;
     }
@@ -4733,7 +4734,7 @@ pub const Builder = struct {
     /// Ports `llm_graph_context`'s `build_inp_cross_embd` (llama-graph.cpp:3125
     /// @1579b0254): the encoder's output when there is one, else a tensor
     /// of its worst-case shape.
-    pub fn buildInpCrossEmbd(self: *const Builder) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpCrossEmbd(self: *const Builder) *ggml.types.ggml_tensor {
         const cross = self.cross.?;
         const inp = std.heap.c_allocator.create(InpCrossEmbd) catch oom();
         inp.* = .{ .cross = cross };
@@ -4744,9 +4745,9 @@ pub const Builder = struct {
         const n_embd: i64 = if (have) cross.n_embd else self.hparams.nEmbdInp();
         const n_enc: i64 = if (have) cross.n_enc else self.hparams.n_ctx_train;
 
-        const cur: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx0, mod.impl.llama_c.GGML_TYPE_F32, n_embd, n_enc);
-        mod.impl.llama_c.ggml_set_input(cur);
-        _ = mod.impl.llama_c.ggml_set_name(cur, "cross_embd");
+        const cur: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx0, ggml.types.GGML_TYPE_F32, n_embd, n_enc);
+        ggml.ops.ggml_set_input(cur);
+        _ = ggml.context.ggml_set_name(cur, "cross_embd");
         inp.cross_embd = cur;
 
         _ = self.res.addInput(InpCrossEmbd, inp);
@@ -4755,13 +4756,13 @@ pub const Builder = struct {
     }
 
     /// Ports `llm_graph_context`'s `build_inp_pos_bucket_enc` (llama-graph.cpp:3150 @1579b0254).
-    pub fn buildInpPosBucketEnc(self: *const Builder) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpPosBucketEnc(self: *const Builder) *ggml.types.ggml_tensor {
         const inp = std.heap.c_allocator.create(InpPosBucket) catch oom();
         inp.* = .{ .hparams = self.hparams };
 
-        const cur: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, self.n_tokens, self.n_tokens);
-        mod.impl.llama_c.ggml_set_input(cur);
-        _ = mod.impl.llama_c.ggml_set_name(cur, "pos_bucket_enc");
+        const cur: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx0, ggml.types.GGML_TYPE_I32, self.n_tokens, self.n_tokens);
+        ggml.ops.ggml_set_input(cur);
+        _ = ggml.context.ggml_set_name(cur, "pos_bucket_enc");
         inp.pos_bucket = cur;
 
         _ = self.res.addInput(InpPosBucket, inp);
@@ -4770,7 +4771,7 @@ pub const Builder = struct {
     }
 
     /// Ports `llm_graph_context`'s `build_inp_pos_bucket_dec` (llama-graph.cpp:3164 @1579b0254).
-    pub fn buildInpPosBucketDec(self: *const Builder) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildInpPosBucketDec(self: *const Builder) *ggml.types.ggml_tensor {
         const mctx_cur = self.mctx.?.cast(mod.kv_cache.KvCacheContext);
 
         const inp = std.heap.c_allocator.create(InpPosBucketKv) catch oom();
@@ -4778,9 +4779,9 @@ pub const Builder = struct {
 
         const n_kv: i64 = mctx_cur.getNKv();
 
-        const cur: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, n_kv, self.n_tokens);
-        mod.impl.llama_c.ggml_set_input(cur);
-        _ = mod.impl.llama_c.ggml_set_name(cur, "pos_bucket_dec");
+        const cur: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx0, ggml.types.GGML_TYPE_I32, n_kv, self.n_tokens);
+        ggml.ops.ggml_set_input(cur);
+        _ = ggml.context.ggml_set_name(cur, "pos_bucket_dec");
         inp.pos_bucket = cur;
 
         _ = self.res.addInput(InpPosBucketKv, inp);
@@ -4791,16 +4792,16 @@ pub const Builder = struct {
     /// Ports `llm_graph_context`'s `build_pos_bias` (llama-graph.cpp:3182
     /// @1579b0254): the learned bias of each relative-position bucket, as
     /// a `[n_kv, n_tokens, n_head]` attention bias.
-    pub fn buildPosBias(self: *const Builder, pos_bucket: *mod.impl.llama_c.ggml_tensor, attn_rel_b: *mod.impl.llama_c.ggml_tensor) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildPosBias(self: *const Builder, pos_bucket: *ggml.types.ggml_tensor, attn_rel_b: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
-        const pos_bucket_1d: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_reshape_1d(ctx, pos_bucket, pos_bucket.ne[0] * pos_bucket.ne[1]);
+        const pos_bucket_1d: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_1d(ctx, pos_bucket, pos_bucket.ne[0] * pos_bucket.ne[1]);
         self.cb(pos_bucket_1d, "pos_bucket_1d", -1);
 
-        var pos_bias: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_get_rows(ctx, attn_rel_b, pos_bucket_1d);
+        var pos_bias: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx, attn_rel_b, pos_bucket_1d);
 
-        pos_bias = mod.impl.llama_c.ggml_reshape_3d(ctx, pos_bias, pos_bias.ne[0], pos_bucket.ne[0], pos_bucket.ne[1]);
-        pos_bias = mod.impl.llama_c.ggml_permute(ctx, pos_bias, 2, 0, 1, 3);
-        pos_bias = mod.impl.llama_c.ggml_cont(ctx, pos_bias);
+        pos_bias = ggml.ops.ggml_reshape_3d(ctx, pos_bias, pos_bias.ne[0], pos_bucket.ne[0], pos_bucket.ne[1]);
+        pos_bias = ggml.ops.ggml_permute(ctx, pos_bias, 2, 0, 1, 3);
+        pos_bias = ggml.ops.ggml_cont(ctx, pos_bias);
 
         self.cb(pos_bias, "pos_bias", -1);
 
@@ -4816,10 +4817,10 @@ pub const Builder = struct {
         const n_enc: i32 = if (cross.v_embd.items.len != 0) @intCast(cross.n_enc) else @intCast(self.hparams.n_ctx_train);
 
         // Flash attention needs an F16 mask.
-        const type_mask: mod.impl.llama_c.enum_ggml_type = if (self.cparams.flash_attn) mod.impl.llama_c.GGML_TYPE_F16 else mod.impl.llama_c.GGML_TYPE_F32;
+        const type_mask: ggml.types.ggml_type = if (self.cparams.flash_attn) ggml.types.GGML_TYPE_F16 else ggml.types.GGML_TYPE_F32;
 
-        inp.cross_attn_mask.raw = mod.impl.llama_c.ggml_new_tensor_4d(self.ctx0, type_mask, n_enc, self.n_tokens, 1, 1);
-        mod.impl.llama_c.ggml_set_input(inp.cross_attn_mask.raw);
+        inp.cross_attn_mask.raw = ggml.context.ggml_new_tensor_4d(self.ctx0, type_mask, n_enc, self.n_tokens, 1, 1);
+        ggml.ops.ggml_set_input(inp.cross_attn_mask.raw.?);
 
         return self.res.addInput(InpAttnCross, inp);
     }
@@ -4830,22 +4831,22 @@ pub const Builder = struct {
     fn buildAttnCross(
         self: *const Builder,
         inp: *InpAttnCross,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur: *mod.impl.llama_c.ggml_tensor,
-        k_cur: *mod.impl.llama_c.ggml_tensor,
-        v_cur: *mod.impl.llama_c.ggml_tensor,
-        kq_b: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur: *ggml.types.ggml_tensor,
+        k_cur: *ggml.types.ggml_tensor,
+        v_cur: *ggml.types.ggml_tensor,
+        kq_b: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         // Added together so they are not reordered, which reduces the
         // number of splits.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, q_cur);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, k_cur);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, v_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, q_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, k_cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, v_cur);
 
         const kq_mask = inp.cross_attn_mask.raw;
         const kv_rows = inp.cross_attn_mask.rows;
@@ -4859,7 +4860,7 @@ pub const Builder = struct {
 
         if (wo) |w| cur = self.buildLoraMm(w, cur);
 
-        if (wo_b) |b| cur = mod.impl.llama_c.ggml_add(self.ctx0, cur, b);
+        if (wo_b) |b| cur = ggml.ops.ggml_add(self.ctx0, cur, b);
 
         return cur;
     }
@@ -4909,17 +4910,17 @@ pub const Builder = struct {
     fn buildAttnKvIswa(
         self: *const Builder,
         inp: *InpAttnKvIswa,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur: *mod.impl.llama_c.ggml_tensor,
-        k_cur: ?*mod.impl.llama_c.ggml_tensor,
-        v_cur: ?*mod.impl.llama_c.ggml_tensor,
-        kq_b: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur: *ggml.types.ggml_tensor,
+        k_cur: ?*ggml.types.ggml_tensor,
+        v_cur: ?*ggml.types.ggml_tensor,
+        kq_b: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         const is_swa = self.hparams.isSwa(@intCast(il));
 
         const kq_mask = if (is_swa) inp.self_attn_mask_swa.raw else inp.self_attn_mask.raw;
@@ -4939,20 +4940,20 @@ pub const Builder = struct {
     fn buildAttnIswaImpl(
         self: *const Builder,
         inp: *InpAttnKvIswa,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur_: *mod.impl.llama_c.ggml_tensor,
-        k_cur_: ?*mod.impl.llama_c.ggml_tensor,
-        v_cur_: ?*mod.impl.llama_c.ggml_tensor,
-        kq_mask: ?*mod.impl.llama_c.ggml_tensor,
-        kv_rows: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur_: *ggml.types.ggml_tensor,
+        k_cur_: ?*ggml.types.ggml_tensor,
+        v_cur_: ?*ggml.types.ggml_tensor,
+        kq_mask: ?*ggml.types.ggml_tensor,
+        kv_rows: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-        bias: ?*mod.impl.llama_c.ggml_tensor,
-        bias_idxs: ?*mod.impl.llama_c.ggml_tensor,
-    ) *mod.impl.llama_c.ggml_tensor {
+        bias: ?*ggml.types.ggml_tensor,
+        bias_idxs: ?*ggml.types.ggml_tensor,
+    ) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         const is_swa = self.hparams.isSwa(@intCast(il));
         var q_cur = q_cur_;
@@ -4978,9 +4979,9 @@ pub const Builder = struct {
 
         // Added together so they are not reordered, which reduces the
         // number of splits.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, q_cur);
-        if (k_cur) |k| mod.impl.llama_c.ggml_build_forward_expand(self.gf, k);
-        if (v_cur) |v| mod.impl.llama_c.ggml_build_forward_expand(self.gf, v);
+        ggml.graph.ggml_build_forward_expand(self.gf, q_cur);
+        if (k_cur) |k| ggml.graph.ggml_build_forward_expand(self.gf, k);
+        if (v_cur) |v| ggml.graph.ggml_build_forward_expand(self.gf, v);
 
         // The whole sequence fits the batch in training.
         const use_kv_cur = self.cparams.training and k_cur != null and v_cur != null;
@@ -4994,13 +4995,13 @@ pub const Builder = struct {
         if (store_kv) {
             if (k_cur) |k| {
                 const k_idxs = if (is_swa) inp.getKIdxsSwa() else inp.getKIdxs();
-                mod.impl.llama_c.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, k, k_idxs, il));
+                ggml.graph.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, k, k_idxs, il));
             }
         }
         if (store_kv) {
             if (v_cur) |v| {
                 const v_idxs = if (is_swa) inp.getVIdxsSwa() else inp.getVIdxs();
-                mod.impl.llama_c.ggml_build_forward_expand(self.gf, mctx_cur.cpyV(ctx, v, v_idxs, il));
+                ggml.graph.ggml_build_forward_expand(self.gf, mctx_cur.cpyV(ctx, v, v_idxs, il));
             }
         }
 
@@ -5015,7 +5016,7 @@ pub const Builder = struct {
 
         if (wo) |w| cur = self.buildLoraMm(w, cur);
 
-        if (wo_b) |b| cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
+        if (wo_b) |b| cur = ggml.ops.ggml_add(ctx, cur, b);
 
         return cur;
     }
@@ -5057,17 +5058,17 @@ pub const Builder = struct {
     fn buildAttnKIswa(
         self: *const Builder,
         inp: *InpAttnKIswa,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur_: *mod.impl.llama_c.ggml_tensor,
-        k_cur_: ?*mod.impl.llama_c.ggml_tensor,
-        v_cur: *mod.impl.llama_c.ggml_tensor,
-        kq_b: ?*mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
-        v_mla: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur_: *ggml.types.ggml_tensor,
+        k_cur_: ?*ggml.types.ggml_tensor,
+        v_cur: *ggml.types.ggml_tensor,
+        kq_b: ?*ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
+        v_mla: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         const ctx = self.ctx0;
         const is_swa = self.hparams.isSwa(@intCast(il));
         var q_cur = q_cur_;
@@ -5083,8 +5084,8 @@ pub const Builder = struct {
 
         // Added together so they are not reordered, which reduces the
         // number of splits.
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, q_cur);
-        if (k_cur) |k| mod.impl.llama_c.ggml_build_forward_expand(self.gf, k);
+        ggml.graph.ggml_build_forward_expand(self.gf, q_cur);
+        if (k_cur) |k| ggml.graph.ggml_build_forward_expand(self.gf, k);
 
         const mctx_iswa = inp.mctx;
         const mctx_cur = if (is_swa) mctx_iswa.getSwa() else mctx_iswa.getBase();
@@ -5092,7 +5093,7 @@ pub const Builder = struct {
         // Store to the KV cache, where there is anything to store.
         if (k_cur) |k| {
             const k_idxs = if (is_swa) inp.getKIdxsSwa() else inp.getKIdxs();
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, k, k_idxs, il));
+            ggml.graph.ggml_build_forward_expand(self.gf, mctx_cur.cpyK(ctx, k, k_idxs, il));
         }
 
         const kq_mask = if (is_swa) inp.self_attn_mask_swa.raw else inp.self_attn_mask.raw;
@@ -5101,7 +5102,7 @@ pub const Builder = struct {
         // MLA-style attention: the cached K is used as V.
         const q = q_cur;
         const k = mctx_cur.getK(ctx, il);
-        const v: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_view_4d(ctx, k, v_cur.ne[0], k.ne[1], k.ne[2], k.ne[3], k.nb[1], k.nb[2], k.nb[3], 0);
+        const v: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, k, v_cur.ne[0], k.ne[1], k.ne[2], k.ne[3], k.nb[1], k.nb[2], k.nb[3], 0);
 
         var cur = self.buildAttnMha(q, k, v, kq_mask, kv_rows, kq_b, null, sinks, v_mla, 0, kq_scale, il);
         self.cb(cur, "kqv_out", il);
@@ -5110,7 +5111,7 @@ pub const Builder = struct {
 
         if (wo) |w| cur = self.buildLoraMm(w, cur);
 
-        if (wo_b) |b| cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
+        if (wo_b) |b| cur = ggml.ops.ggml_add(ctx, cur, b);
 
         return cur;
     }
@@ -5153,9 +5154,9 @@ pub const Builder = struct {
     /// (llama-graph.cpp:4190 @1579b0254).
     pub fn buildRsRaw(
         self: *const Builder,
-        s: *mod.impl.llama_c.ggml_tensor,
-        state_copy: *mod.impl.llama_c.ggml_tensor,
-        state_copy_main: *mod.impl.llama_c.ggml_tensor,
+        s: *ggml.types.ggml_tensor,
+        state_copy: *ggml.types.ggml_tensor,
+        state_copy_main: *ggml.types.ggml_tensor,
         state_size: i32,
         n_seqs: i32,
         n_rs: u32,
@@ -5165,16 +5166,16 @@ pub const Builder = struct {
         get_state_rows: ?GetRowsFn,
         in_place: bool,
         from_cache: bool,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         _ = rs_size;
         const ctx = self.ctx0;
-        const states = mod.impl.llama_c.ggml_reshape_2d(ctx, s, state_size, s.ne[1]);
+        const states = ggml.ops.ggml_reshape_2d(ctx, s, state_size, s.ne[1]);
 
         // Clear one state, which is then copied to the others cleared; a
         // no-op when the view is zero-sized.
         const has_zero: i64 = @intFromBool(rs_zero >= 0);
-        const state_zero = mod.impl.llama_c.ggml_view_1d(ctx, states, state_size * has_zero, @as(usize, @intCast(@as(i64, rs_zero) * has_zero)) * states.*.nb[1]);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, mod.impl.llama_c.ggml_fill_inplace(ctx, state_zero, 0.0));
+        const state_zero = ggml.ops.ggml_view_1d(ctx, states, state_size * has_zero, @as(usize, @intCast(@as(i64, rs_zero) * has_zero)) * states.*.nb[1]);
+        ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_fill_inplace(ctx, state_zero, 0.0));
 
         // Copy states, the destinations all between rs_head and rs_head +
         // n_rs: one gather of states j0..n_rs (the C++'s `i0`; the
@@ -5182,36 +5183,36 @@ pub const Builder = struct {
         // covers every split. {state_size, rs_size} -> {state_size, n_rs - j0}
         const j0: i64 = @as(i64, n_rs) - state_copy.ne[0];
 
-        const states_all = mod.impl.llama_c.ggml_get_rows(ctx, states, state_copy);
+        const states_all = ggml.ops.ggml_get_rows(ctx, states, state_copy);
 
-        var output_states: *mod.impl.llama_c.ggml_tensor = undefined;
+        var output_states: *ggml.types.ggml_tensor = undefined;
         if (get_state_rows) |g| {
             output_states = g.call(ctx, states, state_copy_main);
         } else if (!from_cache) {
             // rollback snapshots: the states are never in place, so the
             // readers read the gathered states directly
-            output_states = mod.impl.llama_c.ggml_view_2d(ctx, states_all, state_size, n_seqs, states_all.*.nb[1], 0);
+            output_states = ggml.ops.ggml_view_2d(ctx, states_all, state_size, n_seqs, states_all.*.nb[1], 0);
         } else {
             // move the gathered states into their cells, the readers then
             // read them from the cache; when the states are already in place
             // the gather and the move have no rows, so the graph only changes
             // in size
             const n_move: i64 = if (in_place) 0 else n_seqs;
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, mod.impl.llama_c.ggml_cpy(
+            ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_cpy(
                 ctx,
-                mod.impl.llama_c.ggml_view_2d(ctx, states_all, state_size, n_move, states_all.*.nb[1], 0),
-                mod.impl.llama_c.ggml_view_2d(ctx, states, state_size, n_move, states.*.nb[1], @as(usize, rs_head) * states.*.nb[1]),
+                ggml.ops.ggml_view_2d(ctx, states_all, state_size, n_move, states_all.*.nb[1], 0),
+                ggml.ops.ggml_view_2d(ctx, states, state_size, n_move, states.*.nb[1], @as(usize, rs_head) * states.*.nb[1]),
             ));
             // view of the cache: all readers must run after the move and
             // before the new states are stored over it
-            output_states = mod.impl.llama_c.ggml_view_2d(ctx, states, state_size, n_seqs, states.*.nb[1], @as(usize, rs_head) * states.*.nb[1]);
+            output_states = ggml.ops.ggml_view_2d(ctx, states, state_size, n_seqs, states.*.nb[1], @as(usize, rs_head) * states.*.nb[1]);
         }
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, output_states);
+        ggml.graph.ggml_build_forward_expand(self.gf, output_states);
 
         // Copy the extra states, which will not change further (between
         // n_seqs and n_rs).
-        const states_extra = mod.impl.llama_c.ggml_view_2d(ctx, states_all, state_size, @as(i64, n_rs) - n_seqs, states_all.*.nb[1], @as(usize, @bitCast(@as(i64, n_seqs) - j0)) *% states_all.*.nb[1]);
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, mod.impl.llama_c.ggml_cpy(ctx, states_extra, mod.impl.llama_c.ggml_view_2d(ctx, s, state_size, @as(i64, n_rs) - n_seqs, s.nb[1], (@as(usize, rs_head) + @as(usize, @intCast(n_seqs))) * s.nb[1])));
+        const states_extra = ggml.ops.ggml_view_2d(ctx, states_all, state_size, @as(i64, n_rs) - n_seqs, states_all.*.nb[1], @as(usize, @bitCast(@as(i64, n_seqs) - j0)) *% states_all.*.nb[1]);
+        ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_cpy(ctx, states_extra, ggml.ops.ggml_view_2d(ctx, s, state_size, @as(i64, n_rs) - n_seqs, s.nb[1], (@as(usize, rs_head) + @as(usize, @intCast(n_seqs))) * s.nb[1])));
 
         return output_states;
     }
@@ -5227,16 +5228,16 @@ pub const Builder = struct {
         inp.* = .{ .mctx = mctx_cur };
         const n_rs: i64 = mctx_cur.getNRs();
         const n_seqs: i64 = self.ubatch.n_seqs;
-        inp.s_copy = mod.impl.llama_c.ggml_new_tensor_1d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, n_rs);
-        mod.impl.llama_c.ggml_set_input(inp.s_copy);
-        _ = mod.impl.llama_c.ggml_set_name(inp.s_copy, "rs_s_copy");
-        inp.s_copy_main = mod.impl.llama_c.ggml_view_1d(self.ctx0, inp.s_copy, n_seqs, 0);
-        inp.s_copy_tail = mod.impl.llama_c.ggml_view_1d(self.ctx0, inp.s_copy, n_rs - 1, inp.s_copy.?.nb[0]);
+        inp.s_copy = ggml.context.ggml_new_tensor_1d(self.ctx0, ggml.types.GGML_TYPE_I32, n_rs);
+        ggml.ops.ggml_set_input(inp.s_copy.?);
+        _ = ggml.context.ggml_set_name(inp.s_copy.?, "rs_s_copy");
+        inp.s_copy_main = ggml.ops.ggml_view_1d(self.ctx0, inp.s_copy.?, n_seqs, 0);
+        inp.s_copy_tail = ggml.ops.ggml_view_1d(self.ctx0, inp.s_copy.?, n_rs - 1, inp.s_copy.?.nb[0]);
         inp.head = mctx_cur.getHead();
         inp.rs_z = mctx_cur.getRsZ();
 
         inp.rs_in_place = mctx_cur.getRsInPlace();
-        inp.s_copy_rows = mod.impl.llama_c.ggml_view_1d(self.ctx0, inp.s_copy, if (inp.rs_in_place) 0 else n_rs, 0);
+        inp.s_copy_rows = ggml.ops.ggml_view_1d(self.ctx0, inp.s_copy.?, if (inp.rs_in_place) 0 else n_rs, 0);
 
         inp.has_rep = mctx_cur.getRsReplay();
         if (inp.has_rep) {
@@ -5248,24 +5249,24 @@ pub const Builder = struct {
             inp.n_conv = @max(n_conv_r, n_conv_p);
             inp.n_pend = cparams.n_rs_seq +% 1;
 
-            const rep_cols: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, inp.n_conv, n_seqs);
+            const rep_cols: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx0, ggml.types.GGML_TYPE_I32, inp.n_conv, n_seqs);
             inp.rep_cols = rep_cols;
-            mod.impl.llama_c.ggml_set_input(rep_cols);
-            _ = mod.impl.llama_c.ggml_set_name(rep_cols, "rs_rep_cols");
+            ggml.ops.ggml_set_input(rep_cols);
+            _ = ggml.context.ggml_set_name(rep_cols, "rs_rep_cols");
 
             // the `win` lambda: the first n columns of rep_cols
             const Win = struct {
-                fn f(ctx: *mod.impl.llama_c.ggml_context, cols: *mod.impl.llama_c.ggml_tensor, n_conv: i64, n_s: i64, n: i64) *mod.impl.llama_c.ggml_tensor {
-                    return if (n == n_conv) cols else mod.impl.llama_c.ggml_view_2d(ctx, cols, n, n_s, cols.nb[1], 0);
+                fn f(ctx: *ggml.types.ggml_context, cols: *ggml.types.ggml_tensor, n_conv: i64, n_s: i64, n: i64) *ggml.types.ggml_tensor {
+                    return if (n == n_conv) cols else ggml.ops.ggml_view_2d(ctx, cols, n, n_s, cols.nb[1], 0);
                 }
             };
 
             inp.rep_cols_r = Win.f(self.ctx0, rep_cols, inp.n_conv, n_seqs, n_conv_r);
             inp.rep_cols_p = if (n_conv_p > 0) Win.f(self.ctx0, rep_cols, inp.n_conv, n_seqs, n_conv_p) else null;
 
-            inp.rep_n = mod.impl.llama_c.ggml_new_tensor_1d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, n_seqs);
-            mod.impl.llama_c.ggml_set_input(inp.rep_n);
-            _ = mod.impl.llama_c.ggml_set_name(inp.rep_n, "rs_rep_n");
+            inp.rep_n = ggml.context.ggml_new_tensor_1d(self.ctx0, ggml.types.GGML_TYPE_I32, n_seqs);
+            ggml.ops.ggml_set_input(inp.rep_n.?);
+            _ = ggml.context.ggml_set_name(inp.rep_n.?, "rs_rep_n");
         }
 
         return inp;
@@ -5278,7 +5279,7 @@ pub const Builder = struct {
     }
 
     /// `build_rs` over an input with `gathered` at its default, false.
-    pub fn buildRs(self: *const Builder, inp: *const InpRs, s: *mod.impl.llama_c.ggml_tensor, state_size: i32, n_seqs: i32, get_state_rows: ?GetRowsFn) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildRs(self: *const Builder, inp: *const InpRs, s: *ggml.types.ggml_tensor, state_size: i32, n_seqs: i32, get_state_rows: ?GetRowsFn) *ggml.types.ggml_tensor {
         return self.buildRsGathered(inp, s, state_size, n_seqs, get_state_rows, false);
     }
 
@@ -5293,7 +5294,7 @@ pub const Builder = struct {
     /// The returned states can be a view of the cache, so callers must
     /// expand every reader of them before the store into `s`, and call it
     /// once per state tensor per graph.
-    pub fn buildRsGathered(self: *const Builder, inp: *const InpRs, s: *mod.impl.llama_c.ggml_tensor, state_size: i32, n_seqs: i32, get_state_rows: ?GetRowsFn, gathered: bool) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildRsGathered(self: *const Builder, inp: *const InpRs, s: *ggml.types.ggml_tensor, state_size: i32, n_seqs: i32, get_state_rows: ?GetRowsFn, gathered: bool) *ggml.types.ggml_tensor {
         const kv_state = inp.mctx;
 
         const in_place = inp.rs_in_place and get_state_rows == null and !gathered;
@@ -5302,7 +5303,7 @@ pub const Builder = struct {
         // stable
         const from_cache = !gathered and !kv_state.getRsSnapshots();
         // the states are read from the cache, the gather is F32
-        mod.impl.assert(get_state_rows != null or !from_cache or s.type == mod.impl.llama_c.GGML_TYPE_F32, "llama-graph.cpp", 4322, "get_state_rows || !from_cache || s->type == GGML_TYPE_F32");
+        mod.impl.assert(get_state_rows != null or !from_cache or s.type == ggml.types.GGML_TYPE_F32, "llama-graph.cpp", 4322, "get_state_rows || !from_cache || s->type == GGML_TYPE_F32");
 
         const state_copy = if (get_state_rows != null) inp.s_copy_tail.? else if (from_cache) inp.s_copy_rows.? else inp.s_copy.?;
         return self.buildRsRaw(s, state_copy, inp.s_copy_main.?, state_size, n_seqs, kv_state.getNRs(), kv_state.getHead(), kv_state.getSize(), kv_state.getRsZ(), get_state_rows, in_place, from_cache);
@@ -5313,7 +5314,7 @@ pub const Builder = struct {
     /// `n_cols` columns of `conv_x` `{n_cols + n_seq_tokens, channels,
     /// n_seqs}`, at byte offset `offs` of each row of `s`, and with
     /// `n_rs_seq > 0` once per rollback slot of this ubatch.
-    pub fn buildConvStateStore(self: *const Builder, inp: *const InpRs, s: *mod.impl.llama_c.ggml_tensor, conv_x: *mod.impl.llama_c.ggml_tensor, n_cols: i64, offs: usize) void {
+    pub fn buildConvStateStore(self: *const Builder, inp: *const InpRs, s: *ggml.types.ggml_tensor, conv_x: *ggml.types.ggml_tensor, n_cols: i64, offs: usize) void {
         const ctx = self.ctx0;
         const mctx_cur = inp.mctx;
 
@@ -5325,11 +5326,11 @@ pub const Builder = struct {
         const cell_offs: usize = @as(usize, mctx_cur.getHead()) * row_size + offs;
 
         if (self.cparams.n_rs_seq == 0) {
-            const last = mod.impl.llama_c.ggml_view_3d(ctx, conv_x, n_cols, channels, n_seqs, conv_x.nb[1], conv_x.nb[2], mod.impl.llama_c.ggml_row_size(conv_x.type, n));
+            const last = ggml.ops.ggml_view_3d(ctx, conv_x, n_cols, channels, n_seqs, conv_x.nb[1], conv_x.nb[2], ggml.types.ggml_row_size(conv_x.type, n));
 
-            const cell = mod.impl.llama_c.ggml_view_2d(ctx, s, n_cols * channels, n_seqs, row_size, cell_offs);
+            const cell = ggml.ops.ggml_view_2d(ctx, s, n_cols * channels, n_seqs, row_size, cell_offs);
 
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, mod.impl.llama_c.ggml_cpy(ctx, last, cell));
+            ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_cpy(ctx, last, cell));
             return;
         }
 
@@ -5345,28 +5346,28 @@ pub const Builder = struct {
         // each conv layer builds its own slot order {K-1, ..., 0}, on the
         // device of the layer, and takes its tail {Kw-1, ..., 0}; the size
         // K never depends on the ubatch, so the reserved graph covers them all
-        var s_slot_rev = mod.impl.llama_c.ggml_arange(ctx, 0.0, @floatFromInt(K), 1.0);
-        s_slot_rev = mod.impl.llama_c.ggml_scale_bias(ctx, s_slot_rev, -1.0, @floatFromInt(K - 1));
-        s_slot_rev = mod.impl.llama_c.ggml_cast(ctx, s_slot_rev, mod.impl.llama_c.GGML_TYPE_I32);
+        var s_slot_rev = ggml.ops.ggml_arange(ctx, 0.0, @floatFromInt(K), 1.0);
+        s_slot_rev = ggml.ops.ggml_scale_bias(ctx, s_slot_rev, -1.0, @floatFromInt(K - 1));
+        s_slot_rev = ggml.ops.ggml_cast(ctx, s_slot_rev, ggml.types.GGML_TYPE_I32);
         self.cb(s_slot_rev, "s_slot_rev", -1);
 
-        const slot_order = mod.impl.llama_c.ggml_view_1d(ctx, s_slot_rev, Kw, mod.impl.llama_c.ggml_row_size(mod.impl.llama_c.GGML_TYPE_I32, K - Kw));
+        const slot_order = ggml.ops.ggml_view_1d(ctx, s_slot_rev, Kw, ggml.types.ggml_row_size(ggml.types.GGML_TYPE_I32, K - Kw));
 
         // window w starts at column n - (Kw - 1) + w (ascending time) and is
         // rollback slot Kw - 1 - w; consecutive windows start one element
         // apart, so they overlap
-        const windows = mod.impl.llama_c.ggml_view_4d(ctx, conv_x, n_cols, Kw, channels, n_seqs, mod.impl.llama_c.ggml_element_size(conv_x), conv_x.nb[1], conv_x.nb[2], mod.impl.llama_c.ggml_row_size(conv_x.type, n - (Kw - 1)));
+        const windows = ggml.ops.ggml_view_4d(ctx, conv_x, n_cols, Kw, channels, n_seqs, ggml.types.ggml_element_size(conv_x), conv_x.nb[1], conv_x.nb[2], ggml.types.ggml_row_size(conv_x.type, n - (Kw - 1)));
 
         // [n_cols, slot, channel, seq] view of the cells of this ubatch
-        const slots = mod.impl.llama_c.ggml_view_4d(ctx, s, n_cols, K, channels, n_seqs, @as(usize, mctx_cur.getSize()) * row_size, mod.impl.llama_c.ggml_row_size(s.type, n_cols), row_size, cell_offs);
+        const slots = ggml.ops.ggml_view_4d(ctx, s, n_cols, K, channels, n_seqs, @as(usize, mctx_cur.getSize()) * row_size, ggml.types.ggml_row_size(s.type, n_cols), row_size, cell_offs);
 
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, mod.impl.llama_c.ggml_set_rows(ctx, slots, windows, slot_order));
+        ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_set_rows(ctx, slots, windows, slot_order));
     }
 
     /// Ports `llm_graph_context`'s `build_rwkv_token_shift_load`
     /// (llama-graph.cpp:4394 @1579b0254): each sequence's token-shift
     /// state, `{n_embd, token_shift_count, n_seqs}`.
-    pub fn buildRwkvTokenShiftLoad(self: *const Builder, inp: *const InpRs, ubatch: *const mod.batch.Ubatch, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildRwkvTokenShiftLoad(self: *const Builder, inp: *const InpRs, ubatch: *const mod.batch.Ubatch, il: c_int) *ggml.types.ggml_tensor {
         const mctx_cur = self.mctx.?.cast(mod.memory_recurrent.RecurrentContext);
         const token_shift_count: i64 = self.hparams.token_shift_count;
         const n_seqs: i64 = ubatch.n_seqs;
@@ -5375,7 +5376,7 @@ pub const Builder = struct {
 
         var token_shift = self.buildRs(inp, token_shift_all, @intCast(self.hparams.nEmbdR()), @intCast(n_seqs), null);
 
-        token_shift = mod.impl.llama_c.ggml_reshape_3d(self.ctx0, token_shift, self.hparams.n_embd, token_shift_count, n_seqs);
+        token_shift = ggml.ops.ggml_reshape_3d(self.ctx0, token_shift, self.hparams.n_embd, token_shift_count, n_seqs);
 
         return token_shift;
     }
@@ -5383,7 +5384,7 @@ pub const Builder = struct {
     /// Ports `llm_graph_context`'s `build_rwkv_token_shift_store`
     /// (llama-graph.cpp:4415 @1579b0254): the copy of the new token-shift
     /// state into the sequences' cells, for the caller to expand.
-    pub fn buildRwkvTokenShiftStore(self: *const Builder, token_shift: *mod.impl.llama_c.ggml_tensor, ubatch: *const mod.batch.Ubatch, il: c_int) *mod.impl.llama_c.ggml_tensor {
+    pub fn buildRwkvTokenShiftStore(self: *const Builder, token_shift: *ggml.types.ggml_tensor, ubatch: *const mod.batch.Ubatch, il: c_int) *ggml.types.ggml_tensor {
         const mctx_cur = self.mctx.?.cast(mod.memory_recurrent.RecurrentContext);
         const token_shift_count: i64 = self.hparams.token_shift_count;
         const n_embd: i64 = self.hparams.n_embd;
@@ -5392,10 +5393,10 @@ pub const Builder = struct {
         const r_l = mctx_cur.getRL(il);
         const n_embd_r: usize = self.hparams.nEmbdR();
 
-        return mod.impl.llama_c.ggml_cpy(
+        return ggml.ops.ggml_cpy(
             self.ctx0,
-            mod.impl.llama_c.ggml_view_1d(self.ctx0, token_shift, n_embd * n_seqs * token_shift_count, 0),
-            mod.impl.llama_c.ggml_view_1d(self.ctx0, r_l, @as(i64, @intCast(n_embd_r)) * n_seqs, n_embd_r * kv_head * mod.impl.llama_c.ggml_element_size(r_l)),
+            ggml.ops.ggml_view_1d(self.ctx0, token_shift, n_embd * n_seqs * token_shift_count, 0),
+            ggml.ops.ggml_view_1d(self.ctx0, r_l, @as(i64, @intCast(n_embd_r)) * n_seqs, n_embd_r * kv_head * ggml.types.ggml_element_size(r_l)),
         );
     }
 
@@ -5498,15 +5499,15 @@ pub const Builder = struct {
         const inp = std.heap.c_allocator.create(InpMemHybridIswaRel) catch oom();
         inp.* = .{ .inp_attn = inp_attn, .inp_rs = inp_rs, .extent = extent, .extent_swa = extent_swa, .cparams = self.cparams.*, .mctx = mctx_cur };
 
-        const rel_pos: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, attn_ctx.getBase().getNKv(), self.ubatch.n_tokens);
+        const rel_pos: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx0, ggml.types.GGML_TYPE_I32, attn_ctx.getBase().getNKv(), self.ubatch.n_tokens);
         inp.self_rel_pos = rel_pos;
-        mod.impl.llama_c.ggml_set_input(rel_pos);
-        _ = mod.impl.llama_c.ggml_set_name(rel_pos, "attn_inp_rel_pos");
+        ggml.ops.ggml_set_input(rel_pos);
+        _ = ggml.context.ggml_set_name(rel_pos, "attn_inp_rel_pos");
 
-        const rel_pos_swa: *mod.impl.llama_c.ggml_tensor = mod.impl.llama_c.ggml_new_tensor_2d(self.ctx0, mod.impl.llama_c.GGML_TYPE_I32, attn_ctx.getSwa().getNKv(), self.ubatch.n_tokens);
+        const rel_pos_swa: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_2d(self.ctx0, ggml.types.GGML_TYPE_I32, attn_ctx.getSwa().getNKv(), self.ubatch.n_tokens);
         inp.self_rel_pos_swa = rel_pos_swa;
-        mod.impl.llama_c.ggml_set_input(rel_pos_swa);
-        _ = mod.impl.llama_c.ggml_set_name(rel_pos_swa, "attn_inp_rel_pos_swa");
+        ggml.ops.ggml_set_input(rel_pos_swa);
+        _ = ggml.context.ggml_set_name(rel_pos_swa, "attn_inp_rel_pos_swa");
 
         return self.res.addInput(InpMemHybridIswaRel, inp);
     }
@@ -5527,16 +5528,16 @@ pub const Builder = struct {
     pub fn buildAttnIswaRel(
         self: *const Builder,
         inp: *InpMemHybridIswaRel,
-        wo: ?*mod.impl.llama_c.ggml_tensor,
-        wo_b: ?*mod.impl.llama_c.ggml_tensor,
-        q_cur: *mod.impl.llama_c.ggml_tensor,
-        k_cur: ?*mod.impl.llama_c.ggml_tensor,
-        v_cur: ?*mod.impl.llama_c.ggml_tensor,
-        bias: *mod.impl.llama_c.ggml_tensor,
-        sinks: ?*mod.impl.llama_c.ggml_tensor,
+        wo: ?*ggml.types.ggml_tensor,
+        wo_b: ?*ggml.types.ggml_tensor,
+        q_cur: *ggml.types.ggml_tensor,
+        k_cur: ?*ggml.types.ggml_tensor,
+        v_cur: ?*ggml.types.ggml_tensor,
+        bias: *ggml.types.ggml_tensor,
+        sinks: ?*ggml.types.ggml_tensor,
         kq_scale: f32,
         il: c_int,
-    ) *mod.impl.llama_c.ggml_tensor {
+    ) *ggml.types.ggml_tensor {
         const is_swa = self.hparams.isSwa(@intCast(il));
 
         const inp_attn = inp.getAttn();
@@ -5563,7 +5564,7 @@ pub const Builder = struct {
     // Pooling, sampling, dense output
 
     /// Ports `llm_graph_context`'s `build_dense_out` (llama-graph.cpp:4561 @1579b0254).
-    pub fn buildDenseOut(self: *const Builder, dense_2: ?*mod.impl.llama_c.ggml_tensor, dense_2_b: ?*mod.impl.llama_c.ggml_tensor, dense_3: ?*mod.impl.llama_c.ggml_tensor) void {
+    pub fn buildDenseOut(self: *const Builder, dense_2: ?*ggml.types.ggml_tensor, dense_2_b: ?*ggml.types.ggml_tensor, dense_3: ?*ggml.types.ggml_tensor) void {
         if (!self.cparams.embeddings or !(dense_2 != null or dense_2_b != null or dense_3 != null)) return;
         var cur = if (self.res.t_embd_pooled) |t| t else self.res.t_embd;
         mod.impl.assert(cur != null, "llama-graph.cpp", 4569, "cur != nullptr && \"missing t_embd_pooled/t_embd\"");
@@ -5571,22 +5572,22 @@ pub const Builder = struct {
         const is_span = cur == self.res.t_embd_span;
 
         if (dense_2) |d| cur = self.buildLoraMm(d, cur.?);
-        if (dense_2_b) |b| cur = mod.impl.llama_c.ggml_add(self.ctx0, cur, b);
+        if (dense_2_b) |b| cur = ggml.ops.ggml_add(self.ctx0, cur.?, b);
         if (dense_3) |d| cur = self.buildLoraMm(d, cur.?);
         self.cb(cur.?, "result_embd_pooled", -1);
         self.res.t_embd_pooled = cur;
         if (is_span) {
             self.res.t_embd_span = cur;
         }
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, cur.?);
     }
 
     /// Ports `llm_graph_context`'s `build_pooling` (llama-graph.cpp:4591 @1579b0254).
-    pub fn buildPooling(self: *const Builder, cls: ?*mod.impl.llama_c.ggml_tensor, cls_b: ?*mod.impl.llama_c.ggml_tensor, cls_out: ?*mod.impl.llama_c.ggml_tensor, cls_out_b: ?*mod.impl.llama_c.ggml_tensor, cls_norm: ?*mod.impl.llama_c.ggml_tensor) void {
+    pub fn buildPooling(self: *const Builder, cls: ?*ggml.types.ggml_tensor, cls_b: ?*ggml.types.ggml_tensor, cls_out: ?*ggml.types.ggml_tensor, cls_out_b: ?*ggml.types.ggml_tensor, cls_norm: ?*ggml.types.ggml_tensor) void {
         if (!self.cparams.embeddings) {
             // a graph without logits still computes t_embd, so that it is never empty
             if (self.res.t_logits == null and self.res.t_embd != null) {
-                mod.impl.llama_c.ggml_build_forward_expand(self.gf, self.res.t_embd);
+                ggml.graph.ggml_build_forward_expand(self.gf, self.res.t_embd.?);
             }
             return;
         }
@@ -5594,41 +5595,41 @@ pub const Builder = struct {
         const inp = self.res.t_embd;
         mod.impl.assert(inp != null, "llama-graph.cpp", 4619, "inp != nullptr && \"missing result_norm/result_embd tensor\"");
 
-        var cur: *mod.impl.llama_c.ggml_tensor = undefined;
+        var cur: *ggml.types.ggml_tensor = undefined;
         switch (self.pooling_type) {
-            mod.impl.llama_c.LLAMA_POOLING_TYPE_NONE => cur = inp.?,
-            mod.impl.llama_c.LLAMA_POOLING_TYPE_MEAN => {
+            mod.api.types.LLAMA_POOLING_TYPE_NONE => cur = inp.?,
+            mod.api.types.LLAMA_POOLING_TYPE_MEAN => {
                 const inp_mean = self.buildInpMean();
-                cur = mod.impl.llama_c.ggml_mul_mat(ctx, mod.impl.llama_c.ggml_cont(ctx, mod.impl.llama_c.ggml_transpose(ctx, inp)), inp_mean);
+                cur = ggml.ops.ggml_mul_mat(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, inp.?)), inp_mean);
             },
-            mod.impl.llama_c.LLAMA_POOLING_TYPE_CLS, mod.impl.llama_c.LLAMA_POOLING_TYPE_LAST => {
+            mod.api.types.LLAMA_POOLING_TYPE_CLS, mod.api.types.LLAMA_POOLING_TYPE_LAST => {
                 const inp_cls = self.buildInpCls();
-                cur = mod.impl.llama_c.ggml_get_rows(ctx, inp, inp_cls);
+                cur = ggml.ops.ggml_get_rows(ctx, inp.?, inp_cls);
             },
-            mod.impl.llama_c.LLAMA_POOLING_TYPE_RANK => {
+            mod.api.types.LLAMA_POOLING_TYPE_RANK => {
                 // ModernBERT with classifier_pooling = "mean" pools by the mean
                 // first, then applies the prediction head and classifier.
-                if (self.hparams.pooling_type_cls == mod.impl.llama_c.LLAMA_POOLING_TYPE_MEAN) {
+                if (self.hparams.pooling_type_cls == mod.api.types.LLAMA_POOLING_TYPE_MEAN) {
                     const inp_mean = self.buildInpMean();
-                    cur = mod.impl.llama_c.ggml_mul_mat(ctx, mod.impl.llama_c.ggml_cont(ctx, mod.impl.llama_c.ggml_transpose(ctx, inp)), inp_mean);
+                    cur = ggml.ops.ggml_mul_mat(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, inp.?)), inp_mean);
                 } else {
                     const inp_cls = self.buildInpCls();
-                    cur = mod.impl.llama_c.ggml_get_rows(ctx, inp, inp_cls);
+                    cur = ggml.ops.ggml_get_rows(ctx, inp.?, inp_cls);
                 }
                 // The classification head.
                 if (cls) |w| {
                     cur = self.buildLoraMm(w, cur);
-                    if (cls_b) |b| cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
-                    cur = mod.impl.llama_c.ggml_unary(ctx, cur, @intCast(self.hparams.act_cls));
+                    if (cls_b) |b| cur = ggml.ops.ggml_add(ctx, cur, b);
+                    cur = ggml.ops.ggml_unary(ctx, cur, @intCast(self.hparams.act_cls));
                     if (cls_norm) |n| cur = self.buildNorm(cur, n, null, .norm, -1);
                 }
                 // A single-layer classification head, where there is one.
                 if (cls_out) |w| {
                     cur = self.buildLoraMm(w, cur);
-                    if (cls_out_b) |b| cur = mod.impl.llama_c.ggml_add(ctx, cur, b);
+                    if (cls_out_b) |b| cur = ggml.ops.ggml_add(ctx, cur, b);
                 }
                 // The Qwen3 reranker's softmax.
-                if (self.model.arch == .qwen3 or self.model.arch == .qwen3vl) cur = mod.impl.llama_c.ggml_soft_max(ctx, cur);
+                if (self.model.arch == .qwen3 or self.model.arch == .qwen3vl) cur = ggml.ops.ggml_soft_max(ctx, cur);
             },
             else => mod.impl.abort("llama-graph.cpp", 4683, "unknown pooling type"),
         }
@@ -5645,7 +5646,7 @@ pub const Builder = struct {
             }
         }
 
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, cur);
+        ggml.graph.ggml_build_forward_expand(self.gf, cur);
     }
 
     /// Ports `llm_graph_context`'s `build_logits` (llama-graph.cpp:4698
@@ -5654,12 +5655,12 @@ pub const Builder = struct {
     /// a pooled embeddings context skips it.
     pub fn buildLogits(self: *const Builder) void {
         // a pooled embeddings context outputs one vector per sequence, so its graph skips the LM head
-        if (self.cparams.embeddings and self.pooling_type != mod.impl.llama_c.LLAMA_POOLING_TYPE_NONE) {
+        if (self.cparams.embeddings and self.pooling_type != mod.api.types.LLAMA_POOLING_TYPE_NONE) {
             self.res.t_logits = null;
         }
 
         if (self.res.t_logits) |t| {
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, t);
+            ggml.graph.ggml_build_forward_expand(self.gf, t);
         }
     }
 
@@ -5678,8 +5679,8 @@ pub const Builder = struct {
         const inp = std.heap.c_allocator.create(InpBatchIdxs) catch oom();
         inp.* = .{};
 
-        inp.idxs = mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_I64, self.n_tokens);
-        mod.impl.llama_c.ggml_set_input(inp.idxs);
+        inp.idxs = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I64, self.n_tokens);
+        ggml.ops.ggml_set_input(inp.idxs.?);
 
         var col: i64 = 0;
         for (self.cparams.embeddings_layer_inp, 0..) |enabled, il| {
@@ -5691,8 +5692,8 @@ pub const Builder = struct {
             mod.impl.assert(src != null, "llama-graph.cpp", 4728, "src != nullptr && \"layer input tensor is null\"");
             mod.impl.assert(src.?.ne[0] == self.n_embd, "llama-graph.cpp", 4729, "src->ne[0] == n_embd");
 
-            const dst = mod.impl.llama_c.ggml_view_2d(ctx, dev, self.n_embd, dev.ne[1], dev.nb[1], @as(usize, @intCast(col * self.n_embd)) * mod.impl.llama_c.ggml_element_size(dev));
-            mod.impl.llama_c.ggml_build_forward_expand(self.gf, mod.impl.llama_c.ggml_set_rows(ctx, dst, mod.impl.llama_c.ggml_reshape_2d(ctx, src, self.n_embd, self.n_tokens), inp.idxs));
+            const dst = ggml.ops.ggml_view_2d(ctx, dev, self.n_embd, dev.ne[1], dev.nb[1], @as(usize, @intCast(col * self.n_embd)) * ggml.types.ggml_element_size(dev));
+            ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_set_rows(ctx, dst, ggml.ops.ggml_reshape_2d(ctx, src.?, self.n_embd, self.n_tokens), inp.idxs.?));
             col += 1;
         }
         mod.impl.assert(col * self.n_embd == dev.ne[0], "llama-graph.cpp", 4735, "col*n_embd == layer_inp_dev->ne[0]");
@@ -5711,15 +5712,15 @@ pub const Builder = struct {
 
         // the device buffer is only enabled for the unmasked extraction,
         // which has a row per batch token
-        mod.impl.assert(src.ne[0] == dev.ne[0] and mod.impl.llama_c.ggml_nrows(src) == self.n_tokens, "llama-graph.cpp", 4747, "src->ne[0] == h_nextn_dev->ne[0] && ggml_nrows(src) == n_tokens");
+        mod.impl.assert(src.ne[0] == dev.ne[0] and ggml.types.ggml_nrows(src) == self.n_tokens, "llama-graph.cpp", 4747, "src->ne[0] == h_nextn_dev->ne[0] && ggml_nrows(src) == n_tokens");
 
         const inp = std.heap.c_allocator.create(InpBatchIdxs) catch oom();
         inp.* = .{};
 
-        inp.idxs = mod.impl.llama_c.ggml_new_tensor_1d(ctx, mod.impl.llama_c.GGML_TYPE_I64, self.n_tokens);
-        mod.impl.llama_c.ggml_set_input(inp.idxs);
+        inp.idxs = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I64, self.n_tokens);
+        ggml.ops.ggml_set_input(inp.idxs.?);
 
-        mod.impl.llama_c.ggml_build_forward_expand(self.gf, mod.impl.llama_c.ggml_set_rows(ctx, dev, mod.impl.llama_c.ggml_reshape_2d(ctx, src, src.ne[0], self.n_tokens), inp.idxs));
+        ggml.graph.ggml_build_forward_expand(self.gf, ggml.ops.ggml_set_rows(ctx, dev, ggml.ops.ggml_reshape_2d(ctx, src, src.ne[0], self.n_tokens), inp.idxs.?));
 
         _ = self.res.addInput(InpBatchIdxs, inp);
     }
@@ -5733,7 +5734,7 @@ pub const Builder = struct {
         if (self.samplers.items.items.len == 0 or self.res.t_logits == null) return;
         const ctx = self.ctx0;
 
-        var outs: [2]*mod.impl.llama_c.ggml_tensor = undefined;
+        var outs: [2]*ggml.types.ggml_tensor = undefined;
         outs[0] = self.res.t_logits.?;
 
         const inp_sampling = std.heap.c_allocator.create(InpSampling) catch oom();
@@ -5769,7 +5770,7 @@ pub const Builder = struct {
 
         // the padding row gives the chains without a row of the ubatch a
         // valid input, even with no output at all
-        const logits_t = mod.impl.llama_c.ggml_pad(ctx, self.res.t_logits, 0, 1, 0, 0);
+        const logits_t = ggml.ops.ggml_pad(ctx, self.res.t_logits.?, 0, 1, 0, 0);
 
         for (self.samplers.items.items) |e| {
             if (e.sampler.*.iface.*.backend_reset) |f| f(e.sampler);
@@ -5786,10 +5787,10 @@ pub const Builder = struct {
                 const row: u32 = if (active) rows[i] else 0;
                 const i_out: c_int = if (active) 1 else 0;
 
-                const logits_seq = mod.impl.llama_c.ggml_view_1d(ctx, logits_t, logits_t.*.ne[0], @as(usize, row) * logits_t.*.nb[1]);
-                _ = mod.impl.llama_c.ggml_format_name(logits_seq, "logits_seq_%d_%u", e.seq_id, @as(c_uint, @intCast(i)));
+                const logits_seq = ggml.ops.ggml_view_1d(ctx, logits_t, logits_t.*.ne[0], @as(usize, row) * logits_t.*.nb[1]);
+                _ = ggml.context.ggml_format_name(logits_seq, "logits_seq_%d_%u", e.seq_id, @as(c_uint, @intCast(i)));
 
-                var data: mod.impl.llama_c.struct_llama_sampler_data = .{ .logits = logits_seq, .probs = null, .sampled = null, .candidates = null };
+                var data: mod.api.types.llama_sampler_data = .{ .logits = logits_seq, .probs = null, .sampled = null, .candidates = null };
                 std.debug.assert(e.sampler.*.iface.*.backend_apply != null);
                 e.sampler.*.iface.*.backend_apply.?(e.sampler, ctx, self.gf, &data);
 
@@ -5801,22 +5802,22 @@ pub const Builder = struct {
                 if (data.sampled != null) {
                     if (active) self.res.t_sampled.items[row] = data.sampled;
                     outs[1] = data.sampled;
-                    _ = mod.impl.llama_c.ggml_build_forward_select(self.gf, @ptrCast(&outs), outs.len, i_out);
+                    _ = ggml.graph.ggml_build_forward_select(self.gf, @ptrCast(&outs), outs.len, i_out);
                 }
                 if (data.probs != null) {
                     if (active) self.res.t_sampled_probs.items[row] = data.probs;
                     outs[1] = data.probs;
-                    _ = mod.impl.llama_c.ggml_build_forward_select(self.gf, @ptrCast(&outs), outs.len, i_out);
+                    _ = ggml.graph.ggml_build_forward_select(self.gf, @ptrCast(&outs), outs.len, i_out);
                 }
                 if (data.logits != null) {
                     if (active) self.res.t_sampled_logits.items[row] = data.logits;
                     outs[1] = data.logits;
-                    _ = mod.impl.llama_c.ggml_build_forward_select(self.gf, @ptrCast(&outs), outs.len, i_out);
+                    _ = ggml.graph.ggml_build_forward_select(self.gf, @ptrCast(&outs), outs.len, i_out);
                 }
                 if (data.candidates != null) {
                     if (active) self.res.t_candidates.items[row] = data.candidates;
                     outs[1] = data.candidates;
-                    _ = mod.impl.llama_c.ggml_build_forward_select(self.gf, @ptrCast(&outs), outs.len, i_out);
+                    _ = ggml.graph.ggml_build_forward_select(self.gf, @ptrCast(&outs), outs.len, i_out);
                 }
             }
         }

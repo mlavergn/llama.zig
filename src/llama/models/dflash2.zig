@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const llama = @import("../module.zig");
+const ggml = @import("ggml");
 
 const src = "models/dflash2.cpp";
 
@@ -100,7 +101,7 @@ pub fn loadTensorsDflash2Conv(self: *llama.model.Model, exc: *llama.impl.Excepti
 /// - `side`: 0 for the input half, 1 for the output half.
 ///
 /// Return: the convolved input, a graph node.
-pub fn buildDflash2Conv(b: *const llama.graph.Builder, hidden_: *llama.impl.llama_c.ggml_tensor, dynamic_: ?*llama.impl.llama_c.ggml_tensor, base_: ?*llama.impl.llama_c.ggml_tensor, side: c_int) *llama.impl.llama_c.ggml_tensor {
+pub fn buildDflash2Conv(b: *const llama.graph.Builder, hidden_: *ggml.types.ggml_tensor, dynamic_: ?*ggml.types.ggml_tensor, base_: ?*ggml.types.ggml_tensor, side: c_int) *ggml.types.ggml_tensor {
     const hp = b.hparams;
     var hidden = hidden_;
     const hidden_size: i64 = hidden.ne[0];
@@ -118,43 +119,43 @@ pub fn buildDflash2Conv(b: *const llama.graph.Builder, hidden_: *llama.impl.llam
     const block_size = @divTrunc(n_tokens, n_blocks);
     const ctx = b.ctx0;
     // ggml_cont copies even a tensor that is already contiguous.
-    if (!llama.impl.llama_c.ggml_is_contiguous(hidden) or hidden.ne[1] != n_tokens) {
-        hidden = llama.impl.llama_c.ggml_cont_2d(ctx, hidden, hidden_size, n_tokens);
+    if (!ggml.types.ggml_is_contiguous(hidden) or hidden.ne[1] != n_tokens) {
+        hidden = ggml.ops.ggml_cont_2d(ctx, hidden, hidden_size, n_tokens);
     }
-    if (!llama.impl.llama_c.ggml_is_contiguous(dynamic) or dynamic.ne[1] != n_tokens) {
-        dynamic = llama.impl.llama_c.ggml_cont_2d(ctx, dynamic, dynamic.ne[0], n_tokens);
+    if (!ggml.types.ggml_is_contiguous(dynamic) or dynamic.ne[1] != n_tokens) {
+        dynamic = ggml.ops.ggml_cont_2d(ctx, dynamic, dynamic.ne[0], n_tokens);
     }
-    const blocks: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, hidden, hidden_size, block_size, n_blocks);
-    const coeffs: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, dynamic, n_groups, kernel_size, 2, n_tokens);
+    const blocks: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, hidden, hidden_size, block_size, n_blocks);
+    const coeffs: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, dynamic, n_groups, kernel_size, 2, n_tokens);
     const side_u: usize = @intCast(side);
-    const coeffs_side: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, coeffs, n_groups, kernel_size, n_tokens, coeffs.nb[1], coeffs.nb[3], side_u * coeffs.nb[2]);
+    const coeffs_side: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, coeffs, n_groups, kernel_size, n_tokens, coeffs.nb[1], coeffs.nb[3], side_u * coeffs.nb[2]);
 
-    var coeff_all: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, coeffs_side);
-    coeff_all = llama.impl.llama_c.ggml_reshape_4d(ctx, coeff_all, 1, n_groups, kernel_size, n_tokens);
-    coeff_all = llama.impl.llama_c.ggml_repeat_4d(ctx, coeff_all, group_size, n_groups, kernel_size, n_tokens);
+    var coeff_all: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, coeffs_side);
+    coeff_all = ggml.ops.ggml_reshape_4d(ctx, coeff_all, 1, n_groups, kernel_size, n_tokens);
+    coeff_all = ggml.ops.ggml_repeat_4d(ctx, coeff_all, group_size, n_groups, kernel_size, n_tokens);
 
-    const base_side: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_view_1d(ctx, base, hidden_size * kernel_size, side_u * base.nb[2]), group_size, n_groups, kernel_size, 1);
+    const base_side: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, ggml.ops.ggml_view_1d(ctx, base, hidden_size * kernel_size, side_u * base.nb[2]), group_size, n_groups, kernel_size, 1);
 
-    const weight_all: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, coeff_all, base_side);
+    const weight_all: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, coeff_all, base_side);
 
     // Taps at or past `block_size` only read the left padding and add
     // nothing.
     const n_taps = @min(kernel_size, block_size);
 
-    var result: ?*llama.impl.llama_c.ggml_tensor = null;
+    var result: ?*ggml.types.ggml_tensor = null;
     var tap: i64 = 0;
     while (tap < n_taps) : (tap += 1) {
-        var values: *llama.impl.llama_c.ggml_tensor = blocks;
+        var values: *ggml.types.ggml_tensor = blocks;
         if (tap > 0) {
-            const previous: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, blocks, hidden_size, block_size - tap, n_blocks, blocks.nb[1], blocks.nb[2], 0);
-            values = llama.impl.llama_c.ggml_pad_ext(ctx, previous, 0, 0, @intCast(tap), 0, 0, 0, 0, 0);
+            const previous: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, blocks, hidden_size, block_size - tap, n_blocks, blocks.nb[1], blocks.nb[2], 0);
+            values = ggml.ops.ggml_pad_ext(ctx, previous, 0, 0, @intCast(tap), 0, 0, 0, 0, 0);
         }
-        values = llama.impl.llama_c.ggml_reshape_2d(ctx, values, hidden_size, n_tokens);
+        values = ggml.ops.ggml_reshape_2d(ctx, values, hidden_size, n_tokens);
 
-        const weight: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_4d(ctx, weight_all, group_size, n_groups, 1, n_tokens, weight_all.nb[1], weight_all.nb[2], weight_all.nb[3], @as(usize, @intCast(tap)) * weight_all.nb[2])), hidden_size, n_tokens);
+        const weight: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_4d(ctx, weight_all, group_size, n_groups, 1, n_tokens, weight_all.nb[1], weight_all.nb[2], weight_all.nb[3], @as(usize, @intCast(tap)) * weight_all.nb[2])), hidden_size, n_tokens);
 
-        const term: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, weight, values);
-        result = if (result) |r| llama.impl.llama_c.ggml_add(ctx, r, term) else term;
+        const term: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, weight, values);
+        result = if (result) |r| ggml.ops.ggml_add(ctx, r, term) else term;
     }
     // A zero-tap kernel, or an empty block, returns null in the C++; the
     // loader refuses the one and the splitter the other.
@@ -165,7 +166,7 @@ pub fn buildDflash2Conv(b: *const llama.graph.Builder, hidden_: *llama.impl.llam
 /// DFlash2's selector, the top-k candidates at every block position and
 /// the pairwise transition scores between neighbouring positions' sets,
 /// packed into the nextn output slot for the walk on the CPU.
-fn buildDflash2Selector(b: *const llama.graph.Builder, model: *const llama.model.Model, tokens_: ?*llama.impl.llama_c.ggml_tensor) void {
+fn buildDflash2Selector(b: *const llama.graph.Builder, model: *const llama.model.Model, tokens_: ?*ggml.types.ggml_tensor) void {
     const ctx = b.ctx0;
     const res = b.res;
 
@@ -185,9 +186,9 @@ fn buildDflash2Selector(b: *const llama.graph.Builder, model: *const llama.model
     const block_size: i64 = @min(tokens_per_block, @as(i64, hp.dflash_block_size));
     const row_used = top_k + top_k * top_k;
 
-    const candidates: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_top_k(ctx, t_logits, @intCast(top_k));
-    const logits_rows: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, t_logits, 1, t_logits.ne[0], n_tokens);
-    const unary: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, logits_rows, candidates), top_k, n_tokens);
+    const candidates: *ggml.types.ggml_tensor = ggml.ops.ggml_top_k(ctx, t_logits, @intCast(top_k));
+    const logits_rows: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, t_logits, 1, t_logits.ne[0], n_tokens);
+    const unary: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_get_rows(ctx, logits_rows, candidates), top_k, n_tokens);
     const gate = b.buildLoraMm(model.dflash_selector_hidden.?, res.t_embd.?);
 
     // Everything below indexes [.., tokens_per_block, n_blocks]: the block
@@ -200,29 +201,29 @@ fn buildDflash2Selector(b: *const llama.graph.Builder, model: *const llama.model
         .n_blocks = n_blocks,
         .n_embd = n_embd,
         .row_used = row_used,
-        .cand_blk = llama.impl.llama_c.ggml_reshape_3d(ctx, candidates, top_k, tokens_per_block, n_blocks),
-        .unary_blk = llama.impl.llama_c.ggml_reshape_3d(ctx, unary, top_k, tokens_per_block, n_blocks),
-        .gate_blk = llama.impl.llama_c.ggml_reshape_3d(ctx, gate, rank, tokens_per_block, n_blocks),
+        .cand_blk = ggml.ops.ggml_reshape_3d(ctx, candidates, top_k, tokens_per_block, n_blocks),
+        .unary_blk = ggml.ops.ggml_reshape_3d(ctx, unary, top_k, tokens_per_block, n_blocks),
+        .gate_blk = ggml.ops.ggml_reshape_3d(ctx, gate, rank, tokens_per_block, n_blocks),
     };
 
-    var packed_: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_fill(ctx, llama.impl.llama_c.ggml_new_tensor_3d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_embd, 1, n_blocks), 0.0);
+    var packed_: *ggml.types.ggml_tensor = ggml.ops.ggml_fill(ctx, ggml.context.ggml_new_tensor_3d(ctx, ggml.types.GGML_TYPE_F32, n_embd, 1, n_blocks), 0.0);
 
     if (block_size > 1) {
         // Position 1 alone: its predecessor is the anchor token, one id per
         // sequence rather than a candidate set.
-        const anchor_ids: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont_1d(ctx, llama.impl.llama_c.ggml_view_2d(ctx, tokens, 1, n_blocks, @as(usize, @intCast(tokens_per_block)) * tokens.nb[0], 0), n_blocks);
-        packed_ = llama.impl.llama_c.ggml_concat(ctx, packed_, sel.scoreRun(1, 1, anchor_ids), 1);
+        const anchor_ids: *ggml.types.ggml_tensor = ggml.ops.ggml_cont_1d(ctx, ggml.ops.ggml_view_2d(ctx, tokens, 1, n_blocks, @as(usize, @intCast(tokens_per_block)) * tokens.nb[0], 0), n_blocks);
+        packed_ = ggml.ops.ggml_concat(ctx, packed_, sel.scoreRun(1, 1, anchor_ids), 1);
     }
     if (block_size > 2) {
         const cand_blk = sel.cand_blk;
-        const prev_ids: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_1d(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, cand_blk, top_k, block_size - 2, n_blocks, cand_blk.nb[1], cand_blk.nb[2], cand_blk.nb[1])), top_k * (block_size - 2) * n_blocks);
-        packed_ = llama.impl.llama_c.ggml_concat(ctx, packed_, sel.scoreRun(2, block_size - 2, prev_ids), 1);
+        const prev_ids: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_1d(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, cand_blk, top_k, block_size - 2, n_blocks, cand_blk.nb[1], cand_blk.nb[2], cand_blk.nb[1])), top_k * (block_size - 2) * n_blocks);
+        packed_ = ggml.ops.ggml_concat(ctx, packed_, sel.scoreRun(2, block_size - 2, prev_ids), 1);
     }
 
-    packed_ = llama.impl.llama_c.ggml_reshape_2d(ctx, packed_, n_embd, block_size * n_blocks);
+    packed_ = ggml.ops.ggml_reshape_2d(ctx, packed_, n_embd, block_size * n_blocks);
     b.cb(packed_, "dflash2_lattice", -1);
     res.t_h_nextn = packed_;
-    llama.impl.llama_c.ggml_build_forward_expand(b.gf, packed_);
+    ggml.graph.ggml_build_forward_expand(b.gf, packed_);
 }
 
 /// What `build_dflash2_selector`'s `score_run` lambda captures.
@@ -234,15 +235,15 @@ const Selector = struct {
     n_blocks: i64,
     n_embd: i64,
     row_used: i64,
-    cand_blk: *llama.impl.llama_c.ggml_tensor,
-    unary_blk: *llama.impl.llama_c.ggml_tensor,
-    gate_blk: *llama.impl.llama_c.ggml_tensor,
+    cand_blk: *ggml.types.ggml_tensor,
+    unary_blk: *ggml.types.ggml_tensor,
+    gate_blk: *ggml.types.ggml_tensor,
 
     /// Ports `build_dflash2_selector`'s `score_run` (models/dflash2.cpp:155
     /// @1579b0254): a position's score reads only the candidate sets at
     /// pos - 1 and pos, so a run of positions has no internal dependency
     /// and scores in one batched matmul.
-    fn scoreRun(self: *const Selector, beg_pos: i64, n_pos: i64, pred_ids: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
+    fn scoreRun(self: *const Selector, beg_pos: i64, n_pos: i64, pred_ids: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const ctx = self.b.ctx0;
         const top_k = self.top_k;
         const rank = self.rank;
@@ -252,31 +253,31 @@ const Selector = struct {
         const gate_blk = self.gate_blk;
         const beg: usize = @intCast(beg_pos);
 
-        const cand_run: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, cand_blk, top_k, n_pos, n_blocks, cand_blk.nb[1], cand_blk.nb[2], beg * cand_blk.nb[1]));
-        const unary_run: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, unary_blk, top_k, n_pos, n_blocks, unary_blk.nb[1], unary_blk.nb[2], beg * unary_blk.nb[1]));
-        const gate_run: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, gate_blk, rank, n_pos, n_blocks, gate_blk.nb[1], gate_blk.nb[2], beg * gate_blk.nb[1]));
+        const cand_run: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, cand_blk, top_k, n_pos, n_blocks, cand_blk.nb[1], cand_blk.nb[2], beg * cand_blk.nb[1]));
+        const unary_run: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, unary_blk, top_k, n_pos, n_blocks, unary_blk.nb[1], unary_blk.nb[2], beg * unary_blk.nb[1]));
+        const gate_run: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, gate_blk, rank, n_pos, n_blocks, gate_blk.nb[1], gate_blk.nb[2], beg * gate_blk.nb[1]));
 
         const n_pred = @divTrunc(pred_ids.ne[0], n_pos * n_blocks);
 
-        const successor: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, self.model.dflash_selector_next, llama.impl.llama_c.ggml_reshape_1d(ctx, cand_run, top_k * n_pos * n_blocks)), rank, top_k, n_pos, n_blocks);
-        const predecessor: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, self.model.dflash_selector_prev, pred_ids), rank, n_pred, n_pos, n_blocks);
+        const successor: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, ggml.ops.ggml_get_rows(ctx, self.model.dflash_selector_next.?, ggml.ops.ggml_reshape_1d(ctx, cand_run, top_k * n_pos * n_blocks)), rank, top_k, n_pos, n_blocks);
+        const predecessor: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, ggml.ops.ggml_get_rows(ctx, self.model.dflash_selector_prev.?, pred_ids), rank, n_pred, n_pos, n_blocks);
 
-        const gate_bcast: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, gate_run, rank, 1, n_pos, n_blocks);
-        const cond: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, predecessor, llama.impl.llama_c.ggml_repeat(ctx, gate_bcast, predecessor));
-        var score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, successor, cond);
+        const gate_bcast: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, gate_run, rank, 1, n_pos, n_blocks);
+        const cond: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, predecessor, ggml.ops.ggml_repeat(ctx, gate_bcast, predecessor));
+        var score: *ggml.types.ggml_tensor = ggml.ops.ggml_mul_mat(ctx, successor, cond);
         if (n_pred == 1) {
-            score = llama.impl.llama_c.ggml_repeat_4d(ctx, score, top_k, top_k, n_pos, n_blocks);
+            score = ggml.ops.ggml_repeat_4d(ctx, score, top_k, top_k, n_pos, n_blocks);
         }
-        const unary_bcast: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, unary_run, top_k, 1, n_pos, n_blocks);
-        score = llama.impl.llama_c.ggml_add(ctx, score, llama.impl.llama_c.ggml_repeat(ctx, unary_bcast, score));
+        const unary_bcast: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, unary_run, top_k, 1, n_pos, n_blocks);
+        score = ggml.ops.ggml_add(ctx, score, ggml.ops.ggml_repeat(ctx, unary_bcast, score));
         const hp = self.b.hparams;
         if (hp.dflash_softcap_post and hp.f_final_logit_softcapping > 0.0) {
             const cap = hp.f_final_logit_softcapping;
-            score = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_scale(ctx, score, 1.0 / cap)), cap);
+            score = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_tanh(ctx, ggml.ops.ggml_scale(ctx, score, 1.0 / cap)), cap);
         }
 
-        const row: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_cast(ctx, cand_run, llama.impl.llama_c.GGML_TYPE_F32), llama.impl.llama_c.ggml_reshape_3d(ctx, score, top_k * top_k, n_pos, n_blocks), 0);
-        return llama.impl.llama_c.ggml_pad(ctx, row, @intCast(self.n_embd - self.row_used), 0, 0, 0);
+        const row: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, ggml.ops.ggml_cast(ctx, cand_run, ggml.types.GGML_TYPE_F32), ggml.ops.ggml_reshape_3d(ctx, score, top_k * top_k, n_pos, n_blocks), 0);
+        return ggml.ops.ggml_pad(ctx, row, @intCast(self.n_embd - self.row_used), 0, 0, 0);
     }
 };
 

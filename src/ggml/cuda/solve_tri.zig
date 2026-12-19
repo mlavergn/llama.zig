@@ -117,9 +117,9 @@ fn solveTriF32Cuda(
 }
 
 /// Ports `ggml_cuda_op_solve_tri` (solve_tri.cu:250 @1579b0254).
-pub fn opSolveTri(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]); // A (n×n, lower triangular)
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]); // B (n×k)
+pub fn opSolveTri(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]); // A (n×n, lower triangular)
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]); // B (n×k)
 
     _ = ggml.types.ggml_is_contiguous(src0);
     _ = ggml.types.ggml_is_contiguous(src1);

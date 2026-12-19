@@ -16,6 +16,7 @@
 
 const std = @import("std");
 const mod = @import("module.zig");
+const ggml = @import("ggml");
 
 fn oom() noreturn {
     mod.impl.abort("llama-memory-hybrid-iswa.cpp", 0, "out of memory");
@@ -45,14 +46,14 @@ pub const MemoryHybridIswa = struct {
     pub fn create(
         model: *const mod.model.Model,
         no_alloc: bool,
-        type_k: mod.impl.llama_c.enum_ggml_type,
-        type_v: mod.impl.llama_c.enum_ggml_type,
+        type_k: ggml.types.ggml_type,
+        type_v: ggml.types.ggml_type,
         v_trans: bool,
         swa_full: bool,
         kv_size: u32,
         n_ubatch: u32,
-        type_r: mod.impl.llama_c.enum_ggml_type,
-        type_s: mod.impl.llama_c.enum_ggml_type,
+        type_r: ggml.types.ggml_type,
+        type_s: ggml.types.ggml_type,
         rs_size: u32,
         n_seq_max: u32,
         n_rs_seq: u32,

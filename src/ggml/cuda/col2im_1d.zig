@@ -9,8 +9,8 @@
 
 const ggml = @import("../module.zig");
 /// Ports `ggml_cuda_op_col2im_1d` (col2im-1d.cu:41 @1579b0254).
-pub fn opCol2im1d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn opCol2im1d(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
     const stream = ctx.stream();
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(src0)");
@@ -33,9 +33,9 @@ pub fn opCol2im1d(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_te
     const p: ggml.cuda.kernels.LaunchParams = .{ .grid = .{ .x = @bitCast(num_blocks) }, .block = .{ .x = @bitCast(block_size) }, .shmem = 0, .stream = stream };
     const args = .{ @as(?*const anyopaque, src0.data), @as(?*anyopaque, dst.data), T_in, T_out_fd, OC, K, K_OC, s0, p0, total };
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("col2im-1d", "col2im_1d_kernel<float>"), p, args),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("col2im-1d", "col2im_1d_kernel<__half>"), p, args),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("col2im-1d", "col2im_1d_kernel<__nv_bfloat16>"), p, args),
+        ggml.types.GGML_TYPE_F32 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("col2im-1d", "col2im_1d_kernel<float>"), p, args),
+        ggml.types.GGML_TYPE_F16 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("col2im-1d", "col2im_1d_kernel<__half>"), p, args),
+        ggml.types.GGML_TYPE_BF16 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("col2im-1d", "col2im_1d_kernel<__nv_bfloat16>"), p, args),
         else => ggml.impl.abort("col2im_1d: unsupported type"),
     }
 }

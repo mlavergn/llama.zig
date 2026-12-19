@@ -30,9 +30,12 @@ out="$ROOT/zig-out/x86-repack/$X86_CPU"
 mkdir -p "$out"
 
 port_flags=(--release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU")
-zig build reference "${port_flags[@]}" -p "$out/port" \
+testing/scripts/sync-build reference "${port_flags[@]}" -p "$out/port" \
     || { echo "FAIL: could not build the x86 port" >&2; exit 1; }
-LIB="$out/port/lib/ggml.lib"
+# The port: the `ggml` module, compiled into the harness from source for the
+# target, its module graph from that build's prefix (testing/scripts/platform-libs).
+. "$ROOT/testing/scripts/platform-libs"
+GATE_LIBDIR="$out/port/lib" ggml_module
 
 # llama.cpp.zmake's flags for a ggml-cpu C++ source on Windows.
 CXX=(zig c++ -target "$TARGET" -mcpu="$X86_CPU" -std=gnu++17 -w -O2
@@ -81,8 +84,9 @@ zig translate-c -target "$TARGET" -lc -I llama.cpp/ggml/include testing/harness/
     || { echo "FAIL: cannot translate the ggml headers" >&2; exit 1; }
 exe="$out/x86_repack_diff.exe"
 zig build-exe -target "$TARGET" -mcpu "$X86_CPU" -femit-bin="$exe" -Ofast -lc \
-    --dep ggml_h -Mroot=testing/harness/repack_diff.zig -Mggml_h="$out/ggml_h.zig" \
-    "${OBJS[@]}" "$LIB" -lc++ \
+    --dep ggml_h --dep ggml -Mroot=testing/harness/repack_diff.zig -Mggml_h="$out/ggml_h.zig" \
+    "${GGML_MODULE[@]}" -Mstdlib=stdlib/module.zig \
+    "${OBJS[@]}" -lc++ \
     || { echo "FAIL: could not build the harness" >&2; exit 1; }
 [ -n "${X86_BUILD_ONLY:-}" ] && { echo "built $exe"; exit 0; }
 

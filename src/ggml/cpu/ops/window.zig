@@ -26,10 +26,10 @@ const std = @import("std");
 const ggml = @import("../../module.zig");
 
 /// Ports `ggml_compute_forward_win_part_f32` (ops.cpp:10413 @1579b0254).
-fn winPartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn winPartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     _ = params;
 
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     const l = ggml.cpu.defs.UnaryLocals.of(src0, dst);
 
@@ -75,20 +75,20 @@ fn winPartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
 }
 
 /// Ports `ggml_compute_forward_win_part` (ops.cpp:10456 @1579b0254).
-pub fn ggml_compute_forward_win_part(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_win_part(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => winPartF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => winPartF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_win_unpart_f32` (ops.cpp:10476 @1579b0254).
-fn winUnpartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn winUnpartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     _ = params;
 
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     const l = ggml.cpu.defs.UnaryLocals.of(src0, dst);
 
@@ -130,11 +130,11 @@ fn winUnpartF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
 }
 
 /// Ports `ggml_compute_forward_win_unpart` (ops.cpp:10517 @1579b0254).
-pub fn ggml_compute_forward_win_unpart(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_win_unpart(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => winUnpartF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => winUnpartF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -143,10 +143,10 @@ pub fn ggml_compute_forward_win_unpart(params: *const ggml.cpu.defs.ComputeParam
 ///
 /// A pure copy of 16-bit elements, which is why the dispatcher sends `BF16`
 /// here too: the bits move unchanged whatever they encode.
-fn getRelPosF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn getRelPosF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
     _ = params;
 
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     // ref: https://github.com/facebookresearch/segment-anything/blob/main/segment_anything/modeling/image_encoder.py#L292-L322
 
@@ -154,8 +154,8 @@ fn getRelPosF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
 
     const w = l.ne1;
 
-    const src0_data: [*]const ggml.impl.ggml_c.ggml_fp16_t = @ptrCast(@alignCast(src0.data.?));
-    const dst_data: [*]ggml.impl.ggml_c.ggml_fp16_t = @ptrCast(@alignCast(dst.data.?));
+    const src0_data: [*]const ggml.types.ggml_fp16_t = @ptrCast(@alignCast(src0.data.?));
+    const dst_data: [*]ggml.types.ggml_fp16_t = @ptrCast(@alignCast(dst.data.?));
 
     var j2: i64 = 0;
     while (j2 < l.ne2) : (j2 += 1) {
@@ -171,20 +171,20 @@ fn getRelPosF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
 }
 
 /// Ports `ggml_compute_forward_get_rel_pos` (ops.cpp:10711 @1579b0254).
-pub fn ggml_compute_forward_get_rel_pos(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_get_rel_pos(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F16 => getRelPosF16(params, dst),
+        ggml.types.GGML_TYPE_F16 => getRelPosF16(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_add_rel_pos_f32` (ops.cpp:10731 @1579b0254).
-fn addRelPosF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const src2 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn addRelPosF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const src2 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     const inplace = ggml.impl.getOpParamsI32(dst, 0) != 0;
     if (!inplace) {
@@ -248,11 +248,11 @@ fn addRelPosF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
 }
 
 /// Ports `ggml_compute_forward_add_rel_pos` (ops.cpp:10792 @1579b0254).
-pub fn ggml_compute_forward_add_rel_pos(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_add_rel_pos(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => addRelPosF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => addRelPosF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }

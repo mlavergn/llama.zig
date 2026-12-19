@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_jais2`'s `load_arch_hparams` (models/jais2.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -60,8 +61,8 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
         layer.ffn_down_b = try self.createTensor(.{ .tensor = .ffn_down, .suffix = "bias", .bid = i }, &.{l.n_embd}, 0, exc);
 
         // Numerical issues with F16 accumulators.
-        self.prec_policy.setAcc(layer.wo, llama.impl.llama_c.GGML_PREC_BF16);
-        self.prec_policy.setAcc(layer.ffn_down, llama.impl.llama_c.GGML_PREC_BF16);
+        self.prec_policy.setAcc(layer.wo, ggml.types.GGML_PREC_BF16);
+        self.prec_policy.setAcc(layer.ffn_down, ggml.types.GGML_PREC_BF16);
     }
 }
 
@@ -117,12 +118,12 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
         }
 
         // The residual connection.
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The pre-FFN LayerNorm.
@@ -134,7 +135,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "ffn_out", il);
 
         // The residual connection.
-        inpL = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        inpL = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         inpL = b.buildCvec(inpL, il);
         b.cb(inpL, "l_out", il);
     }

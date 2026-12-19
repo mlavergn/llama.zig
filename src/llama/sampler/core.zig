@@ -26,6 +26,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// The C++ file every citation and assertion in this directory names.
 pub const src = "llama-sampler.cpp";
@@ -37,7 +38,7 @@ pub const src = "llama-sampler.cpp";
 /// - `smpl`: the sampler.
 ///
 /// Return: the context, borrowed for the sampler's lifetime.
-pub inline fn ctxOf(comptime T: type, smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) *T {
+pub inline fn ctxOf(comptime T: type, smpl: [*c]const llama.api.types.llama_sampler) *T {
     return @ptrCast(@alignCast(smpl.*.ctx.?));
 }
 
@@ -70,7 +71,7 @@ pub fn destroy(comptime T: type, p: *T) void {
 /// - `cur_p`: the array.
 ///
 /// Return: a slice over `data[0..size]`, borrowed from the array.
-pub inline fn items(cur_p: *const llama.impl.llama_c.llama_token_data_array) []llama.impl.llama_c.llama_token_data {
+pub inline fn items(cur_p: *const llama.api.types.llama_token_data_array) []llama.api.types.llama_token_data {
     if (cur_p.size == 0) return &.{};
     return cur_p.data[0..cur_p.size];
 }
@@ -208,7 +209,7 @@ pub fn RingBuffer(comptime T: type) type {
 // -----------------------------------------------------------------------------
 // Sorting and normalisation
 
-fn greaterLogit(_: void, a: llama.impl.llama_c.llama_token_data, b: llama.impl.llama_c.llama_token_data) bool {
+fn greaterLogit(_: void, a: llama.api.types.llama_token_data, b: llama.api.types.llama_token_data) bool {
     return a.logit > b.logit;
 }
 
@@ -229,7 +230,7 @@ fn greaterLogit(_: void, a: llama.impl.llama_c.llama_token_data, b: llama.impl.l
 /// - `res`: overwritten with the kept candidates, best first.
 ///
 /// Return: nothing.
-pub fn partialSortInto(cur: *const llama.impl.llama_c.llama_token_data_array, npartial: c_int, res: *std.ArrayList(llama.impl.llama_c.llama_token_data)) void {
+pub fn partialSortInto(cur: *const llama.api.types.llama_token_data_array, npartial: c_int, res: *std.ArrayList(llama.api.types.llama_token_data)) void {
     const nbuckets = 128;
     const bucket_low: f32 = -10.0;
     const bucket_high: f32 = 10.0;
@@ -285,12 +286,12 @@ pub fn partialSortInto(cur: *const llama.impl.llama_c.llama_token_data_array, np
     var j: c_int = nbuckets - 1;
     while (j > ib) : (j -= 1) {
         const h: usize = @intCast(histo[@intCast(j)]);
-        stdlib.libcxx.sort(llama.impl.llama_c.llama_token_data, out[ptr .. ptr + h], {}, greaterLogit);
+        stdlib.libcxx.sort(llama.api.types.llama_token_data, out[ptr .. ptr + h], {}, greaterLogit);
         ptr += h;
         ndone += histo[@intCast(j)];
     }
     const last: usize = @intCast(histo[@intCast(ib)]);
-    stdlib.libcxx.partialSort(llama.impl.llama_c.llama_token_data, out[ptr .. ptr + last], @intCast(npartial - ndone), {}, greaterLogit);
+    stdlib.libcxx.partialSort(llama.api.types.llama_token_data, out[ptr .. ptr + last], @intCast(npartial - ndone), {}, greaterLogit);
 }
 
 /// Ports `llama_token_data_array_partial_sort_inplace` (llama-sampler.cpp:194 @1579b0254).
@@ -302,15 +303,15 @@ pub fn partialSortInto(cur: *const llama.impl.llama_c.llama_token_data_array, np
 /// - `npartial`: how many to keep; at most `cur_p.size`.
 ///
 /// Return: nothing.
-pub fn partialSortInplace(cur_p: *llama.impl.llama_c.llama_token_data_array, npartial: c_int) void {
+pub fn partialSortInplace(cur_p: *llama.api.types.llama_token_data_array, npartial: c_int) void {
     if (npartial <= 128) {
-        stdlib.libcxx.partialSort(llama.impl.llama_c.llama_token_data, items(cur_p), @intCast(npartial), {}, greaterLogit);
+        stdlib.libcxx.partialSort(llama.api.types.llama_token_data, items(cur_p), @intCast(npartial), {}, greaterLogit);
         cur_p.size = @intCast(npartial);
         cur_p.sorted = true;
         return;
     }
 
-    var tmp: std.ArrayList(llama.impl.llama_c.llama_token_data) = .empty;
+    var tmp: std.ArrayList(llama.api.types.llama_token_data) = .empty;
     defer tmp.deinit(std.heap.c_allocator);
 
     partialSortInto(cur_p, npartial, &tmp);
@@ -324,7 +325,7 @@ pub fn partialSortInplace(cur_p: *llama.impl.llama_c.llama_token_data_array, npa
 /// The `p` fields of a candidate array, as libc++'s `discrete_distribution`
 /// reads them through `probs_iterator`.
 const ProbWeights = struct {
-    data: [*c]const llama.impl.llama_c.llama_token_data,
+    data: [*c]const llama.api.types.llama_token_data,
     len: usize,
 
     pub fn get(self: ProbWeights, i: usize) f64 {
@@ -342,7 +343,7 @@ const ProbWeights = struct {
 /// - `rng`: the engine; advanced twice.
 ///
 /// Return: the drawn index.
-pub fn sampleDist(cur_p: *const llama.impl.llama_c.llama_token_data_array, rng: *stdlib.libcxx.Mt19937) c_int {
+pub fn sampleDist(cur_p: *const llama.api.types.llama_token_data_array, rng: *stdlib.libcxx.Mt19937) c_int {
     const w: ProbWeights = .{ .data = cur_p.data, .len = cur_p.size };
     const idx = stdlib.libcxx.discreteDraw(std.heap.c_allocator, w, rng) catch llama.impl.abort(src, 244, "out of memory");
     return @intCast(idx);
@@ -358,7 +359,7 @@ pub fn sampleDist(cur_p: *const llama.impl.llama_c.llama_token_data_array, rng: 
 /// - `temp`: the temperature.
 ///
 /// Return: nothing.
-pub fn tempImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, temp: f32) void {
+pub fn tempImpl(cur_p: *llama.api.types.llama_token_data_array, temp: f32) void {
     if (cur_p.size == 0) return;
 
     if (temp <= 0.0) {
@@ -387,7 +388,7 @@ pub fn tempImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, temp: f32) vo
 /// - `do_sort`: sort descending first, when not already sorted.
 ///
 /// Return: nothing.
-pub fn softmaxImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, do_sort: bool) void {
+pub fn softmaxImpl(cur_p: *llama.api.types.llama_token_data_array, do_sort: bool) void {
     llama.impl.assert(cur_p.size > 0, src, 295, "cur_p->size > 0");
 
     if (do_sort and !cur_p.sorted) {
@@ -417,7 +418,7 @@ pub fn softmaxImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, do_sort: b
 ///   `k <= 0`.
 ///
 /// Return: nothing.
-pub fn topKImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, k_in: i32) void {
+pub fn topKImpl(cur_p: *llama.api.types.llama_token_data_array, k_in: i32) void {
     if (k_in <= 0) return;
 
     const k = stdlib.libcxx.min(c_int, k_in, @intCast(cur_p.size));
@@ -450,7 +451,7 @@ pub fn topKImpl(cur_p: *llama.impl.llama_c.llama_token_data_array, k_in: i32) vo
 ///
 /// Return: `seed`, or a random one for `LLAMA_DEFAULT_SEED`.
 pub fn getRngSeed(seed: u32) u32 {
-    if (seed == llama.impl.llama_c.LLAMA_DEFAULT_SEED) {
+    if (seed == llama.api.types.LLAMA_DEFAULT_SEED) {
         // use system clock if std::random_device is not a true RNG
         if (randomDeviceIsPrng()) return @truncate(@as(u64, @bitCast(systemClockCount())));
 
@@ -485,7 +486,7 @@ fn randomDeviceIsPrng() bool {
 /// catches it, so it terminates -- here, through `ggml_abort` with libc++'s
 /// message.
 fn rdFail(err: stdlib.libcxx.RandomDevice.Error) noreturn {
-    llama.impl.llama_c.ggml_abort("llama-sampler.cpp", 341, "terminating due to uncaught exception of type std::system_error: %s: %s", stdlib.libcxx.RandomDevice.what(err).ptr, stdlib.errno.strerror(std.c._errno().*));
+    ggml.runtime.ggml_abort("llama-sampler.cpp", 341, "terminating due to uncaught exception of type std::system_error: %s: %s", stdlib.libcxx.RandomDevice.what(err).ptr, stdlib.errno.strerror(std.c._errno().*));
 }
 
 /// `std::chrono::system_clock::now().time_since_epoch().count()` in libc++
@@ -509,14 +510,14 @@ fn systemClockCount() i64 {
 /// - `ctx`: the sampler's state; owned by the sampler.
 ///
 /// Return: the sampler, freed with `llama_sampler_free`.
-pub fn llama_sampler_init(iface: [*c]llama.impl.llama_c.struct_llama_sampler_i, ctx: llama.impl.llama_c.llama_sampler_context_t) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
-    return create(llama.impl.llama_c.struct_llama_sampler, .{ .iface = iface, .ctx = ctx });
+pub fn llama_sampler_init(iface: [*c]llama.api.types.llama_sampler_i, ctx: llama.api.types.llama_sampler_context_t) callconv(.c) [*c]llama.api.types.llama_sampler {
+    return create(llama.api.types.llama_sampler, .{ .iface = iface, .ctx = ctx });
 }
 
 /// Ports `llama_sampler_name` (llama-sampler.cpp:365 @1579b0254).
 ///
 /// Return: the sampler's name, borrowed from the sampler.
-pub fn llama_sampler_name(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
+pub fn llama_sampler_name(smpl: [*c]const llama.api.types.llama_sampler) callconv(.c) [*c]const u8 {
     if (smpl.*.iface == null) {
         return "(null)";
     }
@@ -526,7 +527,7 @@ pub fn llama_sampler_name(smpl: [*c]const llama.impl.llama_c.struct_llama_sample
 /// Ports `llama_sampler_accept` (llama-sampler.cpp:373 @1579b0254).
 ///
 /// Return: nothing.
-pub fn llama_sampler_accept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
+pub fn llama_sampler_accept(smpl: [*c]llama.api.types.llama_sampler, token: llama.api.types.llama_token) callconv(.c) void {
     if (smpl == null) return;
 
     if (smpl.*.iface.*.accept) |f| f(smpl, token);
@@ -535,7 +536,7 @@ pub fn llama_sampler_accept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, t
 /// Ports `llama_sampler_apply` (llama-sampler.cpp:383 @1579b0254).
 ///
 /// Return: nothing.
-pub fn llama_sampler_apply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
+pub fn llama_sampler_apply(smpl: [*c]llama.api.types.llama_sampler, cur_p: [*c]llama.api.types.llama_token_data_array) callconv(.c) void {
     if (smpl == null) return;
 
     llama.impl.assert(smpl.*.iface.*.apply != null, src, 388, "smpl->iface->apply");
@@ -545,7 +546,7 @@ pub fn llama_sampler_apply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cu
 /// Ports `llama_sampler_reset` (llama-sampler.cpp:392 @1579b0254).
 ///
 /// Return: nothing.
-pub fn llama_sampler_reset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
+pub fn llama_sampler_reset(smpl: [*c]llama.api.types.llama_sampler) callconv(.c) void {
     if (smpl == null) return;
 
     if (smpl.*.iface.*.reset) |f| f(smpl);
@@ -554,7 +555,7 @@ pub fn llama_sampler_reset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) ca
 /// Ports `llama_sampler_clone` (llama-sampler.cpp:402 @1579b0254).
 ///
 /// Return: a new sampler with the same state, or null for a null input.
-pub fn llama_sampler_clone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
+pub fn llama_sampler_clone(smpl: [*c]const llama.api.types.llama_sampler) callconv(.c) [*c]llama.api.types.llama_sampler {
     if (smpl == null) return null;
 
     if (smpl.*.iface.*.clone) |f| return f(smpl);
@@ -569,12 +570,12 @@ pub fn llama_sampler_clone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampl
 /// Ports `llama_sampler_free` (llama-sampler.cpp:421 @1579b0254).
 ///
 /// Return: nothing.
-pub fn llama_sampler_free(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
+pub fn llama_sampler_free(smpl: [*c]llama.api.types.llama_sampler) callconv(.c) void {
     if (smpl == null) return;
 
     if (smpl.*.iface.*.free) |f| f(smpl);
 
-    destroy(llama.impl.llama_c.struct_llama_sampler, smpl);
+    destroy(llama.api.types.llama_sampler, smpl);
 }
 
 // -----------------------------------------------------------------------------
@@ -590,39 +591,39 @@ const Empty = struct {
 };
 
 /// Ports `llama_sampler_empty_name` (llama-sampler.cpp:441 @1579b0254).
-fn emptyName(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]const u8 {
+fn emptyName(smpl: [*c]const llama.api.types.llama_sampler) callconv(.c) [*c]const u8 {
     return ctxOf(Empty, smpl).name;
 }
 
 /// Ports `llama_sampler_empty_accept` (llama-sampler.cpp:446 @1579b0254).
-fn emptyAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, token: llama.impl.llama_c.llama_token) callconv(.c) void {
+fn emptyAccept(smpl: [*c]llama.api.types.llama_sampler, token: llama.api.types.llama_token) callconv(.c) void {
     _ = smpl;
     _ = token;
 }
 
 /// Ports `llama_sampler_empty_apply` (llama-sampler.cpp:451 @1579b0254).
-fn emptyApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, cur_p: [*c]llama.impl.llama_c.llama_token_data_array) callconv(.c) void {
+fn emptyApply(smpl: [*c]llama.api.types.llama_sampler, cur_p: [*c]llama.api.types.llama_token_data_array) callconv(.c) void {
     _ = smpl;
     _ = cur_p;
 }
 
 /// Ports `llama_sampler_empty_reset` (llama-sampler.cpp:456 @1579b0254).
-fn emptyReset(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
+fn emptyReset(smpl: [*c]llama.api.types.llama_sampler) callconv(.c) void {
     _ = smpl;
 }
 
 /// Ports `llama_sampler_empty_clone` (llama-sampler.cpp:460 @1579b0254).
-fn emptyClone(smpl: [*c]const llama.impl.llama_c.struct_llama_sampler) callconv(.c) [*c]llama.impl.llama_c.struct_llama_sampler {
+fn emptyClone(smpl: [*c]const llama.api.types.llama_sampler) callconv(.c) [*c]llama.api.types.llama_sampler {
     return initEmpty(ctxOf(Empty, smpl).name);
 }
 
 /// Ports `llama_sampler_empty_free` (llama-sampler.cpp:465 @1579b0254).
-fn emptyFree(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
+fn emptyFree(smpl: [*c]llama.api.types.llama_sampler) callconv(.c) void {
     destroy(Empty, ctxOf(Empty, smpl));
 }
 
 /// Ports `llama_sampler_empty_backend_init` (llama-sampler.cpp:469 @1579b0254).
-fn emptyBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
+fn emptyBackendInit(smpl: [*c]llama.api.types.llama_sampler, buft: ggml.backend.ggml_backend_buffer_type_t, n_outputs_max_per_seq: u32) callconv(.c) bool {
     _ = smpl;
     _ = buft;
     _ = n_outputs_max_per_seq;
@@ -630,7 +631,7 @@ fn emptyBackendInit(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: lla
 }
 
 /// Ports `llama_sampler_empty_backend_accept` (llama-sampler.cpp:480 @1579b0254).
-fn emptyBackendAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, selected: [*c]llama.impl.llama_c.struct_ggml_tensor) callconv(.c) void {
+fn emptyBackendAccept(smpl: [*c]llama.api.types.llama_sampler, ctx: ?*ggml.types.ggml_context, gf: ?*ggml.types.ggml_cgraph, selected: [*c]ggml.types.ggml_tensor) callconv(.c) void {
     _ = smpl;
     _ = ctx;
     _ = gf;
@@ -638,7 +639,7 @@ fn emptyBackendAccept(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*
 }
 
 /// Ports `llama_sampler_empty_backend_apply` (llama-sampler.cpp:491 @1579b0254).
-fn emptyBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*llama.impl.llama_c.struct_ggml_context, gf: ?*llama.impl.llama_c.struct_ggml_cgraph, data: [*c]llama.impl.llama_c.struct_llama_sampler_data) callconv(.c) void {
+fn emptyBackendApply(smpl: [*c]llama.api.types.llama_sampler, ctx: ?*ggml.types.ggml_context, gf: ?*ggml.types.ggml_cgraph, data: [*c]llama.api.types.llama_sampler_data) callconv(.c) void {
     _ = smpl;
     _ = ctx;
     _ = gf;
@@ -646,12 +647,12 @@ fn emptyBackendApply(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, ctx: ?*l
 }
 
 /// Ports `llama_sampler_empty_backend_set_input` (llama-sampler.cpp:502 @1579b0254).
-fn emptyBackendSetInput(smpl: [*c]llama.impl.llama_c.struct_llama_sampler) callconv(.c) void {
+fn emptyBackendSetInput(smpl: [*c]llama.api.types.llama_sampler) callconv(.c) void {
     _ = smpl;
 }
 
 /// Ports `llama_sampler_empty_i` (llama-sampler.cpp:506 @1579b0254).
-var empty_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
+var empty_iface: llama.api.types.llama_sampler_i = .{
     .name = emptyName,
     .accept = emptyAccept,
     .apply = emptyApply,
@@ -672,7 +673,7 @@ var empty_iface: llama.impl.llama_c.struct_llama_sampler_i = .{
 /// - `name`: the placeholder's name; borrowed, usually a literal.
 ///
 /// Return: the sampler.
-pub fn initEmpty(name: [*c]const u8) [*c]llama.impl.llama_c.struct_llama_sampler {
+pub fn initEmpty(name: [*c]const u8) [*c]llama.api.types.llama_sampler {
     return llama_sampler_init(&empty_iface, create(Empty, .{ .name = name }));
 }
 
@@ -727,14 +728,14 @@ pub const Backend = struct {
 
 /// The graph `llama_sampler_backend_probe_graph` builds.
 pub const Probe = struct {
-    ctx: ?*llama.impl.llama_c.struct_ggml_context,
-    gf: ?*llama.impl.llama_c.struct_ggml_cgraph,
+    ctx: ?*ggml.types.ggml_context,
+    gf: ?*ggml.types.ggml_cgraph,
 
     /// Frees the probe's context, as `ggml_context_ptr`'s destructor does.
     ///
     /// Return: nothing.
     pub fn deinit(self: Probe) void {
-        llama.impl.llama_c.ggml_free(self.ctx);
+        ggml.context.ggml_free(self.ctx);
     }
 };
 
@@ -750,29 +751,29 @@ pub const Probe = struct {
 /// - `with_candidates`: whether to supply a candidate-id tensor too.
 ///
 /// Return: the probe; free with `deinit`.
-pub fn probeGraph(sampler: [*c]llama.impl.llama_c.struct_llama_sampler, n_candidates: i64, max_nodes: u32, with_candidates: bool) Probe {
-    const params: llama.impl.llama_c.struct_ggml_init_params = .{
-        .mem_size = @as(usize, max_nodes) * llama.impl.llama_c.ggml_tensor_overhead() + llama.impl.llama_c.ggml_graph_overhead_custom(max_nodes, false),
+pub fn probeGraph(sampler: [*c]llama.api.types.llama_sampler, n_candidates: i64, max_nodes: u32, with_candidates: bool) Probe {
+    const params: ggml.types.ggml_init_params = .{
+        .mem_size = @as(usize, max_nodes) * ggml.types.ggml_tensor_overhead() + ggml.graph.ggml_graph_overhead_custom(max_nodes, false),
         .mem_buffer = null,
         .no_alloc = true,
     };
 
-    const ctx = llama.impl.llama_c.ggml_init(params) orelse llama.impl.throwRuntime(src, 596, "failed to create ggml context");
+    const ctx = ggml.context.ggml_init(params) orelse llama.impl.throwRuntime(src, 596, "failed to create ggml context");
 
-    const gf = llama.impl.llama_c.ggml_new_graph_custom(ctx, max_nodes, false);
+    const gf = ggml.graph.ggml_new_graph_custom(ctx, max_nodes, false);
 
-    var data: llama.impl.llama_c.struct_llama_sampler_data = .{
-        .logits = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_candidates),
+    var data: llama.api.types.llama_sampler_data = .{
+        .logits = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_F32, n_candidates),
         .probs = null,
         .sampled = null,
-        .candidates = if (with_candidates) llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, n_candidates) else null,
+        .candidates = if (with_candidates) ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, n_candidates) else null,
     };
 
     if (sampler.*.iface.*.backend_reset) |f| f(sampler);
     sampler.*.iface.*.backend_apply.?(sampler, ctx, gf, &data);
 
-    for ([_][*c]llama.impl.llama_c.struct_ggml_tensor{ data.logits, data.probs, data.sampled, data.candidates }) |output| {
-        if (output != null) llama.impl.llama_c.ggml_build_forward_expand(gf, output);
+    for ([_][*c]ggml.types.ggml_tensor{ data.logits, data.probs, data.sampled, data.candidates }) |output| {
+        if (output != null) ggml.graph.ggml_build_forward_expand(gf, output);
     }
 
     if (sampler.*.iface.*.backend_reset) |f| f(sampler);
@@ -788,11 +789,11 @@ pub fn probeGraph(sampler: [*c]llama.impl.llama_c.struct_llama_sampler, n_candid
 /// Return: the larger of its node count and its tensor count.
 pub fn probeNNodes(probe: Probe) u32 {
     var n_tensors: u32 = 0;
-    var tensor = llama.impl.llama_c.ggml_get_first_tensor(probe.ctx);
-    while (tensor != null) : (tensor = llama.impl.llama_c.ggml_get_next_tensor(probe.ctx, tensor)) {
+    var tensor = ggml.context.ggml_get_first_tensor(probe.ctx.?);
+    while (tensor != null) : (tensor = ggml.context.ggml_get_next_tensor(probe.ctx.?, tensor.?)) {
         n_tensors += 1;
     }
-    return stdlib.libcxx.max(u32, @intCast(llama.impl.llama_c.ggml_graph_n_nodes(probe.gf)), n_tensors);
+    return stdlib.libcxx.max(u32, @intCast(ggml.graph.ggml_graph_n_nodes(probe.gf.?)), n_tensors);
 }
 
 /// Ports `llama_sampler_backend_support` (llama-sampler.cpp:639 @1579b0254).
@@ -803,22 +804,22 @@ pub fn probeNNodes(probe: Probe) u32 {
 ///
 /// Return: whether the device supports every op in the sampler's graph; the
 /// CPU, which has no device here, always does.
-pub fn backendSupport(smpl: [*c]llama.impl.llama_c.struct_llama_sampler, buft: llama.impl.llama_c.ggml_backend_buffer_type_t) bool {
-    const device = llama.impl.llama_c.ggml_backend_buft_get_device(buft);
+pub fn backendSupport(smpl: [*c]llama.api.types.llama_sampler, buft: ggml.backend.ggml_backend_buffer_type_t) bool {
+    const device = ggml.backend.ggml_backend_buft_get_device(buft);
     if (device == null) {
         return true;
     }
 
-    const probe = probeGraph(smpl, 128 * 1024, llama.impl.llama_c.GGML_DEFAULT_GRAPH_SIZE, true);
+    const probe = probeGraph(smpl, 128 * 1024, ggml.types.GGML_DEFAULT_GRAPH_SIZE, true);
     defer probe.deinit();
 
     var i: c_int = 0;
-    while (i < llama.impl.llama_c.ggml_graph_n_nodes(probe.gf)) : (i += 1) {
-        const op = llama.impl.llama_c.ggml_graph_node(probe.gf, i);
+    while (i < ggml.graph.ggml_graph_n_nodes(probe.gf.?)) : (i += 1) {
+        const op = ggml.graph.ggml_graph_node(probe.gf.?, i);
 
-        if (!llama.impl.llama_c.ggml_backend_dev_supports_op(device, op)) {
+        if (!ggml.backend.ggml_backend_dev_supports_op(device, op)) {
             llama.impl.logWarn("%s: device '%s' does not have support for op %s needed for sampler '%s'\n", .{
-                "llama_sampler_backend_support", llama.impl.llama_c.ggml_backend_dev_name(device), llama.impl.llama_c.ggml_op_name(op.*.op), smpl.*.iface.*.name.?(smpl),
+                "llama_sampler_backend_support", ggml.backend.ggml_backend_dev_name(device), ggml.types.ggml_op_name(op.*.op), smpl.*.iface.*.name.?(smpl),
             });
             return false;
         }

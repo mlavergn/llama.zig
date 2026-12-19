@@ -22,6 +22,7 @@ const llama = @import("llama");
 const mod = @import("module.zig");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 const mib: f64 = 1024.0 * 1024.0;
 
@@ -52,7 +53,7 @@ fn asInt(n: usize) c_int {
 /// cached prompt can give to a new prompt.
 pub const PromptReuse = struct {
     n_past: i32 = 0, // tokens to keep
-    pos_next: llama.impl.llama_c.llama_pos = 0,
+    pos_next: llama.api.types.llama_pos = 0,
 
     /// restore this checkpoint first, null when the live state is used as
     /// it is. Borrowed from the prompt's `checkpoints`, valid until they
@@ -127,17 +128,17 @@ pub const ServerPrompt = struct {
     ///
     /// Return: `n_past == 0` without a checkpoint means that nothing can be
     /// reused; the checkpoint is borrowed from `checkpoints`.
-    pub fn getReuse(self: *const ServerPrompt, n_prefix: i32, has_new_tokens: bool, n_swa: i32, pos_min: llama.impl.llama_c.llama_pos) PromptReuse {
+    pub fn getReuse(self: *const ServerPrompt, n_prefix: i32, has_new_tokens: bool, n_swa: i32, pos_min: llama.api.types.llama_pos) PromptReuse {
         var res: PromptReuse = .{};
         res.n_past = n_prefix;
         res.pos_next = self.tokens.posNext(n_prefix);
 
         // the first evaluated token attends to the positions > pos_eval - n_swa, so a SWA state
         // starting at pos_eval - n_swa + 1 is enough, while a state without SWA must end before pos_eval
-        const pos_eval: llama.impl.llama_c.llama_pos = res.pos_next - @as(llama.impl.llama_c.llama_pos, if (has_new_tokens) 0 else 1);
+        const pos_eval: llama.api.types.llama_pos = res.pos_next - @as(llama.api.types.llama_pos, if (has_new_tokens) 0 else 1);
 
         // a state or a checkpoint is useful when its pos_min is below this threshold
-        const pos_min_thold: llama.impl.llama_c.llama_pos = @max(0, if (n_swa > 0) pos_eval - n_swa + 2 else pos_eval);
+        const pos_min_thold: llama.api.types.llama_pos = @max(0, if (n_swa > 0) pos_eval - n_swa + 2 else pos_eval);
 
         if (pos_min < pos_min_thold) {
             return res;
@@ -448,7 +449,7 @@ pub const PromptCache = struct {
     /// cache.
     ///
     /// Return: false when a state failed to restore.
-    pub fn load(self: *PromptCache, prompt: *ServerPrompt, tokens_new: *const mod.tokens.ServerTokens, lora_new: []const tools_common.params.LoraInfo, ctx_tgt: ?*llama.impl.llama_c.llama_context, ctx_dft: ?*llama.impl.llama_c.llama_context, id_slot: i32) common_chat.exception.Error!bool {
+    pub fn load(self: *PromptCache, prompt: *ServerPrompt, tokens_new: *const mod.tokens.ServerTokens, lora_new: []const tools_common.params.LoraInfo, ctx_tgt: ?*llama.api.types.llama_context, ctx_dft: ?*llama.api.types.llama_context, id_slot: i32) common_chat.exception.Error!bool {
         const func = "load";
         var lcp_best: c_int = 0;
 
@@ -456,7 +457,7 @@ pub const PromptCache = struct {
 
         if (it_found) |bi| {
             const best = self.states.items[bi];
-            const t_start = llama.impl.llama_c.ggml_time_us();
+            const t_start = ggml.runtime.ggml_time_us();
 
             {
                 const data = best.data.main;
@@ -500,7 +501,7 @@ pub const PromptCache = struct {
             _ = self.states.orderedRemove(bi);
             self.destroyState(best);
 
-            mod.common.srv(.trc, func, "slot %d: prompt cache restore took %.2f ms\n", .{ id_slot, @as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_start)) / 1000.0 });
+            mod.common.srv(.trc, func, "slot %d: prompt cache restore took %.2f ms\n", .{ id_slot, @as(f64, @floatFromInt(ggml.runtime.ggml_time_us() - t_start)) / 1000.0 });
         }
 
         return true;
@@ -751,9 +752,9 @@ test {
 
 /// `make_prompt` of upstream's `test_server_prompt_reuse`: 110 text tokens,
 /// the position of a token its index, and checkpoints over `ranges`.
-fn testPrompt(gpa: std.mem.Allocator, ranges: []const [2]llama.impl.llama_c.llama_pos) !ServerPrompt {
-    var toks: [110]llama.impl.llama_c.llama_token = undefined;
-    for (&toks, 0..) |*t, i| t.* = 100 + @as(llama.impl.llama_c.llama_token, @intCast(i));
+fn testPrompt(gpa: std.mem.Allocator, ranges: []const [2]llama.api.types.llama_pos) !ServerPrompt {
+    var toks: [110]llama.api.types.llama_token = undefined;
+    for (&toks, 0..) |*t, i| t.* = 100 + @as(llama.api.types.llama_token, @intCast(i));
     var res: ServerPrompt = .{ .tokens = try mod.tokens.ServerTokens.fromTokens(gpa, &toks, false) };
     errdefer res.deinit();
     for (ranges) |range| {

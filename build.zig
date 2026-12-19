@@ -2,12 +2,61 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 const zon = @import("build.zig.zon");
-const llamacpp = @import("build/llamacpp.zig");
-const tools_build = @import("build/tools.zig");
-const mtmd_build = @import("build/mtmd.zig");
-const server_http_build = @import("testing/build/server_http.zig");
-const server_task_build = @import("build/server_task.zig");
-const ui_build = @import("build/ui.zig");
+
+// The port's build code, public for the sync's own build
+// (`testing/build.zig`), which takes this package as a dependency and builds
+// the gates over the port it declares.
+pub const llamacpp = @import("build/llamacpp.zig");
+pub const tools_build = @import("build/tools.zig");
+pub const mtmd_build = @import("build/mtmd.zig");
+pub const server_task_build = @import("build/server_task.zig");
+pub const ui_build = @import("build/ui.zig");
+pub const upstream = @import("build/upstream.zig");
+
+/// What one configuration of the port is, for the sync's build: the options
+/// it resolved and the modules it declared. `build` records one per
+/// builder; `portOf` reads it back.
+pub const Port = struct {
+    /// The target the port is compiled for (`portTarget`'s).
+    target: std.Build.ResolvedTarget,
+    /// The target `-Dtarget` asked for, which zigjinja is built at.
+    requested_target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    sdk: ?[]const u8,
+    libc_file: ?std.Build.LazyPath,
+    cuda: ?llamacpp.Cuda,
+    vulkan: ?llamacpp.Vulkan,
+    blas: ?llamacpp.Blas,
+    /// The `config` options every module of the port takes.
+    config: *std.Build.Step.Options,
+    /// `-Dtest-filter`, as `addTest` takes it.
+    test_filters: []const []const u8,
+    /// ggml and libllama.
+    modules: llamacpp.Artifacts,
+    /// libmtmd.
+    mtmd: *std.Build.Module,
+    /// zigjinja.
+    jinja: *std.Build.Module,
+    /// The web UI.
+    ui: ui_build.Ui,
+    /// `llama-server-core` and the module tree the tools and servers share.
+    tools: tools_build.Exports,
+    /// The C-free ggml configuration `test-port` runs, for its goldens.
+    ported_tests: *std.Build.Module,
+};
+
+var ports: std.AutoHashMapUnmanaged(*std.Build, Port) = .empty;
+
+/// The port a builder of this package declared: the sync's build passes its
+/// dependency's builder.
+///
+/// Parameters:
+/// - `b`: this package's builder, after its `build` ran.
+///
+/// Return: the record, owned by the build graph.
+pub fn portOf(b: *std.Build) Port {
+    return ports.get(b) orelse @panic("portOf: this builder declared no port");
+}
 
 const Git = struct {
     const Self = @This();
@@ -352,7 +401,7 @@ fn vulkanOptions(b: *std.Build) ?llamacpp.Vulkan {
     };
     var features: std.ArrayList([]const u8) = .empty;
     for (probes) |probe| {
-        const rel = b.fmt("llama.cpp/ggml/src/ggml-vulkan/vulkan-shaders/feature-tests/{s}", .{probe[1]});
+        const rel = b.fmt("{s}/feature-tests/{s}", .{ upstream.vulkan_shaders, probe[1] });
         // glslc reports a refusal on stderr and exits non-zero, so the shell
         // folds both into a successful stdout.
         const out = b.run(&.{
@@ -395,6 +444,8 @@ pub fn build(b: *std.Build) !void {
 
     const test_filter = b.option([]const u8, "test-filter", "Run unit tests that match filter") orelse "";
     options.addOption([]const u8, "test_filter", test_filter);
+    // The package's version, which `llama-cli --version` reports.
+    options.addOption([]const u8, "version", zon.version);
 
     // `addTest` takes a list, and an empty string would match nothing rather
     // than everything, so an unset option has to become an empty list.
@@ -413,24 +464,7 @@ pub fn build(b: *std.Build) !void {
     module.addIncludePath(b.path("src"));
 
     // -------------------------------------------------------------------------
-    // Lib
-
-    const lib = b.addLibrary(.{ .name = cfg.name, .root_module = module, .linkage = .static });
-    lib.root_module.addOptions("config", options);
-    lib.root_module.addIncludePath(b.path("src"));
-
-    llamacpp.addSdkPaths(b, lib.root_module, try appleSdk(b, cfg.target.result));
-
-    const lib_install = b.addInstallArtifact(lib, .{});
-    const lib_step = b.step("lib", "Build static library");
-    lib_step.dependOn(&lib_install.step);
-
-    // -------------------------------------------------------------------------
-    // llama.cpp reference build
-    //
-    // Builds the vendored tree with the Zig toolchain, replacing its CMake.
-    // These are reference artifacts, not the port: nothing under `llama.cpp/`
-    // is modified, and the sources compile exactly as upstream ships them.
+    // ggml and libllama
 
     const sdk = try appleSdk(b, cfg.target.result);
 
@@ -446,7 +480,7 @@ pub fn build(b: *std.Build) !void {
     const cuda = cudaOptions(b, cfg.target);
     const vulkan = vulkanOptions(b);
     const blas = blasOptions(b, cfg.target);
-    const reference = try llamacpp.add(b, .{
+    const port = try llamacpp.add(b, .{
         .target = cfg.target,
         .optimize = cfg.optimize,
         .sdk = sdk,
@@ -456,50 +490,27 @@ pub fn build(b: *std.Build) !void {
         .blas = blas,
     });
 
-    const ggml_install = b.addInstallArtifact(reference.ggml, .{});
-    const llama_install = b.addInstallArtifact(reference.llama, .{});
-    const llama_ref_install = b.addInstallArtifact(reference.llama_ref, .{});
-
     // ggml's unit tests, rooted at src/ggml/module.zig with the C-free
     // configuration (no Metal, CUDA, Vulkan or BLAS).
+    const ported_tests_module = llamacpp.portedTestModule(b, .{
+        .target = cfg.target,
+        .optimize = cfg.optimize,
+        .sdk = sdk,
+    });
     const ported_tests = b.addTest(.{
-        .root_module = llamacpp.portedTestModule(b, .{
-            .target = cfg.target,
-            .optimize = cfg.optimize,
-            .sdk = sdk,
-        }),
+        .root_module = ported_tests_module,
         .use_llvm = true,
         .filters = test_filters,
     });
     const ported_tests_run = b.addRunArtifact(ported_tests);
     ported_tests_run.has_side_effects = true;
 
-    // ggml's goldens (testing/golden/): the bits the C reference computes for
-    // kernels no other gate reaches, held against the port imported as the
-    // module `ggml`.
-    const golden_mod = b.createModule(.{
-        .root_source_file = b.path("testing/golden/module.zig"),
-        .target = cfg.target,
-        .optimize = cfg.optimize,
-    });
-    golden_mod.addImport("ggml", ported_tests.root_module);
-    const golden_tests = b.addTest(.{
-        .root_module = golden_mod,
-        .use_llvm = true,
-        .filters = test_filters,
-    });
-    const golden_tests_run = b.addRunArtifact(golden_tests);
-    golden_tests_run.has_side_effects = true;
-
-    const ported_step = b.step("test-port", "Run ggml's unit tests and goldens");
+    const ported_step = b.step("test-port", "Run ggml's unit tests");
     ported_step.dependOn(&ported_tests_run.step);
-    ported_step.dependOn(&golden_tests_run.step);
 
-    // The ported libllama's unit tests. They compile with the library's own
-    // module -- rooted at src/llama/module.zig, with the C++ that is still
-    // C++ -- because the ported sampler calls into it through llama.h.
+    // The ported libllama's unit tests, rooted at src/llama/module.zig.
     const llama_tests = b.addTest(.{
-        .root_module = reference.llama.root_module,
+        .root_module = port.llama,
         .filters = test_filters,
     });
     const llama_tests_run = b.addRunArtifact(llama_tests);
@@ -507,87 +518,11 @@ pub fn build(b: *std.Build) !void {
     const llama_tests_step = b.step("test-llama", "Test the ported libllama");
     llama_tests_step.dependOn(&llama_tests_run.step);
 
-    // The ported Zig on its own, so verification can reach it before ggml.c is
-    // swapped in. See build/llamacpp.zig.
-    const ported_lib = llamacpp.addPortedGgml(b, .{
-        .target = cfg.target,
-        .optimize = cfg.optimize,
-        .sdk = sdk,
-    });
-    const ported_lib_step = b.step("ported-lib", "Build a library from the ported Zig alone");
-    ported_lib_step.dependOn(&b.addInstallArtifact(ported_lib, .{}).step);
-
-    // Upstream's CUDA backend with its C exports renamed `ref_*`, for the
-    // in-process gates that run it beside the port. See `addCudaRef`.
-    if (cuda) |cu| if (cu.port) {
-        const cuda_ref = try llamacpp.addCudaRef(b, .{ .target = cfg.target, .optimize = cfg.optimize, .cuda = cuda });
-        const cuda_ref_step = b.step("cuda-ref", "Build upstream's CUDA backend with renamed exports");
-        cuda_ref_step.dependOn(&b.addInstallArtifact(cuda_ref, .{}).step);
-    };
-
-    // Upstream's Vulkan backend with its C exports renamed `ref_*`, for the
-    // in-process gates. See `addVulkanRef`.
-    if (vulkan != null) {
-        const vk_ref = try llamacpp.addVulkanRef(b, .{ .target = cfg.target, .optimize = cfg.optimize, .vulkan = vulkan });
-        const vk_ref_step = b.step("vk-ref", "Build upstream's Vulkan backend with renamed exports");
-        vk_ref_step.dependOn(&b.addInstallArtifact(vk_ref, .{}).step);
-
-        // The push-constant layout check: compiling it is the check.
-        const vk_push = try llamacpp.addVulkanPushLayout(b, .{ .target = cfg.target, .optimize = cfg.optimize, .vulkan = vulkan });
-        const vk_push_step = b.step("vk-push-layout", "Check src/ggml/vulkan/push.zig against ggml-vulkan.cpp's structs");
-        vk_push_step.dependOn(&vk_push.step);
-    }
-
-    const reference_step = b.step("reference", "Build the llama.cpp reference libraries");
-    reference_step.dependOn(&ggml_install.step);
-    reference_step.dependOn(&llama_install.step);
-    reference_step.dependOn(&llama_ref_install.step);
-
-    // End-to-end check: load a model through libllama's C ABI and generate.
-    // Compiling and linking says nothing about whether inference works, and
-    // the Metal path in particular can only be proven by running it.
-
-    // `llama.h`, translated once for the CLI and the smoke harness. Zig 0.17
-    // has no `@cImport`; see `cli/c_import.h`.
-    const llama_h = b.addTranslateC(.{
-        .root_source_file = b.path("cli/c_import.h"),
-        .target = cfg.target,
-        .optimize = cfg.optimize,
-    });
-    llama_h.addIncludePath(b.path("llama.cpp/include"));
-    llama_h.addIncludePath(b.path("llama.cpp/ggml/include"));
-    const llama_h_module = llama_h.createModule();
-
-    const smoke_module = b.createModule(.{
-        .root_source_file = b.path("testing/harness/smoke.zig"),
-        .target = cfg.target,
-        .optimize = cfg.optimize,
-        .link_libc = true,
-    });
-    smoke_module.addImport("llama_h", llama_h_module);
-    smoke_module.linkLibrary(reference.llama);
-    smoke_module.linkLibrary(reference.ggml);
-    llamacpp.addSdkPaths(b, smoke_module, sdk);
-    llamacpp.addCudaLibraries(b, smoke_module, cuda);
-    llamacpp.addVulkanLibraries(b, smoke_module, vulkan);
-
-    const smoke = b.addExecutable(.{ .name = "smoke", .root_module = smoke_module });
-
-    const smoke_run = b.addRunArtifact(smoke);
-    smoke_run.has_side_effects = true;
-    smoke_run.addPassthruArgs();
-
-    const smoke_step = b.step("smoke", "Run inference against the reference build");
-    smoke_step.dependOn(&smoke_run.step);
-
     // -------------------------------------------------------------------------
     // CLI
     //
-    // Declared after the reference build because it links against it. The CLI
-    // is our own Zig binary talking to libllama's C ABI, not upstream's
-    // `llama-cli` relinked. As `ggml.c` and then
-    // llama's own sources are ported, the library underneath changes and this
-    // does not.
+    // Our own Zig binary over libllama's module, not upstream's `llama-cli`
+    // relinked.
 
     // Chat templates are Jinja, so the CLI takes the project's one permitted
     // dependency. `b.dependency` runs its `build.zig`, which is what declares
@@ -614,8 +549,9 @@ pub fn build(b: *std.Build) !void {
     // libllama's internal `llama-ext.h`, and calls `api/` as Zig. One
     // compilation, so the `llama.h` calls and the Zig ones reach the same
     // code; the module links `libggml` itself.
-    cli_module.addImport("llama", reference.llama.root_module);
-    cli_module.addImport("stdlib", llamacpp.stdlibOf(reference.llama.root_module));
+    cli_module.addImport("llama", port.llama);
+    cli_module.addImport("ggml", port.ggml);
+    cli_module.addImport("stdlib", llamacpp.stdlibOf(port.llama));
     // The chat stack, which the conversation loop renders and parses
     // through (`cli/conversation.zig`). `cli/common_chat/` and `cli/peg/`
     // import `json` by name, and `cli/fit.zig` already compiles `cli/json/`
@@ -628,20 +564,23 @@ pub fn build(b: *std.Build) !void {
         .optimize = cfg.optimize,
         .link_libc = true,
     });
-    cli_fit_module.addImport("llama", reference.llama.root_module);
-    cli_fit_module.addImport("stdlib", llamacpp.stdlibOf(reference.llama.root_module));
+    cli_fit_module.addImport("llama", port.llama);
+    cli_fit_module.addImport("ggml", port.ggml);
+    cli_fit_module.addImport("stdlib", llamacpp.stdlibOf(port.llama));
     const cli_json_module = b.createModule(.{ .root_source_file = b.path("cli/json_module.zig"), .target = cfg.target, .optimize = cfg.optimize, .link_libc = true });
     cli_json_module.addImport("cli_fit", cli_fit_module);
-    cli_json_module.addImport("stdlib", llamacpp.stdlibOf(reference.llama.root_module));
+    cli_json_module.addImport("stdlib", llamacpp.stdlibOf(port.llama));
     const cli_peg_module = b.createModule(.{ .root_source_file = b.path("cli/peg/module.zig"), .target = cfg.target, .optimize = cfg.optimize, .link_libc = true });
     cli_peg_module.addImport("json", cli_json_module);
-    cli_peg_module.addImport("llama", reference.llama.root_module);
-    cli_peg_module.addImport("stdlib", llamacpp.stdlibOf(reference.llama.root_module));
+    cli_peg_module.addImport("llama", port.llama);
+    cli_peg_module.addImport("ggml", port.ggml);
+    cli_peg_module.addImport("stdlib", llamacpp.stdlibOf(port.llama));
     const cli_chat_module = b.createModule(.{ .root_source_file = b.path("cli/common_chat/module.zig"), .target = cfg.target, .optimize = cfg.optimize, .link_libc = true });
     cli_chat_module.addImport("json", cli_json_module);
     cli_chat_module.addImport("peg", cli_peg_module);
-    cli_chat_module.addImport("llama", reference.llama.root_module);
-    cli_chat_module.addImport("stdlib", llamacpp.stdlibOf(reference.llama.root_module));
+    cli_chat_module.addImport("llama", port.llama);
+    cli_chat_module.addImport("ggml", port.ggml);
+    cli_chat_module.addImport("stdlib", llamacpp.stdlibOf(port.llama));
     cli_chat_module.addImport("zigjinja", jinja_module);
     for ([_]*std.Build.Module{cli_module}) |m| {
         m.addImport("cli_fit", cli_fit_module);
@@ -661,7 +600,7 @@ pub fn build(b: *std.Build) !void {
     const cli = b.addExecutable(.{
         .name = cfg.cli_name,
         .root_module = cli_module,
-        .win32_manifest = b.path("llama.cpp/common/win-app.manifest"),
+        .win32_manifest = b.path(upstream.win_app_manifest),
     });
     b.installArtifact(cli);
 
@@ -684,80 +623,53 @@ pub fn build(b: *std.Build) !void {
     run_step.dependOn(&cli_run.step);
 
     // -------------------------------------------------------------------------
-    // Upstream's other tools: our ports, `zig build
-    // tools`, and upstream's own over libllama-ref, `zig build tools-ref`.
-
-    // Upstream's libmtmd, the reference for every libmtmd gate.
-    const mtmd_ref = tools_build.addMtmdRef(b, .{ .target = cfg.target, .optimize = cfg.optimize, .sdk = sdk });
+    // Upstream's other tools, ported: `zig build tools`.
 
     // The web UI both llama-servers embed under -Dui (build/ui.zig).
     const ui = try ui_build.add(b);
 
-    const exports = try tools_build.add(b, .{
+    const exports = tools_build.add(b, .{
         .target = cfg.target,
         .optimize = cfg.optimize,
         .sdk = sdk,
         .config = options,
-        .reference = reference,
+        .reference = port,
         .cuda = cuda,
-        .mtmd_ref = mtmd_ref,
         .jinja = jinja_module,
         .ui = ui,
     });
 
-    // The http-diff harnesses (testing/build/server_http.zig).
-    server_http_build.add(b, .{ .target = cfg.target, .optimize = cfg.optimize, .sdk = sdk, .reference = reference, .mtmd_ref = mtmd_ref, .cuda = cuda, .ui = ui });
-    // The server's data layer, its tests and the
-    // server-task-diff harness (build/server_task.zig).
-    server_task_build.add(b, .{ .target = cfg.target, .optimize = cfg.optimize, .sdk = sdk, .reference = reference, .cuda = cuda, .jinja = jinja_module });
+    // The server's data layer and its tests (build/server_task.zig).
+    server_task_build.add(b, .{ .target = cfg.target, .optimize = cfg.optimize, .sdk = sdk, .reference = port, .cuda = cuda, .jinja = jinja_module });
 
     // -------------------------------------------------------------------------
     // Exported modules
     //
     // For a package that takes llama.zig as a dependency and runs inference
-    // in-process (zigllm): libllama's module, which links `libggml` itself;
-    // `llama.h` translated, the same translation `llama-server-core`'s
-    // `tools_common.c` is (two would give incompatible `*llama_model`); and
-    // `llama-server-core`, the server minus its HTTP front
-    // (`tools/server/core.zig`).
-    b.modules.put(b.graph.arena, "llama", reference.llama.root_module) catch @panic("OOM");
-    b.modules.put(b.graph.arena, "llama_h", exports.llama_h) catch @panic("OOM");
+    // in-process (zigllm): libllama's module, ggml compiled into it, whose
+    // `llama.api` is `llama.h` as Zig -- the same module `llama-server-core`
+    // compiles against, so one `*llama_context`; and `llama-server-core`,
+    // the server minus its HTTP front (`tools/server/core.zig`).
+    b.modules.put(b.graph.arena, "llama", port.llama) catch @panic("OOM");
+    // ggml's module, the one libllama compiles in, for a consumer that calls
+    // ggml directly (writing a GGUF, building a graph).
+    b.modules.put(b.graph.arena, "ggml", port.ggml) catch @panic("OOM");
     b.modules.put(b.graph.arena, "llama-server-core", exports.server_core) catch @panic("OOM");
-
-    // llama-server-core's tests (testing/harness/server_core_test.zig): the entry
-    // points a consumer calls, compiled, and a completion on a tiny model,
-    // run in-process. They import the exports by name, as a consumer does,
-    // so a renamed or dropped export fails here. For a target the host
-    // cannot run (-Dtarget=x86_64-windows-gnu) they are compiled only.
-    const core_test = b.createModule(.{
-        .root_source_file = b.path("testing/harness/server_core_test.zig"),
-        .target = cfg.target,
-        .optimize = cfg.optimize,
-        .link_libc = true,
-    });
-    for ([_][2][]const u8{ .{ "llama_server", "llama-server-core" }, .{ "llama_h", "llama_h" } }) |imp| {
-        core_test.addImport(imp[0], b.modules.get(imp[1]) orelse std.debug.panic("test-server-core: no exported module '{s}'", .{imp[1]}));
-    }
-    const core_run = b.addRunArtifact(b.addTest(.{ .root_module = core_test }));
-    core_run.skip_foreign_checks = true;
-    const core_test_step = b.step("test-server-core", "Run llama-server-core's tests (testing/harness/server_core_test.zig): its API compiled, a completion run in-process; compile only for a foreign -Dtarget");
-    core_test_step.dependOn(&core_run.step);
 
     const mtmd_module = mtmd_build.add(b, .{
         .target = cfg.target,
         .optimize = cfg.optimize,
         .sdk = sdk,
-        .reference = reference,
+        .reference = port,
         .cuda = cuda,
-    }, mtmd_ref);
+    });
 
     // One slice of `xcframework/`'s `llama.framework`, the drop-in for
-    // upstream's `build-xcframework.sh`: `libggml.a` with the BLAS backend
-    // upstream's Apple build turns on, and `libmtmd.a` -- libmtmd's port,
-    // which imports libllama's module and so carries libllama, rooted at
-    // `xcframework/framework.zig` so both `lib.zig`s export. The two are the
-    // whole framework; `libllama.a` beside them would define every `llama_*`
-    // twice.
+    // upstream's `build-xcframework.sh`: `llamazig.a`, libmtmd, libllama and
+    // ggml (with the BLAS backend upstream's Apple build turns on) compiled
+    // together, rooted at `xcframework/framework.zig` so all three `lib.zig`s
+    // export. It is the port's only archive: a Zig consumer compiles the
+    // modules from source instead.
     const framework_module = b.createModule(.{
         .root_source_file = b.path("xcframework/framework.zig"),
         .target = cfg.target,
@@ -765,13 +677,13 @@ pub fn build(b: *std.Build) !void {
         .link_libc = true,
     });
     framework_module.addImport("mtmd", mtmd_module);
-    framework_module.addImport("llama", reference.llama.root_module);
-    const mtmd_lib = b.addLibrary(.{ .name = "mtmd", .root_module = framework_module, .linkage = .static });
-    mtmd_lib.setLibCFile(libc_file);
-    const xcframework_step = b.step("xcframework", "Build one slice of xcframework/'s llama.framework (libggml, libmtmd) for -Dtarget; needs -Dblas");
+    framework_module.addImport("llama", port.llama);
+    framework_module.addImport("ggml", port.ggml);
+    const framework_lib = b.addLibrary(.{ .name = "llamazig", .root_module = framework_module, .linkage = .static });
+    framework_lib.setLibCFile(libc_file);
+    const xcframework_step = b.step("xcframework", "Build one slice of xcframework/'s llama.framework (lib/llamazig.a) for -Dtarget; needs -Dblas");
     if (blas == null) xcframework_step.dependOn(&b.addFail("xcframework: upstream's Apple framework has the BLAS backend; pass -Dblas").step);
-    xcframework_step.dependOn(&ggml_install.step);
-    xcframework_step.dependOn(&b.addInstallArtifact(mtmd_lib, .{}).step);
+    xcframework_step.dependOn(&b.addInstallArtifact(framework_lib, .{ .dest_sub_path = "llamazig.a" }).step);
 
     // -------------------------------------------------------------------------
     // Tests
@@ -807,8 +719,9 @@ pub fn build(b: *std.Build) !void {
     });
     cli_tests_module.addOptions("config", options);
     cli_tests_module.addImport("zigjinja", jinja_module);
-    cli_tests_module.addImport("llama", reference.llama.root_module);
-    cli_tests_module.addImport("stdlib", llamacpp.stdlibOf(reference.llama.root_module));
+    cli_tests_module.addImport("llama", port.llama);
+    cli_tests_module.addImport("ggml", port.ggml);
+    cli_tests_module.addImport("stdlib", llamacpp.stdlibOf(port.llama));
     cli_tests_module.addImport("cli_fit", cli_fit_module);
     cli_tests_module.addImport("json", cli_json_module);
     cli_tests_module.addImport("peg", cli_peg_module);
@@ -834,8 +747,9 @@ pub fn build(b: *std.Build) !void {
         .optimize = cfg.optimize,
         .link_libc = true,
     });
-    cli_fit_tests_module.addImport("llama", reference.llama.root_module);
-    cli_fit_tests_module.addImport("stdlib", llamacpp.stdlibOf(reference.llama.root_module));
+    cli_fit_tests_module.addImport("llama", port.llama);
+    cli_fit_tests_module.addImport("ggml", port.ggml);
+    cli_fit_tests_module.addImport("stdlib", llamacpp.stdlibOf(port.llama));
     llamacpp.addSdkPaths(b, cli_fit_tests_module, sdk);
     llamacpp.addCudaLibraries(b, cli_fit_tests_module, cuda);
     llamacpp.addVulkanLibraries(b, cli_fit_tests_module, vulkan);
@@ -850,12 +764,11 @@ pub fn build(b: *std.Build) !void {
     cli_tests_step.dependOn(&cli_tests_run.step);
     cli_tests_step.dependOn(&cli_fit_tests_run.step);
 
-    // Unit tests for the ported ggml. They compile the whole reference tree,
-    // because ported code still calls the parts that have not been ported yet.
-    // The ported Vulkan layer's tests link the loader, as an executable does.
-    llamacpp.addVulkanLibraries(b, reference.ggml_module, vulkan);
+    // ggml's unit tests, in the configuration the options build. The Vulkan
+    // layer's tests link the loader, as an executable does.
+    llamacpp.addVulkanLibraries(b, port.ggml, vulkan);
     const ggml_tests = b.addTest(.{
-        .root_module = reference.ggml_module,
+        .root_module = port.ggml,
         .filters = test_filters,
         // LLVM's backend, for the intrinsics the port calls by name; see
         // `addGgml` in build/llamacpp.zig.
@@ -897,4 +810,25 @@ pub fn build(b: *std.Build) !void {
 
     const docs_step = b.step("docs", "Generate documentation");
     docs_step.dependOn(&docs.step);
+
+    ports.put(b.allocator, b, .{
+        .target = cfg.target,
+        .requested_target = requested_target,
+        .optimize = cfg.optimize,
+        .sdk = sdk,
+        .libc_file = libc_file,
+        .cuda = cuda,
+        .vulkan = vulkan,
+        .blas = blas,
+        .config = options,
+        .test_filters = test_filters,
+        .modules = port,
+        .mtmd = mtmd_module,
+        .jinja = jinja_module,
+        .ui = ui,
+        .tools = exports,
+        .ported_tests = ported_tests_module,
+    }) catch @panic("OOM");
+
+    llamacpp.useLlvmWithGgml(b);
 }

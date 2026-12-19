@@ -189,7 +189,7 @@ pub const DebugLabel = struct {
         var self: DebugLabel = .{};
         if (!ggml.vulkan.instance.instance.debug_utils_support or !ctx.has_s) return self;
         var name: std.ArrayList(u8) = .empty;
-        const first: *const ggml.impl.ggml_c.ggml_tensor = cgraph.nodes[@intCast(node_idx)].?;
+        const first: *const ggml.types.ggml_tensor = cgraph.nodes[@intCast(node_idx)].?;
         name.appendSlice(std.heap.c_allocator, std.mem.span(ggml.types.ggml_op_name(first.op))) catch oom();
         var i: c_int = 1;
         while (i <= n_fused) : (i += 1) {

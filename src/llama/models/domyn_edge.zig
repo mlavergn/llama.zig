@@ -14,6 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 // Mirrors the declaration of `llama_model_domyn_edge` (src/models/models.h:3641 @1579b0254).
 
@@ -140,8 +141,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const ctx = b.ctx0;
     const hp = b.hparams;
 
-    var cur: *llama.impl.llama_c.ggml_tensor = undefined;
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+    var cur: *ggml.types.ggml_tensor = undefined;
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
     const inp_pos = b.buildInpPos();
 
     const inp_attn = b.buildAttnInpKvIswa();
@@ -193,11 +194,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         b.cb(cur, "attn_post_norm", il);
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            residual = llama.impl.llama_c.ggml_get_rows(ctx, residual, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            residual = ggml.ops.ggml_get_rows(ctx, residual, inp_out_ids);
         }
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, residual);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, residual);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The pre-FFN norm.
@@ -212,7 +213,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, il);
         b.cb(cur, "ffn_post_norm", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         inpL = b.buildCvec(cur, il);
         b.cb(inpL, "l_out", il);
     }

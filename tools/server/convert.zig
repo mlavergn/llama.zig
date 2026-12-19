@@ -946,10 +946,10 @@ pub fn speechToTts(a: std.mem.Allocator, inp_body: *const json.Value) common_cha
 /// `error.RuntimeError` on a template error.
 ///
 /// Return: owned by `gpa`.
-pub fn getAsrPrompt(gpa: std.mem.Allocator, model: ?*const llama.impl.llama_c.llama_model) common_chat.exception.Error![]llama.impl.llama_c.llama_token {
+pub fn getAsrPrompt(gpa: std.mem.Allocator, model: ?*const llama.api.types.llama_model) common_chat.exception.Error![]llama.api.types.llama_token {
     const src = llama.api.model.llama_model_chat_template(model, "asr");
     if (src == null) {
-        return gpa.alloc(llama.impl.llama_c.llama_token, 0);
+        return gpa.alloc(llama.api.types.llama_token, 0);
     }
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
@@ -971,7 +971,7 @@ pub fn getAsrPrompt(gpa: std.mem.Allocator, model: ?*const llama.impl.llama_c.ll
     defer r.deinit();
     try r.bindJson(&inp, false);
     const prompt = try r.run(&tmpl, a);
-    return gpa.dupe(llama.impl.llama_c.llama_token, try mod.common.tokenize(a, vocab, prompt, false, true));
+    return gpa.dupe(llama.api.types.llama_token, try mod.common.tokenize(a, vocab, prompt, false, true));
 }
 
 // -----------------------------------------------------------------------------

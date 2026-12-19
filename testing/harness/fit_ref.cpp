@@ -4,7 +4,7 @@
 // `common_log` -- where `fit.cpp` writes its trace -- is a C++ singleton with
 // a worker thread. These wrap both in a C ABI the Zig harness can call:
 // `fit.cpp` and `log.cpp` compile unmodified beside this file, over
-// `libllama-ref.a`.
+// `llama-ref.o`.
 //
 // The log goes to a file as well as the terminal (`common_log_set_file`), with
 // the level prefix on and colours off, so the harness can compare the text

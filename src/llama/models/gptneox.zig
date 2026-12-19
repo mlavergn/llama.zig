@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_gptneox`'s `load_arch_hparams` (models/gptneox.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -134,8 +135,8 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
         }
 
         // The feed-forward network.
@@ -150,10 +151,10 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, layer.ffn_down, layer.ffn_down_b, null, .gelu, .seq, il);
             b.cb(cur, "ffn_out", il);
 
-            cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+            cur = ggml.ops.ggml_add(ctx, cur, inpL);
             b.cb(cur, "ffn_out", il);
 
-            cur = llama.impl.llama_c.ggml_add(ctx, cur, attn_out);
+            cur = ggml.ops.ggml_add(ctx, cur, attn_out);
 
             cur = b.buildCvec(cur, il);
             b.cb(cur, "l_out", il);
@@ -163,7 +164,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         } else {
             // Attention and feed-forward computed in sequence:
             // x = x + attn(ln1(x)), then x = x + ffn(ln2(x)).
-            const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+            const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
             b.cb(ffn_inp, "ffn_inp", il);
 
             cur = b.buildNorm(ffn_inp, layer.ffn_norm, layer.ffn_norm_b, .norm, il);
@@ -172,7 +173,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, layer.ffn_down, layer.ffn_down_b, null, .gelu, .seq, il);
             b.cb(cur, "ffn_out", il);
 
-            cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+            cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
 
             cur = b.buildCvec(cur, il);
             b.cb(cur, "l_out", il);

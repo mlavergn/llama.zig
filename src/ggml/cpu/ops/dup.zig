@@ -25,8 +25,8 @@
 const ggml = @import("../../module.zig");
 
 /// Ports `ggml_compute_forward_dup_same_cont` (ops.cpp:17 @1579b0254).
-fn dupSameCont(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn dupSameCont(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_nelements(dst) == ggml.types.ggml_nelements(src0), "ggml_nelements(dst) == ggml_nelements(src0)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(dst) and ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(dst) && ggml_is_contiguous(src0)");
@@ -54,8 +54,8 @@ fn dupSameCont(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
 
 /// Ports `ggml_compute_forward_dup_flt` (ops.cpp:47 @1579b0254), the
 /// `template<typename src_t, typename dst_t>` form.
-fn dupFlt(comptime SrcT: type, comptime DstT: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn dupFlt(comptime SrcT: type, comptime DstT: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_nelements(dst) == ggml.types.ggml_nelements(src0), "ggml_nelements(dst) == ggml_nelements(src0)");
     ggml.impl.assert(!ggml.types.ggml_is_quantized(src0.type) and !ggml.types.ggml_is_quantized(dst.type), "!ggml_is_quantized(src0->type) && !ggml_is_quantized(dst->type)");
@@ -306,8 +306,8 @@ fn dupFlt(comptime SrcT: type, comptime DstT: type, params: *const ggml.cpu.defs
 
 /// Ports `ggml_compute_forward_dup_to_q` (ops.cpp:270 @1579b0254), the
 /// `template<typename src_t>` form.
-fn dupToQ(comptime SrcT: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn dupToQ(comptime SrcT: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_nelements(dst) == ggml.types.ggml_nelements(src0), "ggml_nelements(dst) == ggml_nelements(src0)");
     ggml.impl.assert(!ggml.types.ggml_is_quantized(src0.type), "!ggml_is_quantized(src0->type)");
@@ -365,8 +365,8 @@ fn dupToQ(comptime SrcT: type, params: *const ggml.cpu.defs.ComputeParams, dst: 
 ///
 /// "A simplified version of ggml_compute_forward_dup that doesn't do float
 /// upcasting, and just plain old memcpy", in the C's words.
-fn dupBytes(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn dupBytes(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_nelements(dst) == ggml.types.ggml_nelements(src0), "ggml_nelements(dst) == ggml_nelements(src0)");
     ggml.impl.assert(src0.type == dst.type, "src0->type == dst->type");
@@ -528,9 +528,9 @@ fn dupBytes(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
 }
 
 /// Ports `ggml_compute_forward_dup_from_q` (ops.cpp:475 @1579b0254).
-fn dupFromQ(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn dupFromQ(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     const l = ggml.cpu.defs.BinaryLocals.of(src0, src1, dst);
 
@@ -580,36 +580,36 @@ fn dupFromQ(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
 }
 
 /// Ports `ggml_compute_forward_dup` (ops.cpp:526 @1579b0254).
-pub fn ggml_compute_forward_dup(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_dup(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     if (src0.type == dst.type) {
         dupBytes(params, dst);
         return;
     }
 
-    const F16 = ggml.impl.ggml_c.ggml_fp16_t;
-    const BF16 = ggml.impl.ggml_c.ggml_bf16_t;
-    const F8 = ggml.impl.ggml_c.ggml_fp8_e4m3_t;
+    const F16 = ggml.types.ggml_fp16_t;
+    const BF16 = ggml.types.ggml_bf16_t;
+    const F8 = ggml.types.ggml_fp8_e4m3_t;
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F16 => {
-            if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F16) dupFlt(F16, F16, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_BF16) dupFlt(F16, BF16, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F32) dupFlt(F16, f32, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) dupFlt(F16, F8, params, dst) else dupToQ(F16, params, dst);
+        ggml.types.GGML_TYPE_F16 => {
+            if (dst.type == ggml.types.GGML_TYPE_F16) dupFlt(F16, F16, params, dst) else if (dst.type == ggml.types.GGML_TYPE_BF16) dupFlt(F16, BF16, params, dst) else if (dst.type == ggml.types.GGML_TYPE_F32) dupFlt(F16, f32, params, dst) else if (dst.type == ggml.types.GGML_TYPE_F8_E4M3) dupFlt(F16, F8, params, dst) else dupToQ(F16, params, dst);
         },
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => {
-            if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F16) dupFlt(BF16, F16, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_BF16) dupFlt(BF16, BF16, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F32) dupFlt(BF16, f32, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) dupFlt(BF16, F8, params, dst) else dupToQ(BF16, params, dst);
+        ggml.types.GGML_TYPE_BF16 => {
+            if (dst.type == ggml.types.GGML_TYPE_F16) dupFlt(BF16, F16, params, dst) else if (dst.type == ggml.types.GGML_TYPE_BF16) dupFlt(BF16, BF16, params, dst) else if (dst.type == ggml.types.GGML_TYPE_F32) dupFlt(BF16, f32, params, dst) else if (dst.type == ggml.types.GGML_TYPE_F8_E4M3) dupFlt(BF16, F8, params, dst) else dupToQ(BF16, params, dst);
         },
-        ggml.impl.ggml_c.GGML_TYPE_F32 => {
-            if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F16) dupFlt(f32, F16, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_BF16) dupFlt(f32, BF16, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F32) dupFlt(f32, f32, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3) dupFlt(f32, F8, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_I32) dupFlt(f32, i32, params, dst) else dupToQ(f32, params, dst);
+        ggml.types.GGML_TYPE_F32 => {
+            if (dst.type == ggml.types.GGML_TYPE_F16) dupFlt(f32, F16, params, dst) else if (dst.type == ggml.types.GGML_TYPE_BF16) dupFlt(f32, BF16, params, dst) else if (dst.type == ggml.types.GGML_TYPE_F32) dupFlt(f32, f32, params, dst) else if (dst.type == ggml.types.GGML_TYPE_F8_E4M3) dupFlt(f32, F8, params, dst) else if (dst.type == ggml.types.GGML_TYPE_I32) dupFlt(f32, i32, params, dst) else dupToQ(f32, params, dst);
         },
-        ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 => {
-            if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F16) dupFlt(F8, F16, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_BF16) dupFlt(F8, BF16, params, dst) else if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F32) dupFlt(F8, f32, params, dst) else ggml.impl.abort("not implemented");
+        ggml.types.GGML_TYPE_F8_E4M3 => {
+            if (dst.type == ggml.types.GGML_TYPE_F16) dupFlt(F8, F16, params, dst) else if (dst.type == ggml.types.GGML_TYPE_BF16) dupFlt(F8, BF16, params, dst) else if (dst.type == ggml.types.GGML_TYPE_F32) dupFlt(F8, f32, params, dst) else ggml.impl.abort("not implemented");
         },
-        ggml.impl.ggml_c.GGML_TYPE_I32 => {
-            if (dst.type == ggml.impl.ggml_c.GGML_TYPE_F32) dupFlt(i32, f32, params, dst) else ggml.impl.abort("not implemented");
+        ggml.types.GGML_TYPE_I32 => {
+            if (dst.type == ggml.types.GGML_TYPE_F32) dupFlt(i32, f32, params, dst) else ggml.impl.abort("not implemented");
         },
         else => {
-            if (ggml.types.ggml_is_quantized(src0.type) and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
+            if (ggml.types.ggml_is_quantized(src0.type) and dst.type == ggml.types.GGML_TYPE_F32) {
                 dupFromQ(params, dst);
                 return;
             }
@@ -619,11 +619,11 @@ pub fn ggml_compute_forward_dup(params: *const ggml.cpu.defs.ComputeParams, dst:
 }
 
 /// Ports `ggml_compute_forward_cpy` (ops.cpp:5372 @1579b0254).
-pub fn ggml_compute_forward_cpy(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_cpy(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     ggml_compute_forward_dup(params, dst);
 }
 
 /// Ports `ggml_compute_forward_cont` (ops.cpp:5380 @1579b0254).
-pub fn ggml_compute_forward_cont(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_cont(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     ggml_compute_forward_dup(params, dst);
 }

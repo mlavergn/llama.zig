@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_mpt`'s `load_arch_hparams` (models/mpt.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -96,10 +97,10 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     if (model.pos_embd) |pos_embd| {
         // The positions.
         const inp_pos = b.buildInpPos();
-        const pos: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_rows(ctx, pos_embd, inp_pos);
+        const pos: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx, pos_embd, inp_pos);
         b.cb(pos, "pos_embd", -1);
 
-        inpL = llama.impl.llama_c.ggml_add(ctx, inpL, pos);
+        inpL = ggml.ops.ggml_add(ctx, inpL, pos);
         b.cb(inpL, "inpL", -1);
     }
 
@@ -122,15 +123,15 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
             // Q/K LayerNorm.
             if (layer.attn_q_norm != null) {
-                Qcur = llama.impl.llama_c.ggml_reshape_2d(ctx, Qcur, n_embd_head * b.n_head, b.n_tokens);
-                Kcur = llama.impl.llama_c.ggml_reshape_2d(ctx, Kcur, n_embd_head * b.n_head_kv, b.n_tokens);
+                Qcur = ggml.ops.ggml_reshape_2d(ctx, Qcur, n_embd_head * b.n_head, b.n_tokens);
+                Kcur = ggml.ops.ggml_reshape_2d(ctx, Kcur, n_embd_head * b.n_head_kv, b.n_tokens);
 
                 Qcur = b.buildNorm(Qcur, layer.attn_q_norm, layer.attn_q_norm_b, .norm, il);
 
                 Kcur = b.buildNorm(Kcur, layer.attn_k_norm, layer.attn_k_norm_b, .norm, il);
 
-                Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
-                Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
+                Qcur = ggml.ops.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
+                Kcur = ggml.ops.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
             }
 
             b.cb(Qcur, "Qcur", il);
@@ -141,12 +142,12 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
         }
 
         // Add the input.
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The feed-forward network.
@@ -157,7 +158,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             b.cb(cur, "ffn_out", il);
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);

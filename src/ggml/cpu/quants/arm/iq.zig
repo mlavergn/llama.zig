@@ -153,14 +153,14 @@ pub fn ggml_vec_dot_iq2_xxs_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.IQ2_XXS, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
-    const grid: [*]const u64 = @ptrCast(&ggml.impl.ggml_c.iq2xxs_grid);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
+    const grid: [*]const u64 = @ptrCast(&ggml.quants.tables.iq2xxs_grid);
 
     var sumf: f32 = 0;
 
@@ -175,7 +175,7 @@ pub fn ggml_vec_dot_iq2_xxs_q8_K(
         var sumf2: f32 = 0;
 
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 2) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 2) {
             const b = q8x4(&y[i], q8);
             q8 += 64;
 
@@ -221,14 +221,14 @@ pub fn ggml_vec_dot_iq2_xs_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.IQ2_XS, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
-    const grid: [*]const u64 = @ptrCast(&ggml.impl.ggml_c.iq2xs_grid);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
+    const grid: [*]const u64 = @ptrCast(&ggml.quants.tables.iq2xs_grid);
 
     var sumf: f32 = 0;
 
@@ -262,7 +262,7 @@ pub fn ggml_vec_dot_iq2_xs_q8_K(
         var q2: usize = 0;
         var q8: usize = 0;
 
-        for (0..ggml.impl.ggml_c.QK_K / 64) |ib64| {
+        for (0..ggml.quants.blocks.QK_K / 64) |ib64| {
             const b = q8x4(&y[i], q8);
             q8 += 64;
 
@@ -306,14 +306,14 @@ pub fn ggml_vec_dot_iq2_s_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.IQ2_S, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
-    const grid: [*]const u64 = @ptrCast(&ggml.impl.ggml_c.iq2s_grid);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
+    const grid: [*]const u64 = @ptrCast(&ggml.quants.tables.iq2s_grid);
 
     var sumf: f32 = 0;
 
@@ -322,14 +322,14 @@ pub fn ggml_vec_dot_iq2_s_q8_K(
 
         var qs: usize = 0;
         // The signs alias the second half of `qs`, read as `u16`.
-        var sgn: usize = ggml.impl.ggml_c.QK_K / 8;
+        var sgn: usize = ggml.quants.blocks.QK_K / 8;
         var q8: usize = 0;
 
         var sumi1: i32 = 0;
         var sumi2: i32 = 0;
 
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 2) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 2) {
             const b = q8x4(&y[i], q8);
             q8 += 64;
 
@@ -389,14 +389,14 @@ pub fn ggml_vec_dot_iq3_xxs_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.IQ3_XXS, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
-    const grid: [*]const u32 = @ptrCast(&ggml.impl.ggml_c.iq3xxs_grid);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
+    const grid: [*]const u32 = @ptrCast(&ggml.quants.tables.iq3xxs_grid);
 
     var sumf: f32 = 0;
 
@@ -404,14 +404,14 @@ pub fn ggml_vec_dot_iq3_xxs_q8_K(
         const d = f(x[i].d) * y[i].d;
 
         var q3: usize = 0;
-        var gas: usize = ggml.impl.ggml_c.QK_K / 4;
+        var gas: usize = ggml.quants.blocks.QK_K / 4;
         var q8: usize = 0;
 
         var sumf1: f32 = 0;
         var sumf2: f32 = 0;
 
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 2) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 2) {
             const b = q8x4(&y[i], q8);
             q8 += 64;
 
@@ -466,14 +466,14 @@ pub fn ggml_vec_dot_iq3_s_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.IQ3_S, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
-    const grid: [*]const u32 = @ptrCast(&ggml.impl.ggml_c.iq3s_grid);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
+    const grid: [*]const u32 = @ptrCast(&ggml.quants.tables.iq3s_grid);
 
     const m256: ggml.cpu.quants.arch.neon.u16x8 = @splat(256);
 
@@ -496,7 +496,7 @@ pub fn ggml_vec_dot_iq3_s_q8_K(
         var sumi2: i32 = 0;
 
         var ib32: usize = 0;
-        while (ib32 < ggml.impl.ggml_c.QK_K / 32) : (ib32 += 2) {
+        while (ib32 < ggml.quants.blocks.QK_K / 32) : (ib32 += 2) {
             const b = q8x4(&y[i], q8);
             q8 += 64;
 
@@ -554,14 +554,14 @@ pub fn ggml_vec_dot_iq1_s_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.IQ1_S, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
-    const grid: [*]const u64 = @ptrCast(&ggml.impl.ggml_c.iq1s_grid);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
+    const grid: [*]const u64 = @ptrCast(&ggml.quants.tables.iq1s_grid);
 
     var sumf: f32 = 0;
 
@@ -574,7 +574,7 @@ pub fn ggml_vec_dot_iq1_s_q8_K(
         var sumi3: i32 = 0;
 
         var ib: usize = 0;
-        while (ib < ggml.impl.ggml_c.QK_K / 32) : (ib += 2) {
+        while (ib < ggml.quants.blocks.QK_K / 32) : (ib += 2) {
             // The four shifts are 8, 5, 2 and -1: the last is a *right* shift,
             // which is why it reads `>> 1` in the C rather than `<< -1`.
             var g: [4]ggml.cpu.quants.arch.neon.i8x16 = undefined;
@@ -629,14 +629,14 @@ pub fn ggml_vec_dot_iq1_m_q8_K(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.IQ1_M, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
-    const grid: [*]const u64 = @ptrCast(&ggml.impl.ggml_c.iq1s_grid);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
+    const grid: [*]const u64 = @ptrCast(&ggml.quants.tables.iq1s_grid);
 
     const mask: ggml.cpu.quants.arch.neon.i32x4 = @splat(0x7);
     const mone: ggml.cpu.quants.arch.neon.i32x4 = @splat(1);
@@ -664,7 +664,7 @@ pub fn ggml_vec_dot_iq1_m_q8_K(
         var sumi2: ggml.cpu.quants.arch.neon.i32x4 = mzero;
 
         var ib: usize = 0;
-        while (ib < ggml.impl.ggml_c.QK_K / 32) : (ib += 2) {
+        while (ib < ggml.quants.blocks.QK_K / 32) : (ib += 2) {
             var g: [4]ggml.cpu.quants.arch.neon.i8x16 = undefined;
             inline for (0..4) |k| {
                 const h: usize = x[i].qh[qh + k];
@@ -741,14 +741,14 @@ pub fn ggml_vec_dot_iq4_xs_q8_K(
     nrc: c_int,
 ) callconv(.c) void {
     std.debug.assert(nrc == 1);
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_K) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_K) == 0);
     _ = .{ bs, bx, by };
 
     const x = as(ggml.quants.blocks.IQ4_XS, vx);
     const y = as(ggml.quants.blocks.Q8_K, vy);
-    const nb = @divTrunc(n, ggml.impl.ggml_c.QK_K);
+    const nb = @divTrunc(n, ggml.quants.blocks.QK_K);
 
-    const values: ggml.cpu.quants.arch.neon.i8x16 = ggml.impl.ggml_c.kvalues_iq4nl;
+    const values: ggml.cpu.quants.arch.neon.i8x16 = ggml.quants.tables.kvalues_iq4nl;
     const m4b: ggml.cpu.quants.arch.neon.u8x16 = @splat(0x0f);
 
     var sumf: f32 = 0;
@@ -761,7 +761,7 @@ pub fn ggml_vec_dot_iq4_xs_q8_K(
         var sumi1: i32 = 0;
         var sumi2: i32 = 0;
 
-        for (0..ggml.impl.ggml_c.QK_K / 64) |ib| {
+        for (0..ggml.quants.blocks.QK_K / 64) |ib| {
             const q4bits0 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[ibl].qs[q4..].ptr);
             const q4bits1 = ggml.cpu.quants.arch.neon.loadFrom(ggml.cpu.quants.arch.neon.u8x16, x[ibl].qs[q4 + 16 ..].ptr);
             q4 += 32;

@@ -21,6 +21,7 @@ const std = @import("std");
 const llama = @import("llama");
 const stdlib = @import("stdlib");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// One `state_out` entry: a slot name and the tensor holding its new state.
 pub const StateOut = struct { name: [:0]const u8, t: mtmd.graph.T };
@@ -117,35 +118,35 @@ pub const Seanet = struct {
         if (state_name.len != 0 and p_total > 0) {
             // streaming: the left context is the tail of the previous call
             const left = self.stateAt(state_name); // [p_total, IC]
-            x = llama.impl.llama_c.ggml_concat(ctx0, left, x, 0);
-            self.pushState(state_name, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, x, p_total, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), @as(usize, @intCast(mtmd.graph.ne(x, 0) - p_total)) * mtmd.graph.nb(x, 0))));
+            x = ggml.ops.ggml_concat(ctx0.?, left.?, x.?, 0);
+            self.pushState(state_name, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, x.?, p_total, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), @as(usize, @intCast(mtmd.graph.ne(x, 0) - p_total)) * mtmd.graph.nb(x, 0))));
         } else if (pad_replicate and p_total > 0) {
             // the resamplers repeat the first frame instead of zero-padding
-            const first = llama.impl.llama_c.ggml_view_2d(ctx0, x, 1, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), 0);
-            const left = llama.impl.llama_c.ggml_repeat_4d(ctx0, first, p_total, mtmd.graph.ne(x, 1), 1, 1);
-            x = llama.impl.llama_c.ggml_concat(ctx0, left, x, 0);
+            const first = ggml.ops.ggml_view_2d(ctx0.?, x.?, 1, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), 0);
+            const left = ggml.ops.ggml_repeat_4d(ctx0.?, first, p_total, mtmd.graph.ne(x, 1), 1, 1);
+            x = ggml.ops.ggml_concat(ctx0.?, left, x.?, 0);
             if (self.pad_replicate_end and p_extra > 0) {
-                const last = llama.impl.llama_c.ggml_view_2d(ctx0, x, 1, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), @as(usize, @intCast(mtmd.graph.ne(x, 0) - 1)) * mtmd.graph.nb(x, 0));
-                const right = llama.impl.llama_c.ggml_repeat_4d(ctx0, last, p_extra, mtmd.graph.ne(x, 1), 1, 1);
-                x = llama.impl.llama_c.ggml_concat(ctx0, x, right, 0);
+                const last = ggml.ops.ggml_view_2d(ctx0.?, x.?, 1, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), @as(usize, @intCast(mtmd.graph.ne(x, 0) - 1)) * mtmd.graph.nb(x, 0));
+                const right = ggml.ops.ggml_repeat_4d(ctx0.?, last, p_extra, mtmd.graph.ne(x, 1), 1, 1);
+                x = ggml.ops.ggml_concat(ctx0.?, x.?, right, 0);
             } else {
-                x = llama.impl.llama_c.ggml_pad_ext(ctx0, x, 0, @intCast(p_extra), 0, 0, 0, 0, 0, 0);
+                x = ggml.ops.ggml_pad_ext(ctx0.?, x.?, 0, @intCast(p_extra), 0, 0, 0, 0, 0, 0);
             }
         } else {
-            x = llama.impl.llama_c.ggml_pad_ext(ctx0, x, @intCast(p_total), @intCast(p_extra), 0, 0, 0, 0, 0, 0);
+            x = ggml.ops.ggml_pad_ext(ctx0.?, x.?, @intCast(p_total), @intCast(p_extra), 0, 0, 0, 0, 0, 0);
         }
 
         var y: mtmd.graph.T = undefined;
         if (self.f32_im2col) {
             // ggml_conv_1d() with an F32 im2col, the kernel must be F32
-            const col = llama.impl.llama_c.ggml_im2col(ctx0, w, x, stride, 0, 0, 0, dilation, 0, false, llama.impl.llama_c.GGML_TYPE_F32);
-            y = llama.impl.llama_c.ggml_mul_mat(ctx0, llama.impl.llama_c.ggml_reshape_2d(ctx0, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 2) * mtmd.graph.ne(col, 1)), llama.impl.llama_c.ggml_reshape_2d(ctx0, w, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)));
+            const col = ggml.ops.ggml_im2col(ctx0.?, w.?, x.?, stride, 0, 0, 0, dilation, 0, false, ggml.types.GGML_TYPE_F32);
+            y = ggml.ops.ggml_mul_mat(ctx0.?, ggml.ops.ggml_reshape_2d(ctx0.?, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 2) * mtmd.graph.ne(col, 1)), ggml.ops.ggml_reshape_2d(ctx0.?, w.?, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)));
         } else {
-            y = llama.impl.llama_c.ggml_conv_1d(ctx0, w, x, stride, 0, dilation);
+            y = ggml.ops.ggml_conv_1d(ctx0.?, w.?, x.?, stride, 0, dilation);
         }
-        y = llama.impl.llama_c.ggml_reshape_2d(ctx0, y, mtmd.graph.ne(y, 0), mtmd.graph.ne(y, 1));
+        y = ggml.ops.ggml_reshape_2d(ctx0.?, y.?, mtmd.graph.ne(y, 0), mtmd.graph.ne(y, 1));
         if (b != null) {
-            y = llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
+            y = ggml.ops.ggml_add(ctx0.?, y.?, ggml.ops.ggml_reshape_2d(ctx0.?, b.?, 1, mtmd.graph.ne(b, 0)));
         }
         return y;
     }
@@ -174,37 +175,37 @@ pub const Seanet = struct {
         var col: mtmd.graph.T = undefined;
         if (depthwise) {
             // one group per channel: a batched matmul over the channels scales the kernel by each step
-            const krn = llama.impl.llama_c.ggml_reshape_3d(ctx0, w, 1, K, OC); // [1, K, OC]
-            const xs = llama.impl.llama_c.ggml_reshape_3d(ctx0, x, 1, Tn, OC); // [1, T, OC]
-            col = llama.impl.llama_c.ggml_mul_mat(ctx0, krn, xs); // [K, T, OC]
-            col = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_permute(ctx0, col, 0, 2, 1, 3)); // [K, OC, T]
-            col = llama.impl.llama_c.ggml_reshape_2d(ctx0, col, K * OC, Tn);
+            const krn = ggml.ops.ggml_reshape_3d(ctx0.?, w.?, 1, K, OC); // [1, K, OC]
+            const xs = ggml.ops.ggml_reshape_3d(ctx0.?, x.?, 1, Tn, OC); // [1, T, OC]
+            col = ggml.ops.ggml_mul_mat(ctx0.?, krn, xs); // [K, T, OC]
+            col = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_permute(ctx0.?, col.?, 0, 2, 1, 3)); // [K, OC, T]
+            col = ggml.ops.ggml_reshape_2d(ctx0.?, col.?, K * OC, Tn);
         } else {
-            var w2 = llama.impl.llama_c.ggml_reshape_2d(ctx0, w, K * OC, mtmd.graph.ne(w, 2));
-            w2 = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, w2)); // [IC, K * OC]
-            const xt = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x)); // [IC, T]
-            col = llama.impl.llama_c.ggml_mul_mat(ctx0, w2, xt);
+            var w2 = ggml.ops.ggml_reshape_2d(ctx0.?, w.?, K * OC, mtmd.graph.ne(w, 2));
+            w2 = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, w2)); // [IC, K * OC]
+            const xt = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, x.?)); // [IC, T]
+            col = ggml.ops.ggml_mul_mat(ctx0.?, w2, xt);
         }
-        const full = llama.impl.llama_c.ggml_col2im_1d(ctx0, col, stride, @intCast(OC), 0); // [emit_len + p_total, OC]
+        const full = ggml.ops.ggml_col2im_1d(ctx0.?, col.?, stride, @intCast(OC), 0); // [emit_len + p_total, OC]
 
         var out: mtmd.graph.T = undefined;
         if (state_name.len == 0 or p_total == 0) {
-            out = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, full, emit_len, mtmd.graph.ne(full, 1), mtmd.graph.nb(full, 1), 0));
+            out = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, full, emit_len, mtmd.graph.ne(full, 1), mtmd.graph.nb(full, 1), 0));
         } else {
             // overlap-add the tail the previous call held back
             const prev = self.stateAt(state_name); // [p_total, OC]
-            const head = llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, full, p_total, mtmd.graph.ne(full, 1), mtmd.graph.nb(full, 1), 0), prev);
+            const head = ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, full, p_total, mtmd.graph.ne(full, 1), mtmd.graph.nb(full, 1), 0), prev.?);
             if (emit_len > p_total) {
-                const rest = llama.impl.llama_c.ggml_view_2d(ctx0, full, emit_len - p_total, mtmd.graph.ne(full, 1), mtmd.graph.nb(full, 1), @as(usize, @intCast(p_total)) * mtmd.graph.nb(full, 0));
-                out = llama.impl.llama_c.ggml_concat(ctx0, head, rest, 0);
+                const rest = ggml.ops.ggml_view_2d(ctx0.?, full, emit_len - p_total, mtmd.graph.ne(full, 1), mtmd.graph.nb(full, 1), @as(usize, @intCast(p_total)) * mtmd.graph.nb(full, 0));
+                out = ggml.ops.ggml_concat(ctx0.?, head, rest, 0);
             } else {
                 out = head;
             }
-            self.pushState(state_name, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, full, p_total, mtmd.graph.ne(full, 1), mtmd.graph.nb(full, 1), @as(usize, @intCast(emit_len)) * mtmd.graph.nb(full, 0))));
+            self.pushState(state_name, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, full, p_total, mtmd.graph.ne(full, 1), mtmd.graph.nb(full, 1), @as(usize, @intCast(emit_len)) * mtmd.graph.nb(full, 0))));
         }
 
         if (b != null) {
-            out = llama.impl.llama_c.ggml_add(ctx0, out, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
+            out = ggml.ops.ggml_add(ctx0.?, out.?, ggml.ops.ggml_reshape_2d(ctx0.?, b.?, 1, mtmd.graph.ne(b, 0)));
         }
         return out;
     }
@@ -221,12 +222,12 @@ pub const Seanet = struct {
     /// Return: `x` plus the residual branch.
     pub fn resUnit(self: *Seanet, x: mtmd.graph.T, stage: *const mtmd.model.Seanet.Stage, dilation: c_int, state_prefix: []const u8) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
-        var h = llama.impl.llama_c.ggml_elu(ctx0, x);
-        h = self.conv1d(h, stage.res_conv1_w, stage.res_conv1_b, 1, dilation, false, state_prefix);
-        h = llama.impl.llama_c.ggml_elu(ctx0, h);
+        var h = ggml.ops.ggml_elu(ctx0.?, x.?);
+        h = self.conv1d(h, stage.res_conv1_w, stage.res_conv1_b, 1, dilation, false, state_prefix).?;
+        h = ggml.ops.ggml_elu(ctx0.?, h);
         // the second conv is pointwise, it needs no left context
-        h = self.conv1d(h, stage.res_conv2_w, stage.res_conv2_b, 1, 1, false, "");
-        return llama.impl.llama_c.ggml_add(ctx0, x, h);
+        h = self.conv1d(h, stage.res_conv2_w, stage.res_conv2_b, 1, 1, false, "").?;
+        return ggml.ops.ggml_add(ctx0.?, x.?, h);
     }
 
     /// Ports `encode` (pockettts-seanet.cpp:126 @1579b0254), a member of
@@ -252,12 +253,12 @@ pub const Seanet = struct {
             const stride = hparams.seanet_ratios.items[@intCast(i)];
 
             cur = self.resUnit(cur, stage, 1, if (stream) self.idName("enc_res_", i) else "");
-            cur = llama.impl.llama_c.ggml_elu(ctx0, cur);
+            cur = ggml.ops.ggml_elu(ctx0.?, cur.?);
             cur = self.conv1d(cur, stage.scale_conv_w, stage.scale_conv_b, stride, 1, false, if (stream) self.idName("enc_down_", i) else "");
             self.g.cb(cur, "seanet_enc_stage", i);
         }
 
-        cur = llama.impl.llama_c.ggml_elu(ctx0, cur);
+        cur = ggml.ops.ggml_elu(ctx0.?, cur.?);
         cur = self.conv1d(cur, seanet.conv_out_w, seanet.conv_out_b, 1, 1, false, if (stream) "enc_out" else "");
         self.g.cb(cur, "seanet_enc_out", -1);
 
@@ -287,7 +288,7 @@ pub const Seanet = struct {
             // the decoder mirrors the encoder, so the ratios are walked backwards
             const stride = hparams.seanet_ratios.items[@intCast(hparams.seanet_n_stage - 1 - i)];
 
-            cur = llama.impl.llama_c.ggml_elu(ctx0, cur);
+            cur = ggml.ops.ggml_elu(ctx0.?, cur.?);
             const up_name = if (stream) self.idName("dec_up_", i) else "";
             cur = self.convTranspose1d(cur, stage.scale_conv_w, stage.scale_conv_b, stride, up_name);
             const res_name = if (stream) self.idName("dec_res_", i) else "";
@@ -295,7 +296,7 @@ pub const Seanet = struct {
             self.g.cb(cur, "seanet_dec_stage", i);
         }
 
-        cur = llama.impl.llama_c.ggml_elu(ctx0, cur);
+        cur = ggml.ops.ggml_elu(ctx0.?, cur.?);
         cur = self.conv1d(cur, seanet.conv_out_w, seanet.conv_out_b, 1, 1, false, if (stream) "dec_out" else "");
         self.g.cb(cur, "seanet_dec_out", -1);
 
@@ -326,24 +327,24 @@ pub const Seanet = struct {
         const scale: f32 = 1.0 / stdlib.libm.sqrtfInt(d_head);
 
         // positions continue across calls, the counter lives in the state
-        const base = llama.impl.llama_c.ggml_reshape_1d(ctx0, self.stateAt("pos"), 1);
-        const inp_pos = llama.impl.llama_c.ggml_cast(ctx0, llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_arange(ctx0, 0.0, @floatFromInt(n_pos), 1.0), base), llama.impl.llama_c.GGML_TYPE_I32);
-        self.pushState("pos", llama.impl.llama_c.ggml_scale_bias(ctx0, self.stateAt("pos"), 1.0, @floatFromInt(n_pos)));
+        const base = ggml.ops.ggml_reshape_1d(ctx0.?, self.stateAt("pos").?, 1);
+        const inp_pos = ggml.ops.ggml_cast(ctx0.?, ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_arange(ctx0.?, 0.0, @floatFromInt(n_pos), 1.0), base), ggml.types.GGML_TYPE_I32);
+        self.pushState("pos", ggml.ops.ggml_scale_bias(ctx0.?, self.stateAt("pos").?, 1.0, @floatFromInt(n_pos)));
 
         // banded causal mask over [cached prefix | this chunk]
         // the last factor masks out cache rows that hold no real frame yet
-        const pos_k = llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_arange(ctx0, 0.0, @floatFromInt(n_kv), 1.0), n_kv, 1);
-        const pos_q = llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_arange(ctx0, @floatFromInt(prefix), @floatFromInt(prefix + n_pos), 1.0), 1, n_pos);
-        const diff = llama.impl.llama_c.ggml_sub(ctx0, llama.impl.llama_c.ggml_repeat_4d(ctx0, pos_q, n_kv, n_pos, 1, 1), pos_k);
+        const pos_k = ggml.ops.ggml_reshape_2d(ctx0.?, ggml.ops.ggml_arange(ctx0.?, 0.0, @floatFromInt(n_kv), 1.0), n_kv, 1);
+        const pos_q = ggml.ops.ggml_reshape_2d(ctx0.?, ggml.ops.ggml_arange(ctx0.?, @floatFromInt(prefix), @floatFromInt(prefix + n_pos), 1.0), 1, n_pos);
+        const diff = ggml.ops.ggml_sub(ctx0.?, ggml.ops.ggml_repeat_4d(ctx0.?, pos_q, n_kv, n_pos, 1, 1), pos_k);
 
-        var keep = llama.impl.llama_c.ggml_mul(
-            ctx0,
-            llama.impl.llama_c.ggml_step(ctx0, llama.impl.llama_c.ggml_scale_bias(ctx0, diff, 1.0, 0.5)), // delta >= 0
-            llama.impl.llama_c.ggml_step(ctx0, llama.impl.llama_c.ggml_scale_bias(ctx0, diff, -1.0, @as(f32, @floatFromInt(hparams.mimi_tfm_context)) - 0.5)), // delta < context
+        var keep = ggml.ops.ggml_mul(
+            ctx0.?,
+            ggml.ops.ggml_step(ctx0.?, ggml.ops.ggml_scale_bias(ctx0.?, diff, 1.0, 0.5)), // delta >= 0
+            ggml.ops.ggml_step(ctx0.?, ggml.ops.ggml_scale_bias(ctx0.?, diff, -1.0, @as(f32, @floatFromInt(hparams.mimi_tfm_context)) - 0.5)), // delta < context
         );
-        keep = llama.impl.llama_c.ggml_mul(ctx0, keep, llama.impl.llama_c.ggml_step(ctx0, llama.impl.llama_c.ggml_scale_bias(ctx0, llama.impl.llama_c.ggml_add(ctx0, pos_k, base), 1.0, 0.5 - @as(f32, @floatFromInt(prefix)))));
-        var kq_mask = llama.impl.llama_c.ggml_reshape_4d(ctx0, llama.impl.llama_c.ggml_log(ctx0, keep), n_kv, n_pos, 1, 1);
-        if (g.flash_attn_type == .enabled) kq_mask = llama.impl.llama_c.ggml_cast(ctx0, kq_mask, llama.impl.llama_c.GGML_TYPE_F16);
+        keep = ggml.ops.ggml_mul(ctx0.?, keep, ggml.ops.ggml_step(ctx0.?, ggml.ops.ggml_scale_bias(ctx0.?, ggml.ops.ggml_add(ctx0.?, pos_k, base), 1.0, 0.5 - @as(f32, @floatFromInt(prefix)))));
+        var kq_mask = ggml.ops.ggml_reshape_4d(ctx0.?, ggml.ops.ggml_log(ctx0.?, keep), n_kv, n_pos, 1, 1);
+        if (g.flash_attn_type == .enabled) kq_mask = ggml.ops.ggml_cast(ctx0.?, kq_mask, ggml.types.GGML_TYPE_F16);
 
         for (layers, 0..) |*layer, il_u| {
             const il: c_int = @intCast(il_u);
@@ -355,33 +356,33 @@ pub const Seanet = struct {
             var Kcur = g.buildMm(layer.k_w, cur);
             const Vcur = g.buildMm(layer.v_w, cur);
 
-            Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx0, Qcur, d_head, n_head, n_pos);
-            Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx0, Kcur, d_head, n_head, n_pos);
+            Qcur = ggml.ops.ggml_reshape_3d(ctx0.?, Qcur.?, d_head, n_head, n_pos);
+            Kcur = ggml.ops.ggml_reshape_3d(ctx0.?, Kcur.?, d_head, n_head, n_pos);
 
-            Qcur = llama.impl.llama_c.ggml_rope_ext(ctx0, Qcur, inp_pos, null, @intCast(d_head), llama.impl.llama_c.GGML_ROPE_TYPE_NORMAL, 0, hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
-            Kcur = llama.impl.llama_c.ggml_rope_ext(ctx0, Kcur, inp_pos, null, @intCast(d_head), llama.impl.llama_c.GGML_ROPE_TYPE_NORMAL, 0, hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
+            Qcur = ggml.ops.ggml_rope_ext(ctx0.?, Qcur.?, inp_pos, null, @intCast(d_head), ggml.types.GGML_ROPE_TYPE_NORMAL, 0, hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
+            Kcur = ggml.ops.ggml_rope_ext(ctx0.?, Kcur.?, inp_pos, null, @intCast(d_head), ggml.types.GGML_ROPE_TYPE_NORMAL, 0, hparams.rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
 
             // prepend the cached window, then keep this chunk's tail for the next call
             const k_name = self.idName("tfm_k_", il);
             const v_name = self.idName("tfm_v_", il);
-            const k_full = llama.impl.llama_c.ggml_concat(ctx0, self.stateAt(k_name), llama.impl.llama_c.ggml_reshape_2d(ctx0, Kcur, d_head * n_head, n_pos), 1);
-            const v_full = llama.impl.llama_c.ggml_concat(ctx0, self.stateAt(v_name), Vcur, 1);
-            self.pushState(k_name, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, k_full, mtmd.graph.ne(k_full, 0), prefix, mtmd.graph.nb(k_full, 1), @as(usize, @intCast(n_pos)) * mtmd.graph.nb(k_full, 1))));
-            self.pushState(v_name, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, v_full, mtmd.graph.ne(v_full, 0), prefix, mtmd.graph.nb(v_full, 1), @as(usize, @intCast(n_pos)) * mtmd.graph.nb(v_full, 1))));
+            const k_full = ggml.ops.ggml_concat(ctx0.?, self.stateAt(k_name).?, ggml.ops.ggml_reshape_2d(ctx0.?, Kcur.?, d_head * n_head, n_pos), 1);
+            const v_full = ggml.ops.ggml_concat(ctx0.?, self.stateAt(v_name).?, Vcur.?, 1);
+            self.pushState(k_name, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, k_full, mtmd.graph.ne(k_full, 0), prefix, mtmd.graph.nb(k_full, 1), @as(usize, @intCast(n_pos)) * mtmd.graph.nb(k_full, 1))));
+            self.pushState(v_name, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, v_full, mtmd.graph.ne(v_full, 0), prefix, mtmd.graph.nb(v_full, 1), @as(usize, @intCast(n_pos)) * mtmd.graph.nb(v_full, 1))));
 
-            const q_cur = llama.impl.llama_c.ggml_reshape_4d(ctx0, Qcur, d_head, n_head, n_pos, 1);
-            const k_cur = llama.impl.llama_c.ggml_reshape_4d(ctx0, k_full, d_head, n_head, n_kv, 1);
-            const v_cur = llama.impl.llama_c.ggml_reshape_4d(ctx0, v_full, d_head, n_head, n_kv, 1);
+            const q_cur = ggml.ops.ggml_reshape_4d(ctx0.?, Qcur.?, d_head, n_head, n_pos, 1);
+            const k_cur = ggml.ops.ggml_reshape_4d(ctx0.?, k_full, d_head, n_head, n_kv, 1);
+            const v_cur = ggml.ops.ggml_reshape_4d(ctx0.?, v_full, d_head, n_head, n_kv, 1);
 
             cur = g.buildAttn(layer.o_w, null, q_cur, k_cur, v_cur, kq_mask, scale, il, null);
-            cur = llama.impl.llama_c.ggml_mul(ctx0, cur, layer.ls_1_w);
-            cur = llama.impl.llama_c.ggml_add(ctx0, cur, inp);
+            cur = ggml.ops.ggml_mul(ctx0.?, cur.?, layer.ls_1_w.?);
+            cur = ggml.ops.ggml_add(ctx0.?, cur.?, inp.?);
 
             inp = cur;
             cur = g.buildNorm(cur, layer.ln_2_w, layer.ln_2_b, .normal, eps, il);
             cur = g.buildFfn(cur, layer.ff_up_w, null, null, null, layer.ff_down_w, null, .gelu, il);
-            cur = llama.impl.llama_c.ggml_mul(ctx0, cur, layer.ls_2_w);
-            cur = llama.impl.llama_c.ggml_add(ctx0, cur, inp);
+            cur = ggml.ops.ggml_mul(ctx0.?, cur.?, layer.ls_2_w.?);
+            cur = ggml.ops.ggml_add(ctx0.?, cur.?, inp.?);
         }
         return cur;
     }
@@ -398,15 +399,15 @@ pub const Seanet = struct {
         const ctx0 = self.g.ctx0;
         const model = self.g.model;
         // model frame rate -> encoder frame rate, depthwise transposed conv
-        var cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x));
-        cur = self.convTranspose1d(cur, model.gen_upsample_w, null, self.g.hparams.mimi_downsample, "up");
+        var cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, x.?));
+        cur = self.convTranspose1d(cur, model.gen_upsample_w, null, self.g.hparams.mimi_downsample, "up").?;
         self.g.cb(cur, "mimi_upsample", -1);
 
-        cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
-        cur = self.transformer(cur, model.gen_tfm_layers.items, n_head, eps);
+        cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur));
+        cur = self.transformer(cur, model.gen_tfm_layers.items, n_head, eps).?;
         self.g.cb(cur, "mimi_dec_tfm", -1);
 
-        cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
+        cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur));
         return self.decode(cur);
     }
 
@@ -418,10 +419,10 @@ pub const Seanet = struct {
     pub fn stateInputs(self: *Seanet, slots: []const mtmd.models.dispatch.StateSlot) void {
         const ctx0 = self.g.ctx0;
         for (slots) |slot| {
-            const t = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, slot.ne0, slot.ne1);
+            const t = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_F32, slot.ne0, slot.ne1);
             const name = std.fmt.allocPrintSentinel(self.arena, "state_in_{s}", .{slot.name}, 0) catch oom();
-            _ = llama.impl.llama_c.ggml_set_name(t, name.ptr);
-            llama.impl.llama_c.ggml_set_input(t);
+            _ = ggml.context.ggml_set_name(t, name.ptr);
+            ggml.ops.ggml_set_input(t);
             self.putState(slot.name, t);
         }
     }
@@ -432,12 +433,12 @@ pub const Seanet = struct {
     ///
     /// Parameters:
     ///   - `graph`: the graph to expand them into.
-    pub fn stateOutputs(self: *const Seanet, graph: ?*llama.impl.llama_c.ggml_cgraph) void {
+    pub fn stateOutputs(self: *const Seanet, graph: ?*ggml.types.ggml_cgraph) void {
         for (self.state_out.items) |s| {
             const name = std.fmt.allocPrintSentinel(self.arena, "state_out_{s}", .{s.name}, 0) catch oom();
-            _ = llama.impl.llama_c.ggml_set_name(s.t, name.ptr);
-            llama.impl.llama_c.ggml_set_output(s.t);
-            llama.impl.llama_c.ggml_build_forward_expand(graph, s.t);
+            _ = ggml.context.ggml_set_name(s.t.?, name.ptr);
+            ggml.ops.ggml_set_output(s.t.?);
+            ggml.graph.ggml_build_forward_expand(graph.?, s.t.?);
         }
     }
 

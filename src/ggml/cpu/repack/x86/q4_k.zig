@@ -347,7 +347,7 @@ fn accumulate4(comptime L: type, acc: *[4]L.F, acc_min: *[4]L.F, rhs: *const Rhs
 
 /// A column block's `d` or `dmin` as floats: `GGML_F32Cx8_LOAD`, or
 /// `GGML_F32Cx8x2_LOAD` over two blocks at 512 bits.
-inline fn colLoad(comptime L: type, d0: *const [8]ggml.impl.ggml_c.ggml_half, d1: *const [8]ggml.impl.ggml_c.ggml_half) L.F {
+inline fn colLoad(comptime L: type, d0: *const [8]ggml.quants.blocks.Half, d1: *const [8]ggml.quants.blocks.Half) L.F {
     if (L.width == 256) return ggml.cpu.repack.arch.common.f32cx8Load(d0);
     return L.joinF(ggml.cpu.repack.arch.common.f32cx8Load(d0), ggml.cpu.repack.arch.common.f32cx8Load(d1));
 }

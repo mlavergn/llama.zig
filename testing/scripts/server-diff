@@ -77,8 +77,9 @@ Each case file, testing/harness/server/<name>.cases, is a sequence of lines:
                           both are throttled by the clock. The same event
                           twice in a row counts once
     !uiassets             GET every file of the web UI bundle both servers
-                          embed (SERVER_UI=<dist>, passed to the build as
-                          -Dui); a binary body is compared by its bytes
+                          embed (SERVER_UI=1: -Dui, the bundle npm builds from
+                          tools/server/ui, installed to zig-out/ui); a binary
+                          body is compared by its bytes
     !etag <path>          read each side's ETag for <path>, for $ETAG in
                           later headers
     FORM <path> <json>    a multipart/form-data POST: each member of the
@@ -640,16 +641,15 @@ def main():
 
     mode = os.environ.get("SERVER_O", "fast")
     steps = ["server-ref"] if self_mode else ["server-ref", "tools"]
-    # SERVER_UI=<dist>: both servers embed that web UI bundle (build/ui.zig);
-    # `!uiassets` requests every file of it.
-    ui_dist = os.environ.get("SERVER_UI", "")
-    if ui_dist:
-        ui_dist = os.path.abspath(os.path.join(ROOT, ui_dist))
-        if not os.path.isfile(os.path.join(ui_dist, "index.html")):
-            die(f"SERVER_UI={ui_dist}: no index.html -- run 'make -C llama.cpp.zmake ui'")
-        steps.append(f"-Dui={ui_dist}")
+    # SERVER_UI=1: both servers embed the web UI that -Dui builds with npm
+    # (build/ui.zig), installed to zig-out/ui; `!uiassets` requests every file
+    # of it. Otherwise neither embeds one.
+    ui_dist = ""
+    if os.environ.get("SERVER_UI", "") == "1":
+        steps.append("-Dui")
+        ui_dist = os.path.join(ROOT, "zig-out", "ui")
     if not os.environ.get("SERVER_DIFF_NOBUILD"):
-        rc = subprocess.run(["zig", "build", *steps, f"--release={mode}"], cwd=ROOT,
+        rc = subprocess.run(["testing/scripts/sync-build", *steps, f"--release={mode}"], cwd=ROOT,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
         if rc != 0:
             die(f"could not build ({' '.join(steps)})")
@@ -1192,7 +1192,7 @@ def main():
             if line.strip() == "!uiassets":
                 # every file of the embedded bundle, by name, as GETs
                 if not ui_dist:
-                    die(f"{where}: !uiassets needs SERVER_UI=<dist>")
+                    die(f"{where}: !uiassets needs SERVER_UI=1")
                 names = []
                 for d, _, fs in os.walk(ui_dist):
                     for f in fs:

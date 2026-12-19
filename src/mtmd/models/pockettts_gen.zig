@@ -14,6 +14,7 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `mtmd_graph_pockettts_gen` (mtmd/models/models.h:606
 /// @1579b0254): the builder's
@@ -29,8 +30,8 @@ const Gen = struct {
     /// shift`.
     fn modulate(self: *const Gen, x: mtmd.graph.T, shift: mtmd.graph.T, scale: mtmd.graph.T) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
-        const cur = llama.impl.llama_c.ggml_mul(ctx0, x, llama.impl.llama_c.ggml_scale_bias(ctx0, scale, 1.0, 1.0));
-        return llama.impl.llama_c.ggml_add(ctx0, cur, shift);
+        const cur = ggml.ops.ggml_mul(ctx0.?, x.?, ggml.ops.ggml_scale_bias(ctx0.?, scale.?, 1.0, 1.0));
+        return ggml.ops.ggml_add(ctx0.?, cur, shift.?);
     }
 
     /// Ports `time_embed` (pockettts-gen.cpp:18 @1579b0254), a member of
@@ -38,25 +39,25 @@ const Gen = struct {
     fn timeEmbed(self: *const Gen, te: *const mtmd.model.FlowNet.TimeEmbd, t: f32) mtmd.graph.T {
         const ctx0 = self.g.ctx0;
         // t is a graph-build constant, so the cos/sin table can be folded into a scaled copy
-        const args = llama.impl.llama_c.ggml_scale(ctx0, te.freqs, t);
-        const emb = llama.impl.llama_c.ggml_concat(ctx0, llama.impl.llama_c.ggml_cos(ctx0, args), llama.impl.llama_c.ggml_sin(ctx0, args), 0);
+        const args = ggml.ops.ggml_scale(ctx0.?, te.freqs.?, t);
+        const emb = ggml.ops.ggml_concat(ctx0.?, ggml.ops.ggml_cos(ctx0.?, args), ggml.ops.ggml_sin(ctx0.?, args), 0);
 
         var cur = self.g.buildMm(te.up_w, emb);
-        cur = llama.impl.llama_c.ggml_add(ctx0, cur, te.up_b);
-        cur = llama.impl.llama_c.ggml_silu(ctx0, cur);
+        cur = ggml.ops.ggml_add(ctx0.?, cur.?, te.up_b.?);
+        cur = ggml.ops.ggml_silu(ctx0.?, cur.?);
         cur = self.g.buildMm(te.down_w, cur);
-        cur = llama.impl.llama_c.ggml_add(ctx0, cur, te.down_b);
+        cur = ggml.ops.ggml_add(ctx0.?, cur.?, te.down_b.?);
 
         // this "RMSNorm" divides by the unbiased variance, not the mean square
         // it also rescales the input, not the centered value, see _rms_norm() in mlp.py
         {
             const n = mtmd.graph.ne(cur, 0);
-            const mean = llama.impl.llama_c.ggml_mean(ctx0, cur);
-            const dev = llama.impl.llama_c.ggml_sub(ctx0, cur, mean);
-            var variance = llama.impl.llama_c.ggml_mean(ctx0, llama.impl.llama_c.ggml_sqr(ctx0, dev));
-            variance = llama.impl.llama_c.ggml_scale_bias(ctx0, variance, @as(f32, @floatFromInt(n)) / @as(f32, @floatFromInt(n - 1)), 1e-5);
-            cur = llama.impl.llama_c.ggml_div(ctx0, cur, llama.impl.llama_c.ggml_sqrt(ctx0, variance));
-            cur = llama.impl.llama_c.ggml_mul(ctx0, cur, te.norm);
+            const mean = ggml.ops.ggml_mean(ctx0.?, cur.?);
+            const dev = ggml.ops.ggml_sub(ctx0.?, cur.?, mean);
+            var variance = ggml.ops.ggml_mean(ctx0.?, ggml.ops.ggml_sqr(ctx0.?, dev));
+            variance = ggml.ops.ggml_scale_bias(ctx0.?, variance, @as(f32, @floatFromInt(n)) / @as(f32, @floatFromInt(n - 1)), 1e-5);
+            cur = ggml.ops.ggml_div(ctx0.?, cur.?, ggml.ops.ggml_sqrt(ctx0.?, variance));
+            cur = ggml.ops.ggml_mul(ctx0.?, cur.?, te.norm.?);
         }
 
         return cur;
@@ -70,52 +71,52 @@ const Gen = struct {
         const flow = &self.g.model.flow;
 
         var cur = self.g.buildMm(flow.input_proj_w, x);
-        cur = llama.impl.llama_c.ggml_add(ctx0, cur, flow.input_proj_b);
+        cur = ggml.ops.ggml_add(ctx0.?, cur.?, flow.input_proj_b.?);
 
         // the two time conditions are averaged, then added to the projected backbone state
-        var ts = llama.impl.llama_c.ggml_add(ctx0, self.timeEmbed(&flow.time.items[0], s), self.timeEmbed(&flow.time.items[1], t));
-        ts = llama.impl.llama_c.ggml_scale(ctx0, ts, 1.0 / @as(f32, @floatFromInt(flow.time.items.len)));
+        var ts = ggml.ops.ggml_add(ctx0.?, self.timeEmbed(&flow.time.items[0], s).?, self.timeEmbed(&flow.time.items[1], t).?);
+        ts = ggml.ops.ggml_scale(ctx0.?, ts, 1.0 / @as(f32, @floatFromInt(flow.time.items.len)));
 
         // `c` upstream, which names the C namespace here
         var c_emb = self.g.buildMm(flow.cond_embd_w, cond);
-        c_emb = llama.impl.llama_c.ggml_add(ctx0, c_emb, flow.cond_embd_b);
+        c_emb = ggml.ops.ggml_add(ctx0.?, c_emb.?, flow.cond_embd_b.?);
 
-        const y = llama.impl.llama_c.ggml_add(ctx0, ts, c_emb);
+        const y = ggml.ops.ggml_add(ctx0.?, ts, c_emb.?);
         self.g.cb(y, "flow_cond", -1);
 
         const n_ch: i64 = if (flow.blocks.items.len == 0) 0 else mtmd.graph.ne(flow.blocks.items[0].norm_w, 0);
 
         for (flow.blocks.items, 0..) |*blk, il| {
-            var ada_mod = self.g.buildMm(blk.ada_w, llama.impl.llama_c.ggml_silu(ctx0, y));
-            ada_mod = llama.impl.llama_c.ggml_add(ctx0, ada_mod, blk.ada_b);
+            var ada_mod = self.g.buildMm(blk.ada_w, ggml.ops.ggml_silu(ctx0.?, y));
+            ada_mod = ggml.ops.ggml_add(ctx0.?, ada_mod.?, blk.ada_b.?);
 
-            const shift = llama.impl.llama_c.ggml_view_1d(ctx0, ada_mod, n_ch, 0);
-            const scale = llama.impl.llama_c.ggml_view_1d(ctx0, ada_mod, n_ch, @as(usize, @intCast(n_ch)) * mtmd.graph.nb(ada_mod, 0));
-            const gate = llama.impl.llama_c.ggml_view_1d(ctx0, ada_mod, n_ch, 2 * @as(usize, @intCast(n_ch)) * mtmd.graph.nb(ada_mod, 0));
+            const shift = ggml.ops.ggml_view_1d(ctx0.?, ada_mod.?, n_ch, 0);
+            const scale = ggml.ops.ggml_view_1d(ctx0.?, ada_mod.?, n_ch, @as(usize, @intCast(n_ch)) * mtmd.graph.nb(ada_mod, 0));
+            const gate = ggml.ops.ggml_view_1d(ctx0.?, ada_mod.?, n_ch, 2 * @as(usize, @intCast(n_ch)) * mtmd.graph.nb(ada_mod, 0));
 
             var h = self.g.buildNorm(cur, blk.norm_w, blk.norm_b, .normal, 1e-6, @intCast(il));
             h = self.modulate(h, shift, scale);
             h = self.g.buildMm(blk.up_w, h);
-            h = llama.impl.llama_c.ggml_add(ctx0, h, blk.up_b);
-            h = llama.impl.llama_c.ggml_silu(ctx0, h);
+            h = ggml.ops.ggml_add(ctx0.?, h.?, blk.up_b.?);
+            h = ggml.ops.ggml_silu(ctx0.?, h.?);
             h = self.g.buildMm(blk.down_w, h);
-            h = llama.impl.llama_c.ggml_add(ctx0, h, blk.down_b);
+            h = ggml.ops.ggml_add(ctx0.?, h.?, blk.down_b.?);
 
-            cur = llama.impl.llama_c.ggml_add(ctx0, cur, llama.impl.llama_c.ggml_mul(ctx0, gate, h));
+            cur = ggml.ops.ggml_add(ctx0.?, cur.?, ggml.ops.ggml_mul(ctx0.?, gate, h.?));
             self.g.cb(cur, "flow_blk", @intCast(il));
         }
 
         // final layer: the norm has no weights, only the AdaLN modulation
-        var ada_mod = self.g.buildMm(flow.final_ada_w, llama.impl.llama_c.ggml_silu(ctx0, y));
-        ada_mod = llama.impl.llama_c.ggml_add(ctx0, ada_mod, flow.final_ada_b);
+        var ada_mod = self.g.buildMm(flow.final_ada_w, ggml.ops.ggml_silu(ctx0.?, y));
+        ada_mod = ggml.ops.ggml_add(ctx0.?, ada_mod.?, flow.final_ada_b.?);
 
-        const shift = llama.impl.llama_c.ggml_view_1d(ctx0, ada_mod, n_ch, 0);
-        const scale = llama.impl.llama_c.ggml_view_1d(ctx0, ada_mod, n_ch, @as(usize, @intCast(n_ch)) * mtmd.graph.nb(ada_mod, 0));
+        const shift = ggml.ops.ggml_view_1d(ctx0.?, ada_mod.?, n_ch, 0);
+        const scale = ggml.ops.ggml_view_1d(ctx0.?, ada_mod.?, n_ch, @as(usize, @intCast(n_ch)) * mtmd.graph.nb(ada_mod, 0));
 
         cur = self.g.buildNorm(cur, null, null, .normal, 1e-6, -1);
         cur = self.modulate(cur, shift, scale);
         cur = self.g.buildMm(flow.final_proj_w, cur);
-        cur = llama.impl.llama_c.ggml_add(ctx0, cur, flow.final_proj_b);
+        cur = ggml.ops.ggml_add(ctx0.?, cur.?, flow.final_proj_b.?);
 
         return cur;
     }
@@ -171,7 +172,7 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
 /// `mtmd_graph_pockettts_gen`, with the builder's parameters derived as
 /// mtmd_get_graph_builder's `PROJECTOR_TYPE_POCKETTTS_GEN` arm does
 /// (mtmd-graph.cpp:988 @1579b0254).
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     const model = g.model;
     const hparams = g.hparams;
 
@@ -195,18 +196,18 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     if (self.gen_process == .gen_code) {
         // the backbone hidden state arrives as the single batch entry
         var h_state = g.buildInpRaw(1);
-        h_state = llama.impl.llama_c.ggml_reshape_2d(ctx0, h_state, g.n_mmproj_embd, 1);
+        h_state = ggml.ops.ggml_reshape_2d(ctx0.?, h_state.?, g.n_mmproj_embd, 1);
 
         // end-of-speech probe, thresholded on the host side
         var eos = g.buildMm(model.gen_out_eos_w, h_state);
-        eos = llama.impl.llama_c.ggml_add(ctx0, eos, model.gen_out_eos_b);
-        _ = llama.impl.llama_c.ggml_set_name(eos, "out_eos_score");
-        llama.impl.llama_c.ggml_set_output(eos);
-        llama.impl.llama_c.ggml_build_forward_expand(g.gf, eos);
+        eos = ggml.ops.ggml_add(ctx0.?, eos.?, model.gen_out_eos_b.?);
+        _ = ggml.context.ggml_set_name(eos.?, "out_eos_score");
+        ggml.ops.ggml_set_output(eos.?);
+        ggml.graph.ggml_build_forward_expand(g.gf.?, eos.?);
 
-        const noise = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_latent, 1);
-        _ = llama.impl.llama_c.ggml_set_name(noise, "inp_noise");
-        llama.impl.llama_c.ggml_set_input(noise);
+        const noise = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_F32, n_latent, 1);
+        _ = ggml.context.ggml_set_name(noise, "inp_noise");
+        ggml.ops.ggml_set_input(noise);
 
         // lsd_decode: integrate the velocity field from the noise sample
         var cur: mtmd.graph.T = noise;
@@ -215,18 +216,18 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
             const s = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(self.n_step));
             const t = @as(f32, @floatFromInt(i + 1)) / @as(f32, @floatFromInt(self.n_step));
             const v = self.flowForward(h_state, cur, s, t);
-            cur = llama.impl.llama_c.ggml_add(ctx0, cur, llama.impl.llama_c.ggml_scale(ctx0, v, 1.0 / @as(f32, @floatFromInt(self.n_step))));
+            cur = ggml.ops.ggml_add(ctx0.?, cur.?, ggml.ops.ggml_scale(ctx0.?, v.?, 1.0 / @as(f32, @floatFromInt(self.n_step))));
         }
         g.cb(cur, "flow_latent", -1);
 
-        _ = llama.impl.llama_c.ggml_set_name(cur, "out_feats");
-        llama.impl.llama_c.ggml_set_output(cur);
-        llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+        _ = ggml.context.ggml_set_name(cur.?, "out_feats");
+        ggml.ops.ggml_set_output(cur.?);
+        ggml.graph.ggml_build_forward_expand(g.gf.?, cur.?);
 
         // the same latent, projected into the backbone's input space for the next step
         const embd = g.buildMm(model.gen_input_lin_w, cur);
         g.cb(embd, "gen_embd", -1);
-        llama.impl.llama_c.ggml_build_forward_expand(g.gf, embd);
+        ggml.graph.ggml_build_forward_expand(g.gf.?, embd.?);
 
         return g.gf;
     }
@@ -236,13 +237,13 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     const arena = arena_state.allocator();
 
     // GEN_WAV: [32, n_frames] latents -> PCM
-    const feats_t = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, mtmd.graph.ne(model.gen_input_lin_w, 0), self.n_frames);
-    _ = llama.impl.llama_c.ggml_set_name(feats_t, "inp_feats");
-    llama.impl.llama_c.ggml_set_input(feats_t);
+    const feats_t = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_F32, mtmd.graph.ne(model.gen_input_lin_w, 0), self.n_frames);
+    _ = ggml.context.ggml_set_name(feats_t, "inp_feats");
+    ggml.ops.ggml_set_input(feats_t);
 
     // denormalize, then the DummyQuantizer up-projection
-    var cur = llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul(ctx0, feats_t, model.gen_emb_std), model.gen_emb_mean);
-    cur = g.buildMm(model.gen_quant_out_w, cur);
+    var cur = ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_mul(ctx0.?, feats_t, model.gen_emb_std.?), model.gen_emb_mean.?);
+    cur = g.buildMm(model.gen_quant_out_w, cur).?;
     g.cb(cur, "quant_out", -1);
 
     var seanet: mtmd.models.pockettts_seanet.Seanet = .init(g, arena);
@@ -252,16 +253,16 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
         seanet.stateInputs(slots);
     }
 
-    cur = seanet.mimiDecode(cur, g.n_head, g.eps);
+    cur = seanet.mimiDecode(cur, g.n_head, g.eps).?;
 
     seanet.stateOutputs(g.gf);
 
     // [n_samples, 1] -> [n_samples], clamped like the reference output
-    cur = llama.impl.llama_c.ggml_reshape_1d(ctx0, cur, mtmd.graph.ne(cur, 0));
-    cur = llama.impl.llama_c.ggml_clamp(ctx0, cur, -1.0, 1.0);
-    _ = llama.impl.llama_c.ggml_set_name(cur, "out_audio");
-    llama.impl.llama_c.ggml_set_output(cur);
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+    cur = ggml.ops.ggml_reshape_1d(ctx0.?, cur, mtmd.graph.ne(cur, 0));
+    cur = ggml.ops.ggml_clamp(ctx0.?, cur, -1.0, 1.0);
+    _ = ggml.context.ggml_set_name(cur, "out_audio");
+    ggml.ops.ggml_set_output(cur);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, cur);
 
     return g.gf;
 }

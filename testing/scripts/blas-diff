@@ -6,21 +6,22 @@
 # Accelerate vendor's flags and its four exports renamed `ref_*` -- the
 # `-D` rename found unusable for swapping a file, because it
 # renames internal callers too, which is what is wanted here. It links beside
-# a `-Dblas` libggml, whose registry holds the port.
+# the port compiled from source with the `-Dblas` prefix's module graph
+# (testing/scripts/platform-libs, `port_exe`), whose registry holds the port.
 #
 # Usage: testing/scripts/blas-diff
-#   Requires: zig build reference --release=fast -Dblas --prefix zig-out/blas-port
+#   Requires: testing/scripts/sync-build reference --release=fast -Dblas --prefix zig-out/blas-port
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
 PORT=${BLAS_PORT_DIR:-zig-out/blas-port/lib}
-[ -f "$PORT/libggml.a" ] || { echo "missing $PORT/libggml.a -- see the Requires line in $0" >&2; exit 2; }
-if nm -A "$PORT/libggml.a" 2>/dev/null | grep -q '[:/]ggml-blas\.o:'; then
-    echo "FAIL: $PORT/libggml.a contains upstream's ggml-blas.o -- build it with -Dblas (the port is the default)" >&2; exit 1
-fi
-nm -gU "$PORT/libggml.a" 2>/dev/null | grep -q ' T _ggml_backend_blas_reg$' \
-    || { echo "FAIL: $PORT/libggml.a has no BLAS backend -- build it with -Dblas" >&2; exit 1; }
+. testing/scripts/platform-libs
+case "$(prefix_backend "$PORT" blas)" in
+    port) ;;
+    upstream) echo "FAIL: $PORT builds upstream's ggml-blas.cpp -- build it with -Dblas (the port is the default)" >&2; exit 1 ;;
+    *) echo "FAIL: $PORT has no BLAS backend -- see the Requires line in $0" >&2; exit 1 ;;
+esac
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -40,7 +41,7 @@ n=$(nm -gU "$tmp/ref.o" | grep -cE ' T _ref_ggml_backend_(blas_init|is_blas|blas
 [ "$n" -eq 4 ] || { echo "FAIL: expected 4 renamed reference exports, got $n" >&2; exit 1; }
 zig cc -c testing/harness/blas_diff.c -o "$tmp/harness.o" -std=c11 -O2 "${INC[@]}" 2>"$tmp/cc.log" \
     || { echo "FAIL: could not compile the harness" >&2; tail -5 "$tmp/cc.log" >&2; exit 1; }
-zig c++ "$tmp/harness.o" "$tmp/ref.o" "$PORT/libggml.a" -o "$tmp/blas_diff" \
+GATE_LIBDIR="$PORT" port_exe "$tmp/blas_diff" ggml -OReleaseFast "$tmp/harness.o" "$tmp/ref.o" \
     -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
     -F "$SDK/System/Library/Frameworks" 2>"$tmp/ld.log" \
     || { echo "FAIL: could not link the harness" >&2; grep -m5 error "$tmp/ld.log" >&2; exit 1; }

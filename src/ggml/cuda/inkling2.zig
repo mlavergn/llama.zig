@@ -79,8 +79,8 @@ fn f32Stride(nb: usize) i64 {
 /// Ports `ggml_cuda_op_situ` (inkling2.cu:34 @1579b0254):
 /// situ(g, u) = (s1*tanh(s0*g + b0) + b1)*sigmoid(g)*(s3*tanh(s2*u + b2) + b3),
 /// with `s` and `b` of the four SCALE nodes.
-pub fn opSitu(ctx: *ggml.cuda.common.Context, gate: *const ggml.impl.ggml_c.ggml_tensor, up: *const ggml.impl.ggml_c.ggml_tensor, s: *const [4]f32, b: *const [4]f32, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    ggml.impl.assert(gate.type == ggml.impl.ggml_c.GGML_TYPE_F32 and up.type == ggml.impl.ggml_c.GGML_TYPE_F32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "gate->type == GGML_TYPE_F32 && up->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32");
+pub fn opSitu(ctx: *ggml.cuda.common.Context, gate: *const ggml.types.ggml_tensor, up: *const ggml.types.ggml_tensor, s: *const [4]f32, b: *const [4]f32, dst: *ggml.types.ggml_tensor) void {
+    ggml.impl.assert(gate.type == ggml.types.GGML_TYPE_F32 and up.type == ggml.types.GGML_TYPE_F32 and dst.type == ggml.types.GGML_TYPE_F32, "gate->type == GGML_TYPE_F32 && up->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32");
     ggml.impl.assert(gate.nb[0] == @sizeOf(f32) and up.nb[0] == @sizeOf(f32) and ggml.types.ggml_is_contiguous(dst), "gate->nb[0] == sizeof(float) && up->nb[0] == sizeof(float) && ggml_is_contiguous(dst)");
     ggml.impl.assert(ggml.types.ggml_are_same_shape(gate, up) and ggml.types.ggml_are_same_shape(gate, dst), "ggml_are_same_shape(gate, up) && ggml_are_same_shape(gate, dst)");
 
@@ -124,7 +124,7 @@ pub fn opShortConv(ctx: *ggml.cuda.common.Context, a: *const ShortConvArgs) void
 /// Ports `ggml_cuda_op_depth_mix` (inkling2.cu:325 @1579b0254): states =
 /// [stack; rms_norm(cur)], p = softmax(scale*(states . query)), dst = p .
 /// states, written as [Q, n, T]. `norm_cur` false: cur is already normalized.
-pub fn opDepthMix(ctx: *ggml.cuda.common.Context, stack: *const ggml.impl.ggml_c.ggml_tensor, cur: *const ggml.impl.ggml_c.ggml_tensor, norm_cur: bool, eps: f32, query: *const ggml.impl.ggml_c.ggml_tensor, scale: f32, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opDepthMix(ctx: *ggml.cuda.common.Context, stack: *const ggml.types.ggml_tensor, cur: *const ggml.types.ggml_tensor, norm_cur: bool, eps: f32, query: *const ggml.types.ggml_tensor, scale: f32, dst: *ggml.types.ggml_tensor) void {
     const n = cur.ne[0];
     const B = stack.ne[1];
     const T = stack.ne[2];
@@ -157,7 +157,7 @@ pub fn opDepthMix(ctx: *ggml.cuda.common.Context, stack: *const ggml.impl.ggml_c
 /// Ports `ggml_cuda_op_loop_ctrl` (inkling2.cu:426 @1579b0254): gate =
 /// w_down . [rms_norm(cur); rms_norm(msg)], dst = cur - tanh(w_forget .
 /// gate)*cur + tanh(w_gain . gate)*msg.
-pub fn opLoopCtrl(ctx: *ggml.cuda.common.Context, cur: *const ggml.impl.ggml_c.ggml_tensor, msg: *const ggml.impl.ggml_c.ggml_tensor, eps: f32, w_down: *const ggml.impl.ggml_c.ggml_tensor, w_gain: *const ggml.impl.ggml_c.ggml_tensor, w_forget: *const ggml.impl.ggml_c.ggml_tensor, gate: *ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opLoopCtrl(ctx: *ggml.cuda.common.Context, cur: *const ggml.types.ggml_tensor, msg: *const ggml.types.ggml_tensor, eps: f32, w_down: *const ggml.types.ggml_tensor, w_gain: *const ggml.types.ggml_tensor, w_forget: *const ggml.types.ggml_tensor, gate: *ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor) void {
     const n = cur.ne[0];
     const T = cur.ne[1];
     const rank = w_down.ne[1];

@@ -205,7 +205,7 @@ w("};")
 w("")
 w("/// How `llama_model_rope_type` answers for one architecture.")
 w("pub const RopeRule = union(enum) {")
-w("    fixed: mod.impl.llama_c.enum_llama_rope_type,")
+w("    fixed: mod.api.types.llama_rope_type,")
 w("    /// Decided from the hyperparameters; see `model.zig`.")
 w("    conditional,")
 w("    /// `LLM_ARCH_UNKNOWN`: `GGML_ABORT(\"unknown architecture\")`.")
@@ -221,7 +221,7 @@ for a in archs:
     if r in ("conditional", "abort"):
         w(f"    .{r}, // {a}")
     else:
-        w(f"    .{{ .fixed = mod.impl.llama_c.{r} }}, // {a}")
+        w(f"    .{{ .fixed = mod.api.types.{r} }}, // {a}")
 w("};")
 w("")
 w(f"/// Ports the cases of `llama_model_mapping` (llama-model.cpp:{mapping_line} @{COMMIT}), by")

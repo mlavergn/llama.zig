@@ -84,16 +84,16 @@ inline fn deinterleaveF32(dst0: [*]f32, dst1: [*]f32, src: [*]const f32, n: i64,
 /// - `ir1_start`, `ir1_end`: flattened range over `dst`'s other dimensions.
 fn oneChunk(
     params: *const ggml.cpu.defs.ComputeParams,
-    dst: *ggml.impl.ggml_c.ggml_tensor,
-    @"type": ggml.impl.ggml_c.enum_ggml_type,
+    dst: *ggml.types.ggml_tensor,
+    @"type": ggml.types.ggml_type,
     num_rows_per_vec_dot: i64,
     ir0_start: i64,
     ir0_end: i64,
     ir1_start: i64,
     ir1_end: i64,
 ) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     const l = ggml.cpu.defs.BinaryLocals.of(src0, src1, dst);
 
@@ -192,8 +192,8 @@ fn oneChunk(
 /// Converts `n` BF16 values (whole blocks of `vec_dot_type`) into
 /// `vec_dot_type`: widened straight into F32, otherwise through F32 in chunks
 /// of at most 1024 values.
-fn bf16ToVecDotType(x: [*]const ggml.impl.ggml_c.ggml_bf16_t, y: [*]u8, n: i64, vec_dot_type: ggml.impl.ggml_c.enum_ggml_type) void {
-    if (vec_dot_type == ggml.impl.ggml_c.GGML_TYPE_F32) {
+fn bf16ToVecDotType(x: [*]const ggml.types.ggml_bf16_t, y: [*]u8, n: i64, vec_dot_type: ggml.types.ggml_type) void {
+    if (vec_dot_type == ggml.types.GGML_TYPE_F32) {
         ggml.cpu.convert.ggml_cpu_bf16_to_fp32(x, @ptrCast(@alignCast(y)), n);
         return;
     }
@@ -220,8 +220,8 @@ fn bf16ToVecDotType(x: [*]const ggml.impl.ggml_c.ggml_bf16_t, y: [*]u8, n: i64, 
 /// Parameters:
 /// - `params`: this thread's index and count.
 /// - `dst`: the finished product, scaled in place.
-pub fn mulMatScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const scale = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2] orelse return);
+pub fn mulMatScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const scale = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2] orelse return);
 
     const ith = params.ith;
     const nth = params.nth;
@@ -265,14 +265,14 @@ pub fn mulMatScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.g
 /// - `params`: this thread's index, count, and work buffer.
 /// - `dst`: the result; `src[0]` is the weight matrix and `src[1]` the
 ///   activations.
-pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     // A Hadamard-structured src0 has a fast transform that beats the general
     // product outright, unless the caller asked for the reference path.
     const hint = ggml.impl.getOpParamsI32(dst, 1);
-    if (hint == ggml.impl.ggml_c.GGML_HINT_SRC0_IS_HADAMARD and !params.use_ref) {
+    if (hint == ggml.types.GGML_HINT_SRC0_IS_HADAMARD and !params.use_ref) {
         ggml.cpu.ops.sort.ggml_compute_forward_fwht(params, dst);
         return;
     }
@@ -356,8 +356,8 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
         std.debug.assert(params.wsize >= @as(usize, @intCast(l.ne13)) * nbw3);
         // src1 is either packed from F32 or BF16 into vec_dot_type, or widened from F16 or BF16 into the F32 work buffer
         ggml.impl.assert(
-            src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16 or
-                (src1.type == ggml.impl.ggml_c.GGML_TYPE_F16 and vec_dot_type == ggml.impl.ggml_c.GGML_TYPE_F32),
+            src1.type == ggml.types.GGML_TYPE_F32 or src1.type == ggml.types.GGML_TYPE_BF16 or
+                (src1.type == ggml.types.GGML_TYPE_F16 and vec_dot_type == ggml.types.GGML_TYPE_F32),
             "src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16 || (src1->type == GGML_TYPE_F16 && vec_dot_type == GGML_TYPE_F32)",
         );
 
@@ -379,9 +379,9 @@ pub fn ggml_compute_forward_mul_mat(params: *const ggml.cpu.defs.ComputeParams, 
                         @as(usize, @intCast(block_start)) * nbw0;
                     const n_block = (block_end - block_start) * bs;
 
-                    if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
+                    if (src1.type == ggml.types.GGML_TYPE_F16) {
                         ggml.cpu.convert.ggml_cpu_fp16_to_fp32(@ptrCast(@alignCast(src)), @ptrCast(@alignCast(dstw)), n_block);
-                    } else if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+                    } else if (src1.type == ggml.types.GGML_TYPE_BF16) {
                         bf16ToVecDotType(@ptrCast(@alignCast(src)), dstw, n_block, vec_dot_type);
                     } else {
                         from_float.?(@ptrCast(@alignCast(src)), dstw, n_block);
@@ -507,7 +507,7 @@ pub const RowMapping = extern struct {
 };
 
 /// Ports the `MMID_MATRIX_ROW` macro (ggml-cpu.c:1568 @1579b0254).
-inline fn matrixRow(matrix_rows: [*]RowMapping, ids: *const ggml.impl.ggml_c.ggml_tensor, row_id: i64, idx1: i64) *RowMapping {
+inline fn matrixRow(matrix_rows: [*]RowMapping, ids: *const ggml.types.ggml_tensor, row_id: i64, idx1: i64) *RowMapping {
     return &matrix_rows[@intCast(row_id * ids.ne[0] * ids.ne[1] + idx1)];
 }
 
@@ -546,10 +546,10 @@ fn incrPtrAligned(p: *[*]u8, size: usize, alignment: usize) [*]u8 {
 /// - `src1_cont`: whether `src1` is one contiguous block.
 /// - `wdata`: where the staged `src1` lives.
 fn idOneChunk(
-    dst: *ggml.impl.ggml_c.ggml_tensor,
-    src0: *const ggml.impl.ggml_c.ggml_tensor,
-    src1: *const ggml.impl.ggml_c.ggml_tensor,
-    ids: *const ggml.impl.ggml_c.ggml_tensor,
+    dst: *ggml.types.ggml_tensor,
+    src0: *const ggml.types.ggml_tensor,
+    src1: *const ggml.types.ggml_tensor,
+    ids: *const ggml.types.ggml_tensor,
     cur_a: i64,
     ir0_start: i64,
     ir0_end: i64,
@@ -627,10 +627,10 @@ fn idOneChunk(
 /// Parameters:
 /// - `params`: this thread's index and count.
 /// - `dst`: the finished product, scaled in place.
-pub fn mulMatIdScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const scale = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[3] orelse return);
+pub fn mulMatIdScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const scale = ggml.impl.one(ggml.types.ggml_tensor, dst.src[3] orelse return);
 
-    const ids = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+    const ids = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     const ith = params.ith;
     const nth = params.nth;
@@ -638,7 +638,7 @@ pub fn mulMatIdScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl
     const ne0 = dst.ne[0];
     const ne1 = dst.ne[1];
     const ne2 = dst.ne[2];
-    const ne02 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]).ne[2];
+    const ne02 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]).ne[2];
     const nb1 = dst.nb[1];
     const nb2 = dst.nb[2];
 
@@ -685,10 +685,10 @@ pub fn mulMatIdScale(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl
 /// - `params`: this thread's index, count, and work buffer.
 /// - `dst`: the result; `src[0]` is the stack of experts, `src[1]` the
 ///   activations, `src[2]` the routing table.
-pub fn computeForwardMulMatId(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const ids = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+pub fn computeForwardMulMatId(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const ids = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     const l = ggml.cpu.defs.BinaryLocals.of(src0, src1, dst);
 
@@ -766,7 +766,7 @@ pub fn computeForwardMulMatId(params: *const ggml.cpu.defs.ComputeParams, dst: *
         const nbw3 = nbw2 * @as(usize, @intCast(l.ne12));
 
         std.debug.assert(params.wsize >= @as(usize, @intCast(l.ne13)) * nbw3);
-        ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
+        ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32 or src1.type == ggml.types.GGML_TYPE_BF16, "src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
 
         const bs = ggml.types.ggml_blck_size(vec_dot_type);
         const block_start = @divTrunc(@as(i64, ith) * @divTrunc(l.ne10, bs), nth);
@@ -780,7 +780,7 @@ pub fn computeForwardMulMatId(params: *const ggml.cpu.defs.ComputeParams, dst: *
                         @as(usize, @intCast(block_start * bs)) * l.nb10;
                     const dstw: [*]u8 = wdata + j13 * nbw3 + j12 * nbw2 + j11 * nbw1 +
                         @as(usize, @intCast(block_start)) * nbw0;
-                    if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+                    if (src1.type == ggml.types.GGML_TYPE_BF16) {
                         bf16ToVecDotType(@ptrCast(@alignCast(src)), dstw, (block_end - block_start) * bs, vec_dot_type);
                     } else {
                         from_float.?(@ptrCast(@alignCast(src)), dstw, (block_end - block_start) * bs);
@@ -932,7 +932,7 @@ test "the routing table is addressed as the C's macro addresses it" {
     // `MMID_MATRIX_ROW(row_id, i1)` indexes by `ids->ne[0]*ids->ne[1]`, not by
     // the number of rows actually routed. Getting that wrong overlaps two
     // experts' rows, which shows up as a wrong answer rather than a crash.
-    var ids: ggml.impl.ggml_c.ggml_tensor = std.mem.zeroes(ggml.impl.ggml_c.ggml_tensor);
+    var ids: ggml.types.ggml_tensor = std.mem.zeroes(ggml.types.ggml_tensor);
     ids.ne = .{ 2, 5, 1, 1 };
 
     var rows: [64]RowMapping = @splat(.{ .i1 = 0, .i2 = 0 });

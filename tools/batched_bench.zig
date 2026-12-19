@@ -12,6 +12,7 @@ const std = @import("std");
 const llama = @import("llama");
 const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 /// Ports `print_usage` (batched-bench.cpp:12 @1579b0254).
 fn printUsage(argv: []const [:0]const u8) void {
@@ -22,12 +23,12 @@ fn printUsage(argv: []const [:0]const u8) void {
 
 /// The `decode_helper` lambda (batched-bench.cpp:82 @1579b0254): `batch` in
 /// sub-batches of `n_batch` tokens.
-fn decodeHelper(ctx: ?*llama.impl.llama_c.llama_context, batch: *tools_common.common.Batch, n_batch: i32, synchronize: bool) bool {
+fn decodeHelper(ctx: ?*llama.api.types.llama_context, batch: *tools_common.common.Batch, n_batch: i32, synchronize: bool) bool {
     var i: i32 = 0;
     while (i < batch.size()) : (i += n_batch) {
         const n_tokens = @min(n_batch, batch.size() - i);
 
-        const ret = llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.getSubBatch(i, n_tokens));
+        const ret = llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.getSubBatch(i, n_tokens));
         if (ret != 0) {
             tools_common.log.err("failed to decode the batch, n_batch = %d, ret = %d\n", .{ n_batch, ret });
             return false;
@@ -131,7 +132,7 @@ fn run(a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
 
                 llama.api.context.llama_memory_clear(mem, false);
 
-                const t_pp_start = llama.impl.llama_c.ggml_time_us();
+                const t_pp_start = ggml.runtime.ggml_time_us();
 
                 if (!decodeHelper(ctx, &batch, n_batch, false)) {
                     tools_common.log.err("%s: llama_decode() failed\n", .{func});
@@ -142,7 +143,7 @@ fn run(a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
 
                 llama.api.context.llama_synchronize(ctx);
 
-                const t_pp_end = llama.impl.llama_c.ggml_time_us();
+                const t_pp_end = ggml.runtime.ggml_time_us();
 
                 if (is_pp_shared != 0) {
                     var i: i32 = 1;
@@ -162,7 +163,7 @@ fn run(a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
                     }
                 }
 
-                const t_tg_start = llama.impl.llama_c.ggml_time_us();
+                const t_tg_start = ggml.runtime.ggml_time_us();
 
                 if (is_tg_separate != 0) {
                     // decode pattern:
@@ -198,7 +199,7 @@ fn run(a: std.mem.Allocator, argv: []const [:0]const u8) !u8 {
                     }
                 }
 
-                const t_tg_end = llama.impl.llama_c.ggml_time_us();
+                const t_tg_end = ggml.runtime.ggml_time_us();
 
                 const n_kv = n_ctx_req;
 

@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const llama = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_mamba`'s `load_arch_hparams` (models/mamba.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -111,7 +112,7 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
 
     const inp_out_ids = b.buildInpOutIds();
 
-    var cur: *llama.impl.llama_c.ggml_tensor = undefined;
+    var cur: *ggml.types.ggml_tensor = undefined;
     var il: c_int = 0;
     while (il < b.n_layer) : (il += 1) {
         const layer = &model.layers[@intCast(il)];
@@ -127,12 +128,12 @@ pub fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
         }
 
         // The residual.
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        cur = ggml.ops.ggml_add(ctx, cur, inpL);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);

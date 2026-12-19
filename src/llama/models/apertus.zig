@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_apertus`'s `load_arch_hparams` (models/apertus.cpp:4 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -55,7 +56,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
         layer.attn_norm = try self.createTensor(.{ .tensor = .attn_norm, .suffix = "weight", .bid = i }, &.{l.n_embd}, 0, exc);
 
         const rope_dup: u32 = if (i != 0) llama.loader.tensor_duplicated else 0;
-        if (hp.rope_scaling_type_train == llama.impl.llama_c.LLAMA_ROPE_SCALING_TYPE_LONGROPE) {
+        if (hp.rope_scaling_type_train == llama.api.types.LLAMA_ROPE_SCALING_TYPE_LONGROPE) {
             layer.rope_long = try self.createTensor(.{ .tensor = .rope_factors_long, .suffix = "weight", .bid = i }, &.{@divTrunc(l.n_rot, 2)}, nr | rope_dup, exc);
             layer.rope_short = try self.createTensor(.{ .tensor = .rope_factors_short, .suffix = "weight", .bid = i }, &.{@divTrunc(l.n_rot, 2)}, nr | rope_dup, exc);
         } else {
@@ -96,7 +97,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/apertus.cpp", 70, "n_embd_head == hparams.n_embd_head_k()");
     llama.impl.assert(n_embd_head == b.n_rot, "models/apertus.cpp", 71, "n_embd_head == n_rot");
 
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
     const inp_pos = b.buildInpPos();
     const inp_attn = b.buildAttnInpKv();
@@ -139,11 +140,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The feed-forward network, with xIELU activation.
@@ -161,7 +162,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const eps_val = hp.xielu_eps[@intCast(il)];
 
             // xIELU.
-            const activated: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_xielu(ctx, up, alpha_n_val, alpha_p_val, beta_val, eps_val);
+            const activated: *ggml.types.ggml_tensor = ggml.ops.ggml_xielu(ctx, up, alpha_n_val, alpha_p_val, beta_val, eps_val);
             b.cb(activated, "ffn_xielu", il);
 
             // The down projection.
@@ -169,7 +170,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(cur, "ffn_down", il);
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildCvec(cur, il);
@@ -195,8 +196,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         const n_vocab: i64 = model.vocab.nTokens();
         const n_vocab_out: i64 = hp.n_vocab_out_impl;
 
-        const output_padding = llama.impl.llama_c.ggml_fill(ctx, llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_vocab - n_vocab_out, cur.ne[1]), -std.math.floatMax(f32));
-        cur = llama.impl.llama_c.ggml_concat(ctx, cur, output_padding, 0);
+        const output_padding = ggml.ops.ggml_fill(ctx, ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, n_vocab - n_vocab_out, cur.ne[1]), -std.math.floatMax(f32));
+        cur = ggml.ops.ggml_concat(ctx, cur, output_padding, 0);
     }
 
     b.cb(cur, "result_output", -1);

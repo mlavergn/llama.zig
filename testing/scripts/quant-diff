@@ -3,22 +3,22 @@
 # llama-quant.cpp and llama-model-saver.cpp, in one process.
 #
 # The quantizer and the saver are ported ahead of libllama's single swap.
-# This quantizes through the C++ in libllama-ref.a and
+# This quantizes through the C++ in llama-ref.o and
 # through the port into separate files and compares the files byte for byte
 # and everything logged; diffs the type-selection rules on every
 # architecture through llama-ext.h's helpers; and saves every local model
 # through both. See testing/harness/quant_diff.zig.
 #
 # Usage: testing/scripts/quant-diff [--quick] [--skip-big] [--only layout|types|files|big|saver]
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast
 #   Every Qwen3.5 model in the repository root is quantized (a few types
 #   each) and saved.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-for lib in zig-out/lib/libllama-ref.a zig-out/lib/libggml.a; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
+for lib in zig-out/lib/llama-ref.o; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 done
 
 # The saver cases below need testing/scripts/gen-arch-fixtures' output. A missing
@@ -43,10 +43,11 @@ done
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# The system libraries the harness links beside libggml.a: the Metal
+# The system libraries the harness links beside the reference: the Metal
 # frameworks on macOS, the CUDA libraries on Linux. See testing/scripts/platform-libs.
 . testing/scripts/platform-libs
 platform_libs exe
+ggml_module "$tmp"
 
 # model_saver.zig's layer walk, one offsetof per entry, for quant_ref.cpp.
 sed -n '/BEGIN layer_fields/,/END layer_fields/p' src/llama/model_saver.zig \
@@ -71,14 +72,11 @@ zig c++ -mcpu=baseline -c testing/harness/quant_ref.cpp -o "$tmp/quant_ref.o" -s
     -I "$tmp" -I harness -I llama.cpp/src -I llama.cpp/include -I llama.cpp/ggml/include -I llama.cpp/ggml/src 2>"$tmp/cerr" \
     || { echo "FAIL: cannot compile testing/harness/quant_ref.cpp" >&2; head -20 "$tmp/cerr" >&2; exit 1; }
 
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 zig build-exe -mcpu baseline -femit-bin="$tmp/quant_diff" -Ofast -lc \
-    --dep llama --dep stdlib -Mroot=testing/harness/quant_diff.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
-    "$tmp/quant_ref.o" zig-out/lib/libllama-ref.a zig-out/lib/libggml.a -lc++ \
+    --dep llama --dep stdlib --dep ggml -Mroot=testing/harness/quant_diff.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
+    "$tmp/quant_ref.o" zig-out/lib/llama-ref.o -lc++ \
     "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 

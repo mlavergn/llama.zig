@@ -14,6 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_qwen3vl`'s `load_arch_hparams` (src/models/qwen3vl.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -144,10 +145,10 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         }
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The feed-forward network.
@@ -157,15 +158,15 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
 
         if (il < @as(c_int, @intCast(n_deepstack_layers))) {
             const t_inp_embd = b.res.t_inp_embd.?;
-            const ds: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, t_inp_embd, n_embd, b.n_tokens, t_inp_embd.nb[1], @as(usize, @intCast((il + 1) * n_embd)) * @sizeOf(f32));
-            cur = llama.impl.llama_c.ggml_add(ctx, cur, ds);
+            const ds: *ggml.types.ggml_tensor = ggml.ops.ggml_view_2d(ctx, t_inp_embd, n_embd, b.n_tokens, t_inp_embd.nb[1], @as(usize, @intCast((il + 1) * n_embd)) * @sizeOf(f32));
+            cur = ggml.ops.ggml_add(ctx, cur, ds);
             b.cb(cur, "deepstack_out", il);
         }
 
@@ -190,9 +191,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         const pad = n_vocab_in - n_vocab_out;
 
         // A scalar -inf tensor, by this trick, to pad the output with.
-        var neg_inf: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale_bias(ctx, llama.impl.llama_c.ggml_view_1d(ctx, model.output_norm.?, 1, 0), 0.0, -std.math.inf(f32));
-        neg_inf = llama.impl.llama_c.ggml_repeat_4d(ctx, neg_inf, pad, cur.ne[1], 1, 1);
-        cur = llama.impl.llama_c.ggml_concat(ctx, neg_inf, cur, 0); // [padded .. n_vocab_out, n_stream]
+        var neg_inf: *ggml.types.ggml_tensor = ggml.ops.ggml_scale_bias(ctx, ggml.ops.ggml_view_1d(ctx, model.output_norm.?, 1, 0), 0.0, -std.math.inf(f32));
+        neg_inf = ggml.ops.ggml_repeat_4d(ctx, neg_inf, pad, cur.ne[1], 1, 1);
+        cur = ggml.ops.ggml_concat(ctx, neg_inf, cur, 0); // [padded .. n_vocab_out, n_stream]
     } else if (n_vocab_in < n_vocab_out) {
         llama.impl.abort("models/qwen3vl.cpp", 187, "invalid case");
     }

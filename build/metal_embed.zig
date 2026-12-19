@@ -123,6 +123,11 @@ pub fn main(init: std.process.Init) !void {
     }
 
     try cwd.writeFile(io, .{ .sub_path = out_metal, .data = out.items });
+    // The assembler resolves `.incbin` against its own working directory,
+    // which is not this one when the port is a dependency (the sync's build,
+    // a consumer's): name the file absolutely.
+    const metal_path = try cwd.realPathFileAlloc(io, out_metal, gpa);
+    defer gpa.free(metal_path);
 
     // `-` is not legal in a C identifier, so the symbol stem replaces it. The
     // Mach-O section name is capped at 16 characters, so all kinds share one
@@ -141,7 +146,7 @@ pub fn main(init: std.process.Init) !void {
         \\.globl _ggml_metallib_{s}_end
         \\_ggml_metallib_{s}_end:
         \\
-    , .{ sym, sym, out_metal, sym, sym });
+    , .{ sym, sym, metal_path, sym, sym });
 
     try cwd.writeFile(io, .{ .sub_path = out_asm, .data = stub.items });
 }

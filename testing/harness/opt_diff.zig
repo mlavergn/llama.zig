@@ -46,8 +46,13 @@
 
 const std = @import("std");
 const stdlib = @import("stdlib");
-const opt = @import("opt");
+const ggml = @import("ggml");
 const ggml_c = @import("ggml_c");
+
+// The port, compiled once: its C API is what everything but ggml-opt binds to.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 extern fn opt_ref_uniform(seed: u32, a: i64, b: i64, out: [*]i64, count: usize) u32;
 extern fn opt_ref_shuffle(seed: u32, v: [*]i64, n: usize, reps: usize) u32;
@@ -104,8 +109,8 @@ const Api = struct {
 
 comptime {
     const info = @typeInfo(Api).@"struct";
-    if (info.field_names.len != opt.exported_names.len) @compileError("Api does not cover the contract");
-    for (info.field_names, opt.exported_names) |f, name| {
+    if (info.field_names.len != ggml.opt.exported_names.len) @compileError("Api does not cover the contract");
+    for (info.field_names, ggml.opt.exported_names) |f, name| {
         if (!std.mem.eql(u8, "ggml_opt_" ++ f, name)) @compileError("Api out of order at " ++ name);
     }
 }
@@ -115,9 +120,30 @@ fn makeApi(comptime ref: bool) Api {
     const info = @typeInfo(Api).@"struct";
     inline for (info.field_names, info.field_types) |name, T| {
         const sym = "ggml_opt_" ++ name;
-        @field(a, name) = if (ref) @extern(T, .{ .name = "ref_" ++ sym }) else &@field(opt, sym);
+        if (ref) {
+            @field(a, name) = @extern(T, .{ .name = "ref_" ++ sym });
+        } else {
+            const port_fn = &@field(ggml.opt, sym);
+            comptime sameAbi(@typeInfo(T).pointer.child, @TypeOf(port_fn.*), sym);
+            @field(a, name) = @ptrCast(port_fn);
+        }
     }
     return a;
+}
+
+/// The port declares `ggml-opt.h` in its own types (`src/ggml/opt.zig`,
+/// `src/ggml/types.zig`), so its functions are not the header's Zig types;
+/// they must still be its C ABI. Compares the arity and every parameter's and
+/// the result's size, so a port signature that disagrees with the header
+/// does not compile.
+fn sameAbi(comptime H: type, comptime P: type, comptime sym: []const u8) void {
+    const h = @typeInfo(H).@"fn";
+    const p = @typeInfo(P).@"fn";
+    if (h.param_types.len != p.param_types.len) @compileError(sym ++ ": arity differs from ggml-opt.h");
+    for (h.param_types, p.param_types) |ht, pt| {
+        if (@sizeOf(ht.?) != @sizeOf(pt.?)) @compileError(sym ++ ": a parameter differs from ggml-opt.h");
+    }
+    if (@sizeOf(h.return_type.?) != @sizeOf(p.return_type.?)) @compileError(sym ++ ": the result differs from ggml-opt.h");
 }
 
 const ref_api = makeApi(true);

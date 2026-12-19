@@ -28,9 +28,9 @@
 #                     port-gates; compat and dropin-macos too when
 #                     build/upstream exists
 #
-# Each slice architecture is `zig build xcframework` for its target -- libggml
-# with the BLAS backend upstream's Apple build has, and libmtmd with libllama
-# inside it -- then `ld -r` of those and Zig's own compiler_rt into one object
+# Each slice architecture is `zig build xcframework` for its target -- one
+# archive, libmtmd, libllama and ggml (with the BLAS backend upstream's Apple
+# build has) compiled together -- then `ld -r` of it and Zig's own compiler_rt into one object
 # that exports only what exports.txt names, linked as the framework's dylib.
 # compiler_rt goes in so the CPU path computes with the same math the gated
 # port does; no C++ runtime goes in, since neither library references one.
@@ -247,7 +247,7 @@ part:
 	@printf -- '-- prelink and link\n'
 	xcrun ld -r -arch $(ARCH) -platform_version $($(BUILD)_LD) $($(BUILD)_MIN) $$(xcrun --sdk $($(BUILD)_SDK) --show-sdk-version) \
 	    -exported_symbols_list exports.txt \
-	    -force_load "$(P)/zig/lib/libggml.a" -force_load "$(P)/zig/lib/libmtmd.a" \
+	    -force_load "$(P)/zig/lib/llamazig.a" \
 	    "$(P)/rt/libcompiler_rt.a" -o "$(P)/llama.o"
 	xcrun --sdk $($(BUILD)_SDK) clang -dynamiclib -target $(ARCH)-apple-$($(BUILD)_CLANG_OS) \
 	    -isysroot "$$(xcrun --sdk $($(BUILD)_SDK) --show-sdk-path)" "$(P)/llama.o" \
@@ -287,7 +287,7 @@ verify: xcframework
 $(addprefix verify-,$(BUILDS)): verify-%:
 	@printf -- '-- %s\n' $*
 	@for a in $($*_ARCHS); do \
-	    ./verify.sh platform $($*_PLAT) $($*_MIN) "$(B)/$*/$$a/zig/lib/libggml.a" "$(B)/$*/$$a/zig/lib/libmtmd.a" \
+	    ./verify.sh platform $($*_PLAT) $($*_MIN) "$(B)/$*/$$a/zig/lib/llamazig.a" \
 	        "$(B)/$*/$$a/rt/libcompiler_rt.a" "$(B)/$*/$$a/llama.o"; \
 	    ./verify.sh symbols "$(B)/$*/$$a/llama.o"; \
 	    ./verify.sh link $($*_SDK) $$a-apple-$($*_CLANG_OS) "$(XCF)/$($*_XCF_ID)" "$(B)/test/stub-$*-$$a"; \
@@ -328,26 +328,21 @@ negative: xcframework
 	@$(call expect_fail,./verify.sh platform $(macos_PLAT) 15.0 "$(NEG_O)/llama.o",macOS $(MACOS_MIN) object passed as minos 15.0,llama.o are not platform 1 minos 15.0)
 	@# Fault: no exports list, so every internal symbol stays global.
 	xcrun ld -r -arch arm64 -platform_version macos $(MACOS_MIN) $$(xcrun --sdk macosx --show-sdk-version) \
-	    -force_load "$(NEG_O)/zig/lib/libggml.a" -force_load "$(NEG_O)/zig/lib/libmtmd.a" \
+	    -force_load "$(NEG_O)/zig/lib/llamazig.a" \
 	    "$(NEG_O)/rt/libcompiler_rt.a" -o "$(B)/neg/noexports.o"
 	@$(call expect_fail,./verify.sh symbols "$(B)/neg/noexports.o",prelink without -exported_symbols_list,symbols: exported outside exports.txt)
 	@# Fault: -keep_private_externs, so nothing is localized.
 	xcrun ld -r -arch arm64 -platform_version macos $(MACOS_MIN) $$(xcrun --sdk macosx --show-sdk-version) \
 	    -keep_private_externs -exported_symbols_list exports.txt \
-	    -force_load "$(NEG_O)/zig/lib/libggml.a" -force_load "$(NEG_O)/zig/lib/libmtmd.a" \
+	    -force_load "$(NEG_O)/zig/lib/llamazig.a" \
 	    "$(NEG_O)/rt/libcompiler_rt.a" -o "$(B)/neg/private.o"
 	@$(call expect_fail,./verify.sh symbols "$(B)/neg/private.o",prelink with -keep_private_externs,symbols: [0-9]+ symbols still private external)
 	@# Fault: compiler_rt left out, so expf and friends come from Apple's libm.
 	xcrun ld -r -arch arm64 -platform_version macos $(MACOS_MIN) $$(xcrun --sdk macosx --show-sdk-version) \
 	    -exported_symbols_list exports.txt \
-	    -force_load "$(NEG_O)/zig/lib/libggml.a" -force_load "$(NEG_O)/zig/lib/libmtmd.a" \
+	    -force_load "$(NEG_O)/zig/lib/llamazig.a" \
 	    -o "$(B)/neg/nocrt.o"
 	@$(call expect_fail,./verify.sh symbols "$(B)/neg/nocrt.o",prelink without compiler_rt,symbols: _expf is not defined inside the object)
-	@# Fault: libmtmd left out, so the mtmd_* API is missing.
-	xcrun ld -r -arch arm64 -platform_version macos $(MACOS_MIN) $$(xcrun --sdk macosx --show-sdk-version) \
-	    -exported_symbols_list exports.txt -force_load "$(NEG_O)/zig/lib/libggml.a" \
-	    "$(NEG_O)/rt/libcompiler_rt.a" -o "$(B)/neg/nomtmd.o"
-	@$(call expect_fail,./verify.sh symbols "$(B)/neg/nomtmd.o",prelink without libmtmd,symbols: _(llama|mtmd)_[a-z_]+ is not exported)
 	@# Fault: a malformed Info.plist.
 	sed 's#</dict>##' "$(XCF)/ios-arm64/llama.framework/Info.plist" > "$(B)/neg/Info.plist"
 	@$(call expect_fail,./verify.sh plist "$(B)/neg/Info.plist",Info.plist missing </dict>,plist: .*neg/Info.plist does not lint)

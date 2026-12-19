@@ -1,0 +1,112 @@
+#!/bin/bash
+# Extract the lookup tables in ggml-common.h's IMPL half into Zig:
+# src/ggml/quants/tables.zig.
+#
+# `ggml-common.h` defines the i-quant codebooks and the 4-bit value tables
+# (`iq2xxs_grid`, `ksigns_iq2xs`, `kvalues_iq4nl`, ... about 4,000 numbers)
+# between `GGML_TABLE_BEGIN(type, name, size)` and `GGML_TABLE_END()`, and the
+# few `#define`s beside them. A wrong digit anywhere gives a quantizer that
+# runs without complaint and decodes to noise, so the tables are copied by
+# this script, never by hand, and the output is generated, not source. Each
+# table cites its line, so `port-links` and `upstream-map` see a sync move
+# it.
+#
+# Only the tables and macros the port uses are emitted (TABLES, MACROS
+# below); the C arm (`GGML_COMMON_IMPL_C`) is the one compiled.
+#
+# Usage: testing/scripts/gen-common-tables [--check]
+#   --check  compare with the committed file instead of writing it; exit 1
+#            on a difference (testing/scripts/carry-upstream --check runs it)
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+
+SRC=llama.cpp/ggml/src/ggml-common.h
+OUT=src/ggml/quants/tables.zig
+[ -f "$SRC" ] || { echo "missing $SRC -- run 'make clone'" >&2; exit 2; }
+SHA="$(git -C llama.cpp rev-parse --short=9 HEAD)"
+
+TABLES="kmask_iq2xs ksigns_iq2xs iq2xxs_grid iq2xs_grid iq2s_grid iq3xxs_grid iq3s_grid kvalues_iq4nl kvalues_fp4 iq1s_grid"
+MACROS="kvalues_mxfp4 NGRID_IQ1S IQ1S_DELTA IQ1M_DELTA"
+
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+
+python3 - "$SRC" "$SHA" "$TABLES" "$MACROS" > "$tmp" <<'EOF'
+import re, sys
+src, sha, tables, macros = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4].split()
+lines = open(src).read().split('\n')
+ztype = {'uint8_t': 'u8', 'int8_t': 'i8', 'uint32_t': 'u32', 'uint64_t': 'u64'}
+
+impl = next(i for i, l in enumerate(lines) if l.strip() == '#if defined(GGML_COMMON_IMPL)')
+defines = {}
+for i, l in enumerate(lines[impl:], impl + 1):
+    m = re.match(r'#define\s+(\w+)\s+(\S+)', l)
+    if m:
+        defines[m.group(1)] = (i, m.group(2))
+
+found = {}
+i = impl
+while i < len(lines):
+    m = re.match(r'GGML_TABLE_BEGIN\((\w+),\s*(\w+),\s*(\w+)\)', lines[i])
+    if m and m.group(2) in tables and m.group(2) not in found:
+        ty, name, size = m.groups()
+        size = int(defines[size][1]) if size in defines else int(size)
+        vals = []
+        j = i + 1
+        while not lines[j].startswith('GGML_TABLE_END'):
+            body = lines[j].split('//')[0]
+            vals += [v.strip() for v in body.split(',') if v.strip()]
+            j += 1
+        if len(vals) != size:
+            sys.exit(f'{name}: {len(vals)} values, declared {size}')
+        found[name] = (i + 1, ztype[ty], size, vals)
+        i = j
+    i += 1
+missing = [t for t in tables if t not in found]
+if missing:
+    sys.exit('tables not found: ' + ' '.join(missing))
+
+print('//! The lookup tables of `ggml-common.h`: the i-quant codebooks and the')
+print('//! 4-bit value tables, with the macros beside them.')
+print('//!')
+print('//! # Provenance')
+print('//!')
+print('//! **Generated, not hand-written.** Extracted from')
+print(f'//! `llama.cpp/ggml/src/ggml-common.h` at `{sha}` by')
+print('//! `testing/scripts/gen-common-tables`; rerun it, never edit this file.')
+print('//! Each table cites the line its `GGML_TABLE_BEGIN` is on.')
+print()
+for name in macros:
+    line, val = defines[name]
+    print(f'/// Ports `{name}` (ggml-common.h:{line} @{sha}).')
+    if re.fullmatch(r'\d+', val):
+        print(f'pub const {name} = {val};')
+    elif re.fullmatch(r'[\d.]+f', val):
+        print(f'pub const {name}: f32 = {val[:-1]};')
+    else:
+        print(f'pub const {name} = {val};')
+    print()
+for name in tables:
+    line, ty, size, vals = found[name]
+    print(f'/// Ports `{name}` (ggml-common.h:{line} @{sha}).')
+    print(f'pub const {name} = [{size}]{ty}{{')
+    per = 8 if ty == 'u64' else 16
+    for k in range(0, len(vals), per):
+        print('    ' + ', '.join(vals[k:k + per]) + ',')
+    print('};')
+    print()
+EOF
+zig fmt --stdin < "$tmp" > "$tmp.fmt" && mv "$tmp.fmt" "$tmp"
+
+if [ "${1:-}" = "--check" ]; then
+    if cmp -s "$tmp" "$OUT"; then
+        echo "gen-common-tables: $OUT matches $SRC"
+    else
+        echo "DIFF $OUT: rerun testing/scripts/gen-common-tables" >&2
+        exit 1
+    fi
+else
+    cp "$tmp" "$OUT"
+    echo "gen-common-tables: wrote $OUT"
+fi

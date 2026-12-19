@@ -9,19 +9,20 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 bin="$DATA/add_vocab"
-# The system libraries beside libggml.a: Metal on macOS, CUDA on Linux.
+# The helpers are built with the port's ggml compiled in from source
+# (testing/scripts/platform-libs, `port_exe`).
 . "$ROOT/testing/scripts/platform-libs"
-platform_libs cc "$ROOT/zig-out/lib/libggml.a"
-zig cc -O2 -w -I "$ROOT/llama.cpp/ggml/include" "$ROOT/testing/harness/tools/add_vocab.c" \
-    "$ROOT/zig-out/lib/libggml.a" -lc++ "${PLATFORM_LIBS[@]}" -o "$bin"
+platform_libs exe
+port_exe "$bin" ggml -OReleaseFast -I "$ROOT/llama.cpp/ggml/include" -cflags -O2 -w -- "$ROOT/testing/harness/tools/add_vocab.c" \
+    ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"}
 "$bin" "$ROOT/zig-out/arch-fixtures/qwen3moe-moe.gguf" "$DATA/moe.gguf"
 "$bin" "$ROOT/zig-out/arch-fixtures/llama-dense.gguf" "$DATA/dense.gguf"
 "$bin" "$ROOT/zig-out/arch-fixtures/qwen35-dense.gguf" "$DATA/qwen35.gguf"
 # tied embeddings: the output matmul reads token_embd.weight
 "$bin" "$ROOT/zig-out/arch-fixtures/gemma-dense.gguf" "$DATA/tied.gguf"
 for tool in imatrix_mtp imatrix_gen; do
-    zig cc -O2 -w -I "$ROOT/llama.cpp/ggml/include" "$ROOT/testing/harness/tools/$tool.c" \
-        "$ROOT/zig-out/lib/libggml.a" -lc++ "${PLATFORM_LIBS[@]}" -o "$DATA/$tool"
+    port_exe "$DATA/$tool" ggml -OReleaseFast -I "$ROOT/llama.cpp/ggml/include" -cflags -O2 -w -- "$ROOT/testing/harness/tools/$tool.c" \
+        ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"}
 done
 "$DATA/imatrix_mtp" "$DATA/qwen35.gguf" "$DATA/qwen35-mtp.gguf" "$DATA/qwen35-draft.gguf"
 for v in nextn nextn-nokey gap special mixed badact chunk64; do

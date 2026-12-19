@@ -7,6 +7,8 @@
 
 const std = @import("std");
 const llama = @import("llama");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
 
 /// The weight kinds `load_hparams_hadamard` accepts as folded
 /// (llama-model.cpp:2145 @cd959bae9).
@@ -40,13 +42,13 @@ fn foldable(name: []const u8) bool {
 /// With `drop_output`, `output.weight` is left out, so the head is the
 /// token embedding: version 2's tied latent output.
 pub fn deriveHadamard(src: [:0]const u8, dst: [:0]const u8, drop_output: bool) void {
-    var data_ctx: ?*llama.impl.llama_c.ggml_context = null;
-    const g = llama.impl.llama_c.gguf_init_from_file(src.ptr, .{ .no_alloc = false, .ctx = &data_ctx }) orelse @panic("cannot read the model for --hadamard");
-    defer llama.impl.llama_c.gguf_free(g);
-    defer llama.impl.llama_c.ggml_free(data_ctx);
-    const out = llama.impl.llama_c.gguf_init_empty().?;
-    defer llama.impl.llama_c.gguf_free(out);
-    llama.impl.llama_c.gguf_set_kv(out, g);
+    var data_ctx: ?*ggml.types.ggml_context = null;
+    const g = reference.c("gguf_init_from_file")(src.ptr, .{ .no_alloc = false, .ctx = &data_ctx }) orelse @panic("cannot read the model for --hadamard");
+    defer reference.c("gguf_free")(g);
+    defer reference.c("ggml_free")(data_ctx);
+    const out = reference.c("gguf_init_empty")().?;
+    defer reference.c("gguf_free")(out);
+    reference.c("gguf_set_kv")(out, g);
 
     const block: u32 = 8;
     var names: std.ArrayList([*:0]const u8) = .empty;
@@ -58,11 +60,11 @@ pub fn deriveHadamard(src: [:0]const u8, dst: [:0]const u8, drop_output: bool) v
     // The file's tensors in its order, not the context's: that also holds
     // the data blob.
     var ti: i64 = 0;
-    while (ti < llama.impl.llama_c.gguf_get_n_tensors(g)) : (ti += 1) {
-        const t = llama.impl.llama_c.ggml_get_tensor(data_ctx, llama.impl.llama_c.gguf_get_tensor_name(g, ti)).?;
+    while (ti < reference.c("gguf_get_n_tensors")(g)) : (ti += 1) {
+        const t = reference.c("ggml_get_tensor")(data_ctx.?, reference.c("gguf_get_tensor_name")(g, ti)).?;
         const name = std.mem.sliceTo(&t.*.name, 0);
         if (drop_output and std.mem.eql(u8, name, "output.weight")) continue;
-        llama.impl.llama_c.gguf_add_tensor(out, t);
+        reference.c("gguf_add_tensor")(out, t);
         const w: i32 = @intCast(t.*.ne[0]);
         if (std.mem.eql(u8, name, "output.weight")) has_output = true;
         const as_inverse = std.mem.eql(u8, name, "token_embd.weight");
@@ -72,36 +74,36 @@ pub fn deriveHadamard(src: [:0]const u8, dst: [:0]const u8, drop_output: bool) v
     }
     // A tied output (no output.weight) needs version 2 and tied_output.
     const tied = inverse and !has_output;
-    llama.impl.llama_c.gguf_set_val_u32(out, "prism.hadamard.version", if (tied) 2 else 1);
-    llama.impl.llama_c.gguf_set_val_bool(out, "prism.hadamard.tied_output", tied);
-    llama.impl.llama_c.gguf_set_val_u32(out, "prism.hadamard.block_size", block);
-    llama.impl.llama_c.gguf_set_val_str(out, "prism.hadamard.transform", "normalized-sylvester-walsh-hadamard");
-    llama.impl.llama_c.gguf_set_val_str(out, "prism.hadamard.axis", "input-last-dimension");
-    llama.impl.llama_c.gguf_set_val_str(out, "prism.hadamard.sign_mode", "explicit");
-    llama.impl.llama_c.gguf_set_arr_data(out, "prism.hadamard.sign_widths", llama.impl.llama_c.GGUF_TYPE_INT32, widths.items.ptr, widths.items.len);
+    reference.c("gguf_set_val_u32")(out, "prism.hadamard.version", if (tied) 2 else 1);
+    reference.c("gguf_set_val_bool")(out, "prism.hadamard.tied_output", tied);
+    reference.c("gguf_set_val_u32")(out, "prism.hadamard.block_size", block);
+    reference.c("gguf_set_val_str")(out, "prism.hadamard.transform", "normalized-sylvester-walsh-hadamard");
+    reference.c("gguf_set_val_str")(out, "prism.hadamard.axis", "input-last-dimension");
+    reference.c("gguf_set_val_str")(out, "prism.hadamard.sign_mode", "explicit");
+    reference.c("gguf_set_arr_data")(out, "prism.hadamard.sign_widths", ggml.gguf.GGUF_TYPE_INT32, widths.items.ptr, widths.items.len);
     var values: std.ArrayList(i32) = .empty;
     defer values.deinit(std.heap.c_allocator);
     for (widths.items) |w| {
         for (0..@intCast(w)) |i| values.append(std.heap.c_allocator, if ((i * 7 + @as(usize, @intCast(w))) % 3 == 0) -1 else 1) catch unreachable;
     }
-    llama.impl.llama_c.gguf_set_arr_data(out, "prism.hadamard.sign_values", llama.impl.llama_c.GGUF_TYPE_INT32, values.items.ptr, values.items.len);
-    llama.impl.llama_c.gguf_set_arr_str(out, "prism.hadamard.weight_names", @ptrCast(names.items.ptr), names.items.len);
+    reference.c("gguf_set_arr_data")(out, "prism.hadamard.sign_values", ggml.gguf.GGUF_TYPE_INT32, values.items.ptr, values.items.len);
+    reference.c("gguf_set_arr_str")(out, "prism.hadamard.weight_names", @ptrCast(names.items.ptr), names.items.len);
     if (inverse) {
         const inv = [_][*:0]const u8{"token_embd.weight"};
-        llama.impl.llama_c.gguf_set_arr_str(out, "prism.hadamard.inverse_weight_names", @ptrCast(@constCast(&inv)), inv.len);
+        reference.c("gguf_set_arr_str")(out, "prism.hadamard.inverse_weight_names", @ptrCast(@constCast(&inv)), inv.len);
     }
     // The gated delta net's value heads in grouped order, where the
     // geometry allows it.
-    const arch_k = llama.impl.llama_c.gguf_find_key(g, "general.architecture");
-    const arch = if (arch_k >= 0) std.mem.span(llama.impl.llama_c.gguf_get_val_str(g, arch_k)) else "";
+    const arch_k = reference.c("gguf_find_key")(g, "general.architecture");
+    const arch = if (arch_k >= 0) std.mem.span(reference.c("gguf_get_val_str")(g, arch_k)) else "";
     var kb: [96]u8 = undefined;
-    const dt_k = llama.impl.llama_c.gguf_find_key(g, (std.fmt.bufPrintSentinel(&kb, "{s}.ssm.time_step_rank", .{arch}, 0) catch unreachable).ptr);
-    const ng_k = llama.impl.llama_c.gguf_find_key(g, (std.fmt.bufPrintSentinel(&kb, "{s}.ssm.group_count", .{arch}, 0) catch unreachable).ptr);
+    const dt_k = reference.c("gguf_find_key")(g, (std.fmt.bufPrintSentinel(&kb, "{s}.ssm.time_step_rank", .{arch}, 0) catch unreachable).ptr);
+    const ng_k = reference.c("gguf_find_key")(g, (std.fmt.bufPrintSentinel(&kb, "{s}.ssm.group_count", .{arch}, 0) catch unreachable).ptr);
     if (dt_k >= 0 and ng_k >= 0) {
-        const n_v = llama.impl.llama_c.gguf_get_val_u32(g, dt_k);
-        const n_k = llama.impl.llama_c.gguf_get_val_u32(g, ng_k);
-        if (n_k > 0 and n_v > 0 and n_v % n_k == 0) llama.impl.llama_c.gguf_set_val_bool(out, "prism.hadamard.gdn_v_grouped", true);
+        const n_v = reference.c("gguf_get_val_u32")(g, dt_k);
+        const n_k = reference.c("gguf_get_val_u32")(g, ng_k);
+        if (n_k > 0 and n_v > 0 and n_v % n_k == 0) reference.c("gguf_set_val_bool")(out, "prism.hadamard.gdn_v_grouped", true);
     }
-    if (!llama.impl.llama_c.gguf_write_to_file(out, dst.ptr, false)) @panic("cannot write the --hadamard model");
+    if (!reference.c("gguf_write_to_file")(out, dst.ptr, false)) @panic("cannot write the --hadamard model");
     std.debug.print("  --hadamard: {d} folded weights, {d} widths, inverse {}, tied {}, written to {s}\n", .{ names.items.len, widths.items.len, inverse, tied, dst });
 }

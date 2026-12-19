@@ -29,9 +29,9 @@ extern fn vDSP_vadd(a: [*]const f32, ia: Stride, b: [*]const f32, ib: Stride, ds
 /// (ggml-cpu/binary-ops.cpp:140 @1579b0254), which `cpu/binary_ops.zig`
 /// already provides, by its C name.
 /// Ports `ggml_compute_forward_add_q_f32` (ops.cpp:588 @1579b0254).
-fn addQF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn addQF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, src1) and ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, src1) && ggml_are_same_shape(src0, dst)");
 
@@ -57,7 +57,7 @@ fn addQF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
     ggml.impl.assert(l.nb2 <= l.nb3, "nb2 <= nb3");
 
     ggml.impl.assert(ggml.types.ggml_is_quantized(src0.type) or ggml.types.ggml_needs_scale(src0.type), "ggml_is_quantized(src0->type) || ggml_needs_scale(src0->type)");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
     ggml.impl.assert(@rem(l.ne00, ggml.types.ggml_blck_size(@"type")) == 0, "ne00 % ggml_blck_size(type) == 0");
 
     const dr = @divTrunc(nr + nth - 1, nth);
@@ -106,52 +106,52 @@ fn addQF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
 }
 
 /// Ports `ggml_compute_forward_add` (ops.cpp:663 @1579b0254).
-pub fn ggml_compute_forward_add(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_add(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_BF16 => ggml.cpu.binary_ops.ggml_compute_forward_add_non_quantized(params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4,
-        ggml.impl.ggml_c.GGML_TYPE_F8_E4M3,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K,
-        ggml.impl.ggml_c.GGML_TYPE_TQ1_0,
-        ggml.impl.ggml_c.GGML_TYPE_TQ2_0,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_M,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S,
+        ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_BF16 => ggml.cpu.binary_ops.ggml_compute_forward_add_non_quantized(params, dst),
+        ggml.types.GGML_TYPE_Q1_0,
+        ggml.types.GGML_TYPE_Q2_0,
+        ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_1,
+        ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q8_0,
+        ggml.types.GGML_TYPE_MXFP4,
+        ggml.types.GGML_TYPE_NVFP4,
+        ggml.types.GGML_TYPE_F8_E4M3,
+        ggml.types.GGML_TYPE_Q2_K,
+        ggml.types.GGML_TYPE_Q3_K,
+        ggml.types.GGML_TYPE_Q4_K,
+        ggml.types.GGML_TYPE_Q5_K,
+        ggml.types.GGML_TYPE_Q6_K,
+        ggml.types.GGML_TYPE_TQ1_0,
+        ggml.types.GGML_TYPE_TQ2_0,
+        ggml.types.GGML_TYPE_IQ2_XXS,
+        ggml.types.GGML_TYPE_IQ2_XS,
+        ggml.types.GGML_TYPE_IQ3_XXS,
+        ggml.types.GGML_TYPE_IQ1_S,
+        ggml.types.GGML_TYPE_IQ1_M,
+        ggml.types.GGML_TYPE_IQ4_NL,
+        ggml.types.GGML_TYPE_IQ4_XS,
+        ggml.types.GGML_TYPE_IQ3_S,
+        ggml.types.GGML_TYPE_IQ2_S,
         => addQF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_add_id_f32` (ops.cpp:714 @1579b0254).
-fn addIdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const src2 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn addIdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const src2 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
-    ggml.impl.assert(src2.type == ggml.impl.ggml_c.GGML_TYPE_I32, "src2->type == GGML_TYPE_I32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(src2.type == ggml.types.GGML_TYPE_I32, "src2->type == GGML_TYPE_I32");
 
     ggml.impl.assert(src0.nb[0] == @sizeOf(f32), "src0->nb[0] == sizeof(float)");
     ggml.impl.assert(src1.nb[0] == @sizeOf(f32), "src1->nb[0] == sizeof(float)");
@@ -203,11 +203,11 @@ fn addIdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
 }
 
 /// Ports `ggml_compute_forward_add_id` (ops.cpp:770 @1579b0254).
-pub fn ggml_compute_forward_add_id(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_add_id(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => addIdF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => addIdF32(params, dst),
         else => ggml.impl.abort("unsupported type for ggml_compute_forward_add_id"),
     }
 }
@@ -216,9 +216,9 @@ pub fn ggml_compute_forward_add_id(params: *const ggml.cpu.defs.ComputeParams, d
 ///
 /// The `GGML_USE_ACCELERATE` arm: `vDSP_vadd` with a **zero stride** on the
 /// scalar operand, which is how it broadcasts `*src1->data` across the row.
-fn add1F32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn add1F32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
     ggml.impl.assert(ggml.types.ggml_is_scalar(src1), "ggml_is_scalar(src1)");
@@ -268,9 +268,9 @@ fn add1F32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
 /// as an `f32` or as that same narrow type, so they are one function over two
 /// comptime parameters. Their assertions differ only in naming the types this
 /// already fixes.
-fn add1Narrow(comptime T: type, comptime scalar_is_f32: bool, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn add1Narrow(comptime T: type, comptime scalar_is_f32: bool, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
     ggml.impl.assert(ggml.types.ggml_is_scalar(src1), "ggml_is_scalar(src1)");
@@ -316,9 +316,9 @@ fn add1Narrow(comptime T: type, comptime scalar_is_f32: bool, params: *const ggm
 }
 
 /// Ports `ggml_compute_forward_add1_q_f32` (ops.cpp:936 @1579b0254).
-fn add1QF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn add1QF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
     ggml.impl.assert(ggml.types.ggml_is_scalar(src1), "ggml_is_scalar(src1)");
@@ -347,7 +347,7 @@ fn add1QF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
 
     ggml.impl.assert(ggml.types.ggml_is_quantized(src0.type) or ggml.types.ggml_needs_scale(src0.type), "ggml_is_quantized(src0->type) || ggml_needs_scale(src0->type)");
     ggml.impl.assert(dst.type == src0.type, "dst->type == src0->type");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
 
     const dr = @divTrunc(nr + nth - 1, nth);
     const ir0 = dr * ith;
@@ -384,66 +384,66 @@ fn add1QF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.g
 }
 
 /// Ports `ggml_compute_forward_add1` (ops.cpp:1097 @1579b0254).
-pub fn ggml_compute_forward_add1(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn ggml_compute_forward_add1(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => add1F32(params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => {
-            if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
-                add1Narrow(ggml.impl.ggml_c.ggml_fp16_t, false, params, dst);
-            } else if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
-                add1Narrow(ggml.impl.ggml_c.ggml_fp16_t, true, params, dst);
+        ggml.types.GGML_TYPE_F32 => add1F32(params, dst),
+        ggml.types.GGML_TYPE_F16 => {
+            if (src1.type == ggml.types.GGML_TYPE_F16) {
+                add1Narrow(ggml.types.ggml_fp16_t, false, params, dst);
+            } else if (src1.type == ggml.types.GGML_TYPE_F32) {
+                add1Narrow(ggml.types.ggml_fp16_t, true, params, dst);
             } else {
                 ggml.impl.abort("fatal error");
             }
         },
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => {
-            if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
-                add1Narrow(ggml.impl.ggml_c.ggml_bf16_t, false, params, dst);
-            } else if (src1.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
-                add1Narrow(ggml.impl.ggml_c.ggml_bf16_t, true, params, dst);
+        ggml.types.GGML_TYPE_BF16 => {
+            if (src1.type == ggml.types.GGML_TYPE_BF16) {
+                add1Narrow(ggml.types.ggml_bf16_t, false, params, dst);
+            } else if (src1.type == ggml.types.GGML_TYPE_F32) {
+                add1Narrow(ggml.types.ggml_bf16_t, true, params, dst);
             } else {
                 ggml.impl.abort("fatal error");
             }
         },
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_1,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4,
-        ggml.impl.ggml_c.GGML_TYPE_F8_E4M3,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K,
-        ggml.impl.ggml_c.GGML_TYPE_TQ1_0,
-        ggml.impl.ggml_c.GGML_TYPE_TQ2_0,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_M,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S,
+        ggml.types.GGML_TYPE_Q1_0,
+        ggml.types.GGML_TYPE_Q2_0,
+        ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_1,
+        ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q8_0,
+        ggml.types.GGML_TYPE_Q8_1,
+        ggml.types.GGML_TYPE_MXFP4,
+        ggml.types.GGML_TYPE_NVFP4,
+        ggml.types.GGML_TYPE_F8_E4M3,
+        ggml.types.GGML_TYPE_Q2_K,
+        ggml.types.GGML_TYPE_Q3_K,
+        ggml.types.GGML_TYPE_Q4_K,
+        ggml.types.GGML_TYPE_Q5_K,
+        ggml.types.GGML_TYPE_Q6_K,
+        ggml.types.GGML_TYPE_TQ1_0,
+        ggml.types.GGML_TYPE_TQ2_0,
+        ggml.types.GGML_TYPE_IQ2_XXS,
+        ggml.types.GGML_TYPE_IQ2_XS,
+        ggml.types.GGML_TYPE_IQ3_XXS,
+        ggml.types.GGML_TYPE_IQ1_S,
+        ggml.types.GGML_TYPE_IQ1_M,
+        ggml.types.GGML_TYPE_IQ4_NL,
+        ggml.types.GGML_TYPE_IQ4_XS,
+        ggml.types.GGML_TYPE_IQ3_S,
+        ggml.types.GGML_TYPE_IQ2_S,
         => add1QF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_acc_f32` (ops.cpp:1172 @1579b0254).
-fn accF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn accF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(dst) and ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(dst) && ggml_is_contiguous(src0)");
@@ -527,11 +527,11 @@ fn accF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggm
 }
 
 /// Ports `ggml_compute_forward_acc` (ops.cpp:1252 @1579b0254).
-pub fn ggml_compute_forward_acc(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_acc(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => accF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => accF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }

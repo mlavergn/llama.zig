@@ -2,7 +2,7 @@
 //!
 //! **Not a port.** The harness behind `testing/scripts/fit-diff`. Each case runs
 //! `common_fit_params` twice in one process on the same inputs -- once
-//! through the C++, compiled unmodified over `libllama-ref.a`
+//! through the C++, compiled unmodified over `llama-ref.o`
 //! (`testing/harness/fit_ref.cpp`), once through `fit.zig` over the port -- and each
 //! side writes a transcript that must be identical:
 //!
@@ -36,6 +36,13 @@
 const std = @import("std");
 const llama = @import("llama");
 const fit = @import("fit");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 const MiB: usize = 1024 * 1024;
 
@@ -43,32 +50,32 @@ extern fn fit_ref_log_setup(path: [*:0]const u8, verbosity: c_int) void;
 extern fn fit_ref_log_flush() void;
 extern fn fit_ref_params(
     path_model: [*:0]const u8,
-    mparams: *llama.impl.llama_c.llama_model_params,
-    cparams: *llama.impl.llama_c.llama_context_params,
+    mparams: *llama.api.types.llama_model_params,
+    cparams: *llama.api.types.llama_context_params,
     tensor_split: ?[*]f32,
-    tensor_buft_overrides: ?[*]llama.impl.llama_c.llama_model_tensor_buft_override,
+    tensor_buft_overrides: ?[*]llama.api.types.llama_model_tensor_buft_override,
     margins: [*]usize,
     n_ctx_min: u32,
     extra_path: ?[*:0]const u8,
-    extra_mparams: ?*llama.impl.llama_c.llama_model_params,
-    extra_cparams: ?*llama.impl.llama_c.llama_context_params,
+    extra_mparams: ?*llama.api.types.llama_model_params,
+    extra_cparams: ?*llama.api.types.llama_context_params,
     extra_shares_model: bool,
     log_level: c_int,
 ) c_int;
 extern fn fit_ref_device_memory(
     path_model: [*:0]const u8,
-    mparams: *const llama.impl.llama_c.llama_model_params,
-    cparams: *const llama.impl.llama_c.llama_context_params,
+    mparams: *const llama.api.types.llama_model_params,
+    cparams: *const llama.api.types.llama_context_params,
     out: [*]i64,
     cap: c_int,
-    devs: [*]llama.impl.llama_c.ggml_backend_dev_t,
+    devs: [*]ggml.backend.ggml_backend_dev_t,
     n_devs: *c_int,
     hp: *[4]u32,
     log_level: c_int,
 ) c_int;
-extern fn fit_ref_measure(path_model: [*:0]const u8, mparams: *const llama.impl.llama_c.llama_model_params, cparams: *const llama.impl.llama_c.llama_context_params, out: [*]u8, cap: usize, log_level: c_int) c_int;
-extern fn fit_ref_print(path_model: [*:0]const u8, mparams: *llama.impl.llama_c.llama_model_params, cparams: *llama.impl.llama_c.llama_context_params, path: [*:0]const u8) c_int;
-extern fn fit_dev_set(i: c_int, free: usize, total: usize, typ: c_int) llama.impl.llama_c.ggml_backend_dev_t;
+extern fn fit_ref_measure(path_model: [*:0]const u8, mparams: *const llama.api.types.llama_model_params, cparams: *const llama.api.types.llama_context_params, out: [*]u8, cap: usize, log_level: c_int) c_int;
+extern fn fit_ref_print(path_model: [*:0]const u8, mparams: *llama.api.types.llama_model_params, cparams: *llama.api.types.llama_context_params, path: [*:0]const u8) c_int;
+extern fn fit_dev_set(i: c_int, free: usize, total: usize, typ: c_int) ggml.backend.ggml_backend_dev_t;
 
 // -----------------------------------------------------------------------------
 // Transcripts
@@ -76,7 +83,7 @@ extern fn fit_dev_set(i: c_int, free: usize, total: usize, typ: c_int) llama.imp
 /// libllama's messages for the side running, as `level|text`.
 var llama_log: std.ArrayList(u8) = .empty;
 
-fn logCb(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(level: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     llama_log.print(std.heap.c_allocator, "{d}|{s}", .{ level, std.mem.span(@as([*:0]const u8, @ptrCast(text))) }) catch unreachable;
 }
 
@@ -166,7 +173,7 @@ const Case = struct {
     n_seq_max: u32 = 1,
     kv_unified: bool = false,
     n_gpu_layers: i32 = -1,
-    split_mode: llama.impl.llama_c.enum_llama_split_mode = llama.impl.llama_c.LLAMA_SPLIT_MODE_LAYER,
+    split_mode: llama.api.types.llama_split_mode = llama.api.types.LLAMA_SPLIT_MODE_LAYER,
     user_split: bool = false,
     user_tbo: bool = false,
     null_split_buf: bool = false,
@@ -174,7 +181,7 @@ const Case = struct {
     load_mtp: bool = false,
     extra: ?Extra = null,
     extra_missing: bool = false,
-    log_level: c_int = llama.impl.llama_c.GGML_LOG_LEVEL_ERROR,
+    log_level: c_int = ggml.types.GGML_LOG_LEVEL_ERROR,
     /// Also compare `common_get_device_memory_data` and `common_fit_print`.
     memory_data: bool = false,
 };
@@ -203,7 +210,7 @@ const cases = [_]Case{
     .{ .name = "cpu-qwen3-min-above-train", .model = .qwen3, .cpu_only = true, .margin = .{ .host_frac = 0.5 }, .n_ctx_min = 65536 },
     .{ .name = "cpu-qwen3-min-small", .model = .qwen3, .cpu_only = true, .margin = .{ .host_frac = 0.2 }, .n_ctx_min = 512 },
     .{ .name = "cpu-qwen35-mtp", .model = .qwen35, .cpu_only = true, .margin = .{ .host_frac = 0.3 }, .load_mtp = true },
-    .{ .name = "cpu-qwen35-debug-level", .model = .qwen35, .cpu_only = true, .margin = .{ .host_frac = 0.3 }, .log_level = llama.impl.llama_c.GGML_LOG_LEVEL_DEBUG },
+    .{ .name = "cpu-qwen35-debug-level", .model = .qwen35, .cpu_only = true, .margin = .{ .host_frac = 0.3 }, .log_level = ggml.types.GGML_LOG_LEVEL_DEBUG },
 
     // One fake GPU.
     .{ .name = "gpu1-qwen3-fits", .model = .qwen3, .devs = &.{d(1.5)}, .memory_data = true },
@@ -249,11 +256,11 @@ const cases = [_]Case{
 
     // What the fit refuses to change. Each refusal comes after the context
     // reduction, so the device is too small even for the least context.
-    .{ .name = "refuse-tensor-split-mode", .model = .qwen3, .devs = &.{d(0.5)}, .split_mode = llama.impl.llama_c.LLAMA_SPLIT_MODE_TENSOR },
+    .{ .name = "refuse-tensor-split-mode", .model = .qwen3, .devs = &.{d(0.5)}, .split_mode = llama.api.types.LLAMA_SPLIT_MODE_TENSOR },
     .{ .name = "refuse-ngl-set", .model = .qwen3, .devs = &.{d(0.05)}, .n_gpu_layers = 99 },
     .{ .name = "refuse-ngl-set-fits", .model = .qwen3, .devs = &.{d(1.5)}, .n_gpu_layers = 99 },
     .{ .name = "refuse-user-split", .model = .qwen3, .devs = &.{ d(0.4), d(0.4) }, .user_split = true },
-    .{ .name = "refuse-row-split", .model = .qwen3, .devs = &.{ d(0.4), d(0.4) }, .split_mode = llama.impl.llama_c.LLAMA_SPLIT_MODE_ROW },
+    .{ .name = "refuse-row-split", .model = .qwen3, .devs = &.{ d(0.4), d(0.4) }, .split_mode = llama.api.types.LLAMA_SPLIT_MODE_ROW },
     .{ .name = "refuse-null-split-buf", .model = .qwen3, .devs = &.{ d(0.4), d(0.4) }, .null_split_buf = true },
     .{ .name = "refuse-null-tbo-buf", .model = .qwen3, .devs = &.{d(0.05)}, .null_tbo_buf = true },
     .{ .name = "refuse-user-tbo", .model = .qwen3, .devs = &.{d(0.05)}, .user_tbo = true },
@@ -322,15 +329,15 @@ const Measured = struct { one_dev: usize, host_min: usize, host_full: usize, hos
 var measured: std.EnumArray(ModelKey, Measured) = undefined;
 
 const Inputs = struct {
-    devs: [8]llama.impl.llama_c.ggml_backend_dev_t = @splat(null),
-    mp: llama.impl.llama_c.llama_model_params,
-    cp: llama.impl.llama_c.llama_context_params,
-    emp: llama.impl.llama_c.llama_model_params,
-    ecp: llama.impl.llama_c.llama_context_params,
+    devs: [8]ggml.backend.ggml_backend_dev_t = @splat(null),
+    mp: llama.api.types.llama_model_params,
+    cp: llama.api.types.llama_context_params,
+    emp: llama.api.types.llama_model_params,
+    ecp: llama.api.types.llama_context_params,
     split_buf: [128]f32 = @splat(0),
     user_split: [128]f32 = @splat(0),
-    tbo_buf: []llama.impl.llama_c.llama_model_tensor_buft_override,
-    user_tbo: [2]llama.impl.llama_c.llama_model_tensor_buft_override,
+    tbo_buf: []llama.api.types.llama_model_tensor_buft_override,
+    user_tbo: [2]llama.api.types.llama_model_tensor_buft_override,
     margins: [16]usize = @splat(1024 * MiB),
 
     fn init(cs: Case) !Inputs {
@@ -339,8 +346,8 @@ const Inputs = struct {
             .cp = llama.api.context.llama_context_default_params(),
             .emp = llama.api.model.llama_model_default_params(),
             .ecp = llama.api.context.llama_context_default_params(),
-            .tbo_buf = try std.heap.c_allocator.alloc(llama.impl.llama_c.llama_model_tensor_buft_override, llama.api.llama.llama_max_tensor_buft_overrides()),
-            .user_tbo = .{ .{ .pattern = "blk\\.0\\..*", .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() }, .{ .pattern = null, .buft = null } },
+            .tbo_buf = try std.heap.c_allocator.alloc(llama.api.types.llama_model_tensor_buft_override, llama.api.llama.llama_max_tensor_buft_overrides()),
+            .user_tbo = .{ .{ .pattern = "blk\\.0\\..*", .buft = reference.c("ggml_backend_cpu_buffer_type")() }, .{ .pattern = null, .buft = null } },
         };
         @memset(in.tbo_buf, .{ .pattern = null, .buft = null });
         const m = measured.get(cs.model);
@@ -416,13 +423,13 @@ fn record(w: *std.Io.Writer, in: *const Inputs, status: c_int) !void {
     for (in.tbo_buf, 0..) |o, i| {
         if (o.pattern == null and o.buft == null) continue;
         const pat: []const u8 = if (o.pattern != null) std.mem.span(@as([*:0]const u8, @ptrCast(o.pattern))) else "(null)";
-        const buft: []const u8 = if (o.buft != null) std.mem.span(llama.impl.llama_c.ggml_backend_buft_name(o.buft)) else "(null)";
+        const buft: []const u8 = if (o.buft != null) std.mem.span(reference.c("ggml_backend_buft_name")(o.buft)) else "(null)";
         try w.print("  tbo[{d}] = {s} -> {s}\n", .{ i, pat, buft });
     }
 }
 
 fn runRef(cs: Case, in: *Inputs) !c_int {
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
     const extra_path: ?[*:0]const u8 = if (cs.extra) |e| pathOf(e.model).ptr else null;
     return fit_ref_params(pathOf(cs.model).ptr, &in.mp, &in.cp, if (cs.null_split_buf) null else &in.split_buf, if (cs.null_tbo_buf) null else in.tbo_buf.ptr, &in.margins, cs.n_ctx_min, extra_path, if (cs.extra != null) &in.emp else null, if (cs.extra != null) &in.ecp else null, if (cs.extra) |e| e.shares_model else false, cs.log_level);
 }
@@ -538,13 +545,13 @@ fn memoryData(w: *std.Io.Writer, cs: Case, in: *Inputs, ref: bool, fit_log: *std
     var tmp_path_buf: [512]u8 = undefined;
     if (ref) {
         var out: [5 * 16]i64 = undefined;
-        var devs: [16]llama.impl.llama_c.ggml_backend_dev_t = undefined;
+        var devs: [16]ggml.backend.ggml_backend_dev_t = undefined;
         var n_devs: c_int = 0;
         var hp: [4]u32 = .{ 0, 0, 0, 0 };
         const n = fit_ref_device_memory(pathOf(cs.model).ptr, &in.mp, &in.cp, &out, 16, &devs, &n_devs, &hp, cs.log_level);
         try w.print("memory_data {d} devs {d} hp {d} {d} {d} {d}\n", .{ n, if (n < 0) 0 else n_devs, hp[0], hp[1], hp[2], hp[3] });
         if (n > 0) for (0..@intCast(n)) |i| try w.print("  {d} {d} {d} {d} {d}\n", .{ out[5 * i], out[5 * i + 1], out[5 * i + 2], out[5 * i + 3], out[5 * i + 4] });
-        if (n > 0) for (devs[0..@intCast(n_devs)]) |dv| try w.print("  dev {s}\n", .{std.mem.span(llama.impl.llama_c.ggml_backend_dev_name(dv))});
+        if (n > 0) for (devs[0..@intCast(n_devs)]) |dv| try w.print("  dev {s}\n", .{std.mem.span(reference.c("ggml_backend_dev_name")(dv))});
         const text = try refLogSince();
         defer std.heap.c_allocator.free(text);
         try fit_log.writeAll(text);
@@ -572,14 +579,14 @@ fn memoryData(w: *std.Io.Writer, cs: Case, in: *Inputs, ref: bool, fit_log: *std
         try fit_log.writeAll(text3);
     } else {
         const log: fit.Log = .{ .verbosity = fit.Log.level_trace, .out = fit_log, .prefix = true };
-        var devs: std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) = .empty;
+        var devs: std.ArrayList(ggml.backend.ggml_backend_dev_t) = .empty;
         defer devs.deinit(std.heap.c_allocator);
         var hp: [4]u32 = .{ 0, 0, 0, 0 };
         if (fit.getDeviceMemoryData(std.heap.c_allocator, log, &.{pathOf(cs.model).ptr}, &in.mp, &in.cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], @intCast(cs.log_level))) |v| {
             defer std.heap.c_allocator.free(v);
             try w.print("memory_data {d} devs {d} hp {d} {d} {d} {d}\n", .{ v.len, devs.items.len, hp[0], hp[1], hp[2], hp[3] });
             for (v) |e| try w.print("  {d} {d} {d} {d} {d}\n", .{ e.total, e.free, @as(i64, @bitCast(e.model)), @as(i64, @bitCast(e.context)), @as(i64, @bitCast(e.compute)) });
-            for (devs.items) |dv| try w.print("  dev {s}\n", .{std.mem.span(llama.impl.llama_c.ggml_backend_dev_name(dv))});
+            for (devs.items) |dv| try w.print("  dev {s}\n", .{std.mem.span(reference.c("ggml_backend_dev_name")(dv))});
         } else |e| switch (e) {
             error.Runtime => try w.print("memory_data -1 devs 0 hp {d} {d} {d} {d}\n", .{ hp[0], hp[1], hp[2], hp[3] }),
             else => return e,
@@ -618,15 +625,15 @@ fn memoryData(w: *std.Io.Writer, cs: Case, in: *Inputs, ref: bool, fit_log: *std
 /// dense model on one device needs no override.
 fn layersUse(k: ModelKey, layers: u32, n_ctx: u32) !usize {
     var hp: [4]u32 = undefined;
-    var devs: std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) = .empty;
+    var devs: std.ArrayList(ggml.backend.ggml_backend_dev_t) = .empty;
     defer devs.deinit(std.heap.c_allocator);
-    var dev_list: [2]llama.impl.llama_c.ggml_backend_dev_t = .{ fit_dev_set(0, 1 << 40, 1 << 41, 0), null };
+    var dev_list: [2]ggml.backend.ggml_backend_dev_t = .{ fit_dev_set(0, 1 << 40, 1 << 41, 0), null };
     var mp = llama.api.model.llama_model_default_params();
     var cp = llama.api.context.llama_context_default_params();
     cp.n_ctx = n_ctx;
     mp.devices = &dev_list;
     mp.n_gpu_layers = @intCast(layers);
-    const v = try fit.getDeviceMemoryData(std.heap.c_allocator, .{}, &.{pathOf(k).ptr}, &mp, &cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], llama.impl.llama_c.GGML_LOG_LEVEL_ERROR);
+    const v = try fit.getDeviceMemoryData(std.heap.c_allocator, .{}, &.{pathOf(k).ptr}, &mp, &cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], ggml.types.GGML_LOG_LEVEL_ERROR);
     defer std.heap.c_allocator.free(v);
     return v[0].model + v[0].context + v[0].compute;
 }
@@ -640,27 +647,27 @@ fn measure(k: ModelKey) !void {
     }
     const log: fit.Log = .{};
     var hp: [4]u32 = undefined;
-    var devs: std.ArrayList(llama.impl.llama_c.ggml_backend_dev_t) = .empty;
+    var devs: std.ArrayList(ggml.backend.ggml_backend_dev_t) = .empty;
     defer devs.deinit(std.heap.c_allocator);
 
-    var dev_list: [2]llama.impl.llama_c.ggml_backend_dev_t = .{ fit_dev_set(0, 1 << 40, 1 << 41, 0), null };
+    var dev_list: [2]ggml.backend.ggml_backend_dev_t = .{ fit_dev_set(0, 1 << 40, 1 << 41, 0), null };
     var mp = llama.api.model.llama_model_default_params();
     var cp = llama.api.context.llama_context_default_params();
     // The cases' own context, the trained one: their fractions mean what
     // they say only against it.
     cp.n_ctx = 0;
     mp.devices = &dev_list;
-    const one = try fit.getDeviceMemoryData(std.heap.c_allocator, log, &.{pathOf(k).ptr}, &mp, &cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], llama.impl.llama_c.GGML_LOG_LEVEL_ERROR);
+    const one = try fit.getDeviceMemoryData(std.heap.c_allocator, log, &.{pathOf(k).ptr}, &mp, &cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], ggml.types.GGML_LOG_LEVEL_ERROR);
     defer std.heap.c_allocator.free(one);
     const one_dev: usize = @as(usize, @bitCast(one[0].model)) + @as(usize, @bitCast(one[0].context)) + @as(usize, @bitCast(one[0].compute));
 
-    var none: [1]llama.impl.llama_c.ggml_backend_dev_t = .{null};
+    var none: [1]ggml.backend.ggml_backend_dev_t = .{null};
     mp.devices = &none;
     cp.n_ctx = 4096;
-    const lo = try fit.getDeviceMemoryData(std.heap.c_allocator, log, &.{pathOf(k).ptr}, &mp, &cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], llama.impl.llama_c.GGML_LOG_LEVEL_ERROR);
+    const lo = try fit.getDeviceMemoryData(std.heap.c_allocator, log, &.{pathOf(k).ptr}, &mp, &cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], ggml.types.GGML_LOG_LEVEL_ERROR);
     defer std.heap.c_allocator.free(lo);
     cp.n_ctx = 0;
-    const hi = try fit.getDeviceMemoryData(std.heap.c_allocator, log, &.{pathOf(k).ptr}, &mp, &cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], llama.impl.llama_c.GGML_LOG_LEVEL_ERROR);
+    const hi = try fit.getDeviceMemoryData(std.heap.c_allocator, log, &.{pathOf(k).ptr}, &mp, &cp, &devs, &hp[0], &hp[3], &hp[1], &hp[2], ggml.types.GGML_LOG_LEVEL_ERROR);
     defer std.heap.c_allocator.free(hi);
     const host = struct {
         fn total(e: fit.DeviceMemoryData) usize {
@@ -718,9 +725,9 @@ pub fn main(init: std.process.Init) !void {
     const tmp_dir: []const u8 = if (std.c.getenv("FIT_DIFF_TMP")) |t| std.mem.span(t) else "/tmp";
     ref_log_path = try std.fmt.allocPrintSentinel(std.heap.c_allocator, "{s}/fit-ref.log", .{tmp_dir}, 0);
 
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.llama_backend_init();
+    reference.c("llama_backend_init")();
     fit_ref_log_setup(ref_log_path.ptr, fit.Log.level_trace);
 
     for (std.enums.values(ModelKey)) |k| try measure(k);

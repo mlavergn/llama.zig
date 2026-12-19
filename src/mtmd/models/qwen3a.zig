@@ -10,15 +10,16 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// The `conv_block` lambda (qwen3a.cpp:35 @1579b0254) of `build`: conv
 /// output `[OW, OH, C_out, n_chunks]`.
-fn convBlock(ctx0: ?*llama.impl.llama_c.ggml_context, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T) mtmd.graph.T {
-    var x = llama.impl.llama_c.ggml_conv_2d(ctx0, w, x_in, 2, 2, 1, 1, 1, 1);
+fn convBlock(ctx0: ?*ggml.types.ggml_context, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd.graph.T) mtmd.graph.T {
+    var x = ggml.ops.ggml_conv_2d(ctx0.?, w.?, x_in.?, 2, 2, 1, 1, 1, 1);
     if (b != null) {
-        x = llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_reshape_4d(ctx0, b, 1, 1, mtmd.graph.ne(x, 2), 1));
+        x = ggml.ops.ggml_add(ctx0.?, x, ggml.ops.ggml_reshape_4d(ctx0.?, b.?, 1, 1, mtmd.graph.ne(x, 2), 1));
     }
-    return llama.impl.llama_c.ggml_gelu_erf(ctx0, x);
+    return ggml.ops.ggml_gelu_erf(ctx0.?, x);
 }
 
 /// Ports `qwen3a_tokens_for_frames` (mtmd-model.cpp:4774 @1579b0254), a
@@ -37,7 +38,7 @@ pub fn tokensForFrames(n_frames: i64) i64 {
 
 /// Ports `build` (qwen3a.cpp:3 @1579b0254), a member of
 /// `mtmd_graph_qwen3a`.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
@@ -52,18 +53,18 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     const n_chunks = @divTrunc(mtmd.graph.ne(inp, 0) + chunk_size - 1, chunk_size);
     const n_pre_pad = mtmd.graph.ne(inp, 0);
 
-    mtmd.impl.ggmlAssert(inp.?.type == llama.impl.llama_c.GGML_TYPE_F32, "qwen3a.cpp", 14, "inp->type == GGML_TYPE_F32");
+    mtmd.impl.ggmlAssert(inp.?.type == ggml.types.GGML_TYPE_F32, "qwen3a.cpp", 14, "inp->type == GGML_TYPE_F32");
 
     // zero-pad the last chunk to chunk_size, as the reference pads all chunks to the longest one
     if (@rem(n_pre_pad, chunk_size) > 0) {
-        inp = llama.impl.llama_c.ggml_pad(ctx0, inp, @intCast(n_chunks * chunk_size - n_pre_pad), 0, 0, 0);
+        inp = ggml.ops.ggml_pad(ctx0.?, inp.?, @intCast(n_chunks * chunk_size - n_pre_pad), 0, 0, 0);
     }
     const n_frames = mtmd.graph.ne(inp, 0);
 
     // View mel spectrogram as batched 100-frame chunks: [chunk_size, n_mel, 1, n_chunks]
-    inp = llama.impl.llama_c.ggml_view_4d(
-        ctx0,
-        inp,
+    inp = ggml.ops.ggml_view_4d(
+        ctx0.?,
+        inp.?,
         chunk_size,
         n_mel,
         1,
@@ -73,7 +74,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
         @intCast(chunk_size * @sizeOf(f32)), // nb[3]: stride over chunks
         0,
     );
-    inp = llama.impl.llama_c.ggml_cont(ctx0, inp);
+    inp = ggml.ops.ggml_cont(ctx0.?, inp.?);
     g.cb(inp, "inp_chunks", -1);
 
     // 3 x conv2d + gelu
@@ -88,13 +89,13 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     // permute [OW=25, OH=16, OC=480, n_chunks] -> [OH=16, OC=480, OW=25, n_chunks]
     // reshape to [OH*OC=7680, OW*n_chunks]
     // feature index h+16*c = c*16+f (matches python code)
-    inp = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_permute(ctx0, inp, 2, 0, 1, 3));
-    inp = llama.impl.llama_c.ggml_reshape_2d(ctx0, inp, mtmd.graph.ne(inp, 0) * mtmd.graph.ne(inp, 1), mtmd.graph.ne(inp, 2) * mtmd.graph.ne(inp, 3));
+    inp = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_permute(ctx0.?, inp.?, 2, 0, 1, 3));
+    inp = ggml.ops.ggml_reshape_2d(ctx0.?, inp.?, mtmd.graph.ne(inp, 0) * mtmd.graph.ne(inp, 1), mtmd.graph.ne(inp, 2) * mtmd.graph.ne(inp, 3));
 
     // Project to d_model: [d_model, 25*n_chunks]
-    inp = llama.impl.llama_c.ggml_mul_mat(ctx0, model.conv_out_w, inp);
+    inp = ggml.ops.ggml_mul_mat(ctx0.?, model.conv_out_w.?, inp.?);
     if (model.conv_out_b != null) {
-        inp = llama.impl.llama_c.ggml_add(ctx0, inp, model.conv_out_b);
+        inp = ggml.ops.ggml_add(ctx0.?, inp.?, model.conv_out_b.?);
     }
     g.cb(inp, "after_conv_out", -1);
 
@@ -104,14 +105,14 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     // (position indices reset 0..12 per chunk, not sequential across chunks)
     {
         const tokens_per_chunk = @divTrunc(n_pos, n_chunks); // 13
-        const pos_tmp = llama.impl.llama_c.ggml_view_2d(ctx0, model.position_embeddings, mtmd.graph.ne(model.position_embeddings, 0), tokens_per_chunk, mtmd.graph.nb(model.position_embeddings, 1), 0);
-        const tgt = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, mtmd.graph.ne(model.position_embeddings, 0), n_pos);
-        inp = llama.impl.llama_c.ggml_add(ctx0, inp, llama.impl.llama_c.ggml_repeat(ctx0, pos_tmp, tgt));
+        const pos_tmp = ggml.ops.ggml_view_2d(ctx0.?, model.position_embeddings.?, mtmd.graph.ne(model.position_embeddings, 0), tokens_per_chunk, mtmd.graph.nb(model.position_embeddings, 1), 0);
+        const tgt = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_F32, mtmd.graph.ne(model.position_embeddings, 0), n_pos);
+        inp = ggml.ops.ggml_add(ctx0.?, inp.?, ggml.ops.ggml_repeat(ctx0.?, pos_tmp, tgt));
     }
 
     // drop the outputs of the padding in the last chunk
     const n_out = tokensForFrames(n_pre_pad);
-    inp = llama.impl.llama_c.ggml_view_2d(ctx0, inp, mtmd.graph.ne(inp, 0), n_out, mtmd.graph.nb(inp, 1), 0);
+    inp = ggml.ops.ggml_view_2d(ctx0.?, inp.?, mtmd.graph.ne(inp, 0), n_out, mtmd.graph.nb(inp, 1), 0);
 
     var cur = g.buildVit(inp, n_out, .normal, hparams.ffn_op, null, null, .{}); // pos embd already added above
     g.cb(cur, "after_transformer", -1);
@@ -120,7 +121,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     cur = g.buildFfn(cur, model.mm_1_w, model.mm_1_b, null, null, model.mm_2_w, model.mm_2_b, .gelu_erf, -1);
     g.cb(cur, "projected", -1);
 
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, cur.?);
     return g.gf;
 }
 

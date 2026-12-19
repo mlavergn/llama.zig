@@ -22,13 +22,13 @@
 # Then seven grammar cases, below the prompts.
 #
 # Usage: testing/scripts/parity-cli <model.gguf> [n_predict]
-#   Requires: zig build cli --release=fast
+#   Requires: testing/scripts/sync-build cli --release=fast
 #             make buildmacos   (the Apple-clang reference libraries), on macOS
-#             zig build reference tools-ref --release=fast, elsewhere
+#             testing/scripts/sync-build reference tools-ref --release=fast, elsewhere
 #
 # Off macOS there is no Apple-clang build, so the reference side is the same
 # driver over upstream's libllama and libllama-common compiled unmodified
-# (`libllama-ref.a`, `libllama-common-ref.a`) and the port's libggml.a, as
+# (`llama-ref.o`, `llama-common-ref.o`) and the port's libggml.a, as
 # `cuda-parity-cli` links it: what is compared is the CLI and libllama, over
 # one ggml.
 set -u
@@ -40,7 +40,7 @@ MODEL="${1:?usage: testing/scripts/parity-cli <model.gguf> [n_predict]}"
 NPRED="${2:-32}"
 
 CLI=zig-out/bin/llama-cli
-[ -x "$CLI" ] || { echo "missing $CLI -- run 'zig build cli --release=fast'" >&2; exit 2; }
+[ -x "$CLI" ] || { echo "missing $CLI -- run 'testing/scripts/sync-build cli --release=fast'" >&2; exit 2; }
 
 if [ "$(uname -s)" = Darwin ]; then
 REF_LIBS=(
@@ -53,11 +53,14 @@ REF_LIBS=(
 COMMON_LIBS=(cmake-build/apple/common/libllama-common.a cmake-build/apple/common/libllama-common-base.a)
 REF_HINT="run 'make buildmacos'"
 else
-REF_LIBS=(zig-out/lib/libllama-ref.a zig-out/lib/libggml.a)
-COMMON_LIBS=(zig-out/lib/libllama-common-ref.a)
-REF_HINT="run 'zig build reference tools-ref --release=fast'"
+# Upstream's libllama and common over the port's ggml, compiled into each
+# reference executable from source (testing/scripts/platform-libs,
+# `port_exe`).
+REF_LIBS=(zig-out/lib/llama-ref.o)
+COMMON_LIBS=(zig-out/lib/llama-common-ref.o)
+REF_HINT="run 'testing/scripts/sync-build reference tools-ref --release=fast'"
 . testing/scripts/platform-libs
-platform_libs cc "${REF_LIBS[@]}"
+platform_libs exe
 fi
 for lib in "${REF_LIBS[@]}" "${COMMON_LIBS[@]}"; do
     [ -f "$lib" ] || { echo "missing $lib -- $REF_HINT" >&2; exit 2; }
@@ -85,7 +88,7 @@ clang testing/harness/raw_completion.c -o "$tmp/ref" -std=c11 -w -I llama.cpp/in
 else
 zig cc -c testing/harness/raw_completion.c -o "$tmp/ref.o" -std=c11 -O2 -w -I llama.cpp/include -I llama.cpp/ggml/include \
     || { echo "FAIL: could not compile the reference driver" >&2; exit 1; }
-zig c++ "$tmp/ref.o" -o "$tmp/ref" "${REF_LIBS[@]}" "${PLATFORM_LIBS[@]}" 2>"$tmp/ref-link.log" \
+port_exe "$tmp/ref" ggml -OReleaseFast "$tmp/ref.o" "${REF_LIBS[@]}" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/ref-link.log" \
     || { echo "FAIL: could not link the reference driver" >&2; tail -5 "$tmp/ref-link.log" >&2; exit 1; }
 fi
 
@@ -139,13 +142,13 @@ int main(int, char ** argv) {
 }
 CPP
 if [ "$(uname -s)" = Darwin ]; then
-    GBNF_CXX=(clang++) GBNF_SYS=(-framework Foundation -framework Metal -framework MetalKit -framework Accelerate)
+    clang++ -std=c++17 -w "$tmp/to_gbnf.cpp" -o "$tmp/to_gbnf" -I llama.cpp/common -I llama.cpp/include -I llama.cpp/ggml/include \
+        -I llama.cpp/vendor "${COMMON_LIBS[@]}" "${REF_LIBS[@]}" \
+        -framework Foundation -framework Metal -framework MetalKit -framework Accelerate 2>"$tmp/gbnf-link.log"
 else
-    GBNF_CXX=(zig c++ -O2) GBNF_SYS=("${PLATFORM_LIBS[@]}")
-fi
-"${GBNF_CXX[@]}" -std=c++17 -w "$tmp/to_gbnf.cpp" -o "$tmp/to_gbnf" -I llama.cpp/common -I llama.cpp/include -I llama.cpp/ggml/include \
-    -I llama.cpp/vendor "${COMMON_LIBS[@]}" "${REF_LIBS[@]}" "${GBNF_SYS[@]}" 2>"$tmp/gbnf-link.log" \
-    || { echo "FAIL: could not link upstream's json_schema_to_grammar" >&2; tail -5 "$tmp/gbnf-link.log" >&2; exit 1; }
+    port_exe "$tmp/to_gbnf" ggml -OReleaseFast -I llama.cpp/common -I llama.cpp/include -I llama.cpp/ggml/include -I llama.cpp/vendor \
+        -cflags -std=c++17 -w -- "$tmp/to_gbnf.cpp" "${COMMON_LIBS[@]}" "${REF_LIBS[@]}" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/gbnf-link.log"
+fi || { echo "FAIL: could not link upstream's json_schema_to_grammar" >&2; tail -5 "$tmp/gbnf-link.log" >&2; exit 1; }
 
 SCHEMAS=(
     '{"type":"object","properties":{"name":{"type":"string"},"age":{"type":"integer","minimum":0,"maximum":120}},"required":["name","age"],"additionalProperties":false}'

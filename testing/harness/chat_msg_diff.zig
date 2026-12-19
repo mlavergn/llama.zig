@@ -11,6 +11,11 @@ const std = @import("std");
 const json = @import("json");
 const common_chat = @import("common_chat");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 var gpa_state: std.heap.DebugAllocator(.{}) = .init;
 const gpa = gpa_state.allocator();
 

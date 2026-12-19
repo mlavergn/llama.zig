@@ -12,6 +12,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_muse_glimmer`'s `load_arch_hparams` (src/models/muse-glimmer.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -94,7 +95,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     // The post-attention and post-FFN norms' epsilon, not f_norm_rms_eps.
     const post_norm_eps: f32 = 1e-8;
 
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
     inpL = b.buildNorm(inpL, null, null, .rms, -1);
     b.cb(inpL, "embd_norm", -1);
 
@@ -152,25 +153,25 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = b.buildAttn(inp_attn, null, null, Qcur, Kcur, Vcur, null, null, null, kq_scale, il);
             b.cb(cur, "attn_out", il);
 
-            gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
+            gate = ggml.ops.ggml_sigmoid(ctx, gate);
             b.cb(gate, "attn_gate_sig", il);
-            cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
+            cur = ggml.ops.ggml_mul(ctx, cur, gate);
             b.cb(cur, "attn_gated", il);
 
             cur = b.buildLoraMm(layer.wo.?, cur);
             b.cb(cur, "attn_o_proj", il);
         }
 
-        cur = llama.impl.llama_c.ggml_rms_norm(ctx, cur, post_norm_eps);
-        cur = llama.impl.llama_c.ggml_mul(ctx, cur, layer.attn_post_norm);
+        cur = ggml.ops.ggml_rms_norm(ctx, cur, post_norm_eps);
+        cur = ggml.ops.ggml_mul(ctx, cur, layer.attn_post_norm.?);
         b.cb(cur, "attn_post_norm", il);
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The pre-FFN norm.
@@ -181,11 +182,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_rms_norm(ctx, cur, post_norm_eps);
-        cur = llama.impl.llama_c.ggml_mul(ctx, cur, layer.ffn_post_norm);
+        cur = ggml.ops.ggml_rms_norm(ctx, cur, post_norm_eps);
+        cur = ggml.ops.ggml_mul(ctx, cur, layer.ffn_post_norm.?);
         b.cb(cur, "ffn_post_norm", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
 
@@ -201,13 +202,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     // The LM head, then the output multiplier.
     cur = b.buildLoraMm(model.output.?, cur);
-    cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
+    cur = ggml.ops.ggml_scale(ctx, cur, hp.f_logit_scale);
 
     // The final logits' tanh soft-cap, from Gemma 3.
     if (hp.f_final_logit_softcapping != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
-        cur = llama.impl.llama_c.ggml_tanh(ctx, cur);
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
+        cur = ggml.ops.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
+        cur = ggml.ops.ggml_tanh(ctx, cur);
+        cur = ggml.ops.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
     }
 
     b.cb(cur, "result_output", -1);

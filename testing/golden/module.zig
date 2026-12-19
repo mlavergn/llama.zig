@@ -23,6 +23,7 @@ pub const cpu_quants_k = @import("cpu_quants_k.zig");
 pub const cpu_quants_legacy = @import("cpu_quants_legacy.zig");
 pub const cpu_quants_rows = @import("cpu_quants_rows.zig");
 pub const cpu_quants_ternary = @import("cpu_quants_ternary.zig");
+pub const header_layout_golden = @import("header_layout_golden.zig");
 pub const cpu_vec = @import("cpu_vec.zig");
 pub const cpu_vec_golden = @import("cpu_vec_golden.zig");
 pub const cpu_vec_golden_generic = @import("cpu_vec_golden_generic.zig");

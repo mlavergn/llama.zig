@@ -1,0 +1,13 @@
+.{
+    // The sync's own build (`build.zig` here): the root package is its
+    // dependency, so it sees the port as a consumer would and adds the
+    // references, harnesses and gates beside it.
+    .name = .llamazig_sync,
+    .version = "1.1.1+2",
+    .fingerprint = 0xc95d9e811e86be84,
+    .minimum_zig_version = "0.17.1",
+    .paths = .{""},
+    .dependencies = .{
+        .llamazig = .{ .path = ".." },
+    },
+}

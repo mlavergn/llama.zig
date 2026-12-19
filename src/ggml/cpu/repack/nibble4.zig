@@ -42,8 +42,8 @@ const Fmt = enum { iq4_nl, mxfp4 };
 
 inline fn codebook(comptime fmt: Fmt, nibble: u8) i32 {
     return switch (fmt) {
-        .iq4_nl => ggml.impl.ggml_c.kvalues_iq4nl[nibble],
-        .mxfp4 => ggml.impl.ggml_c.kvalues_mxfp4[nibble],
+        .iq4_nl => ggml.quants.tables.kvalues_iq4nl[nibble],
+        .mxfp4 => ggml.quants.tables.kvalues_mxfp4[nibble],
     };
 }
 
@@ -82,7 +82,7 @@ fn gemv(
 
     var sumf: [ncols_interleaved]f32 = undefined;
 
-    const a_ptr: [*]const ggml.impl.ggml_c.block_q8_0 = @ptrCast(@alignCast(vy));
+    const a_ptr: [*]const ggml.quants.blocks.Q8_0 = @ptrCast(@alignCast(vy));
     var x: i32 = 0;
     while (x < @divTrunc(nc, ncols_interleaved)) : (x += 1) {
         const b_ptr: [*]const BlockX =

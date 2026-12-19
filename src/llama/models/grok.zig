@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const llama = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_grok`'s `load_arch_hparams` (models/grok.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -149,13 +150,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             cur = b.buildAttn(inp_attn, layer.wo, layer.wo_b, Qcur, Kcur, Vcur, null, null, null, 1.0, il);
         }
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
         cur = b.buildNorm(cur, layer.attn_out_norm, null, .rms, il);
         b.cb(cur, "attn_out_norm", il);
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The feed-forward network.
@@ -183,7 +184,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
             // `std::sqrt(2) / 2`, a double, narrowed to the float argument.
             const inv_sqrt2: f32 = @floatCast(@sqrt(@as(f64, 2.0)) / 2.0);
-            cur = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_add(ctx, ffn_out, moe_out), inv_sqrt2);
+            cur = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_add(ctx, ffn_out, moe_out), inv_sqrt2);
             b.cb(cur, "ffn_out", il);
         } else {
             cur = moe_out;
@@ -191,7 +192,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, il);
         b.cb(cur, "ffn_post_norm", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildCvec(cur, il);
@@ -210,13 +211,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     // The LM head.
     cur = b.buildLoraMm(model.output.?, cur);
 
-    cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
+    cur = ggml.ops.ggml_scale(ctx, cur, hp.f_logit_scale);
 
     // Final logit soft-capping.
     if (hp.f_final_logit_softcapping != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
-        cur = llama.impl.llama_c.ggml_tanh(ctx, cur);
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
+        cur = ggml.ops.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
+        cur = ggml.ops.ggml_tanh(ctx, cur);
+        cur = ggml.ops.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
     }
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;

@@ -240,10 +240,10 @@ fn switchColsPerBlock(comptime T: type, rows_per_block: c_int, x: ?*const anyopa
 }
 
 /// Ports `ggml_cuda_mul_mat_f` (mmf.cu:13 @1579b0254).
-pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, ids: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        src1->type == GGML_TYPE_F32");
-    ggml.impl.assert(ids == null or ids.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!ids ||  ids->type == GGML_TYPE_I32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "         dst->type == GGML_TYPE_F32");
+pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, ids: ?*const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor) void {
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "        src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(ids == null or ids.?.type == ggml.types.GGML_TYPE_I32, "!ids ||  ids->type == GGML_TYPE_I32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "         dst->type == GGML_TYPE_F32");
 
     const ne00 = src0.ne[0];
     const ne01 = src0.ne[1];
@@ -344,15 +344,15 @@ pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
 
     const stream = ctx.stream();
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => {
+        ggml.types.GGML_TYPE_F32 => {
             const vals_per_t = 1;
             switchColsPerBlock(f32, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
         },
-        ggml.impl.ggml_c.GGML_TYPE_F16 => {
+        ggml.types.GGML_TYPE_F16 => {
             const vals_per_t = 2;
             switchColsPerBlock(ggml.cuda.kernels.half2, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
         },
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => {
+        ggml.types.GGML_TYPE_BF16 => {
             const vals_per_t = 2;
             switchColsPerBlock(ggml.cuda.kernels.bf162, rows_per_block, src0.data, src1_d, ids_d, dst_d, @divTrunc(ne00, vals_per_t), ne01, ncols_dst, @divTrunc(s01, vals_per_t), @divTrunc(stride_col_y, vals_per_t), stride_col_dst, ne02, nchannels_y, nchannels_dst, @divTrunc(s02, vals_per_t), stride_channel_y, stride_channel_dst, ne03, ne3, @divTrunc(s03, vals_per_t), s13, s3, stream, ids_info_ptr);
         },
@@ -364,7 +364,7 @@ pub fn mulMatF(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
 }
 
 /// Ports `ggml_cuda_should_use_mmf` (mmf.cu:136 @1579b0254), NVIDIA arms.
-pub fn shouldUseMmf(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, warp_size: c_int, src0_ne: *const [4]i64, src0_nb: *const [4]usize, src1_ncols: c_int, mul_mat_id: bool) bool {
+pub fn shouldUseMmf(ty: ggml.types.ggml_type, x: c_int, warp_size: c_int, src0_ne: *const [4]i64, src0_nb: *const [4]usize, src1_ncols: c_int, mul_mat_id: bool) bool {
     if (ggml.types.ggml_is_quantized(ty)) return false;
 
     const ts = ggml.types.ggml_type_size(ty);
@@ -374,7 +374,7 @@ pub fn shouldUseMmf(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, warp_size: c_
 
     // Pointers not aligned to the size of half2/nv_bfloat162/float2 would
     // result in a crash:
-    for (1..ggml.impl.ggml_c.GGML_MAX_DIMS) |i| {
+    for (1..ggml.types.GGML_MAX_DIMS) |i| {
         if (src0_nb[i] % (2 * ts) != 0) return false;
     }
     if (@rem(src0_ne[1], getRowsPerBlock(x)) != 0) return false;
@@ -390,9 +390,9 @@ pub fn shouldUseMmf(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, warp_size: c_
     }
 
     return switch (ty) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => ggml.cuda.common.ampereMmaAvailable(x),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => ggml.cuda.common.voltaMmaAvailable(x) or ggml.cuda.common.turingMmaAvailable(x),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => ggml.cuda.common.ampereMmaAvailable(x),
+        ggml.types.GGML_TYPE_F32 => ggml.cuda.common.ampereMmaAvailable(x),
+        ggml.types.GGML_TYPE_F16 => ggml.cuda.common.voltaMmaAvailable(x) or ggml.cuda.common.turingMmaAvailable(x),
+        ggml.types.GGML_TYPE_BF16 => ggml.cuda.common.ampereMmaAvailable(x),
         else => false,
     };
 }

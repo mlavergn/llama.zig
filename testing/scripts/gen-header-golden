@@ -1,0 +1,256 @@
+#!/bin/bash
+# Capture the C layout of every ported header declaration into golden tests:
+# testing/golden/header_layout_golden.zig (ggml's headers, run by
+# `testing/scripts/sync-build test-port`) and testing/golden/llama_header_layout_golden.zig
+# (`llama.h`, run by `testing/scripts/sync-build test-llama`) and
+# testing/golden/mtmd_header_layout_golden.zig (`mtmd.h`, `testing/scripts/sync-build test-mtmd`).
+#
+# The port declares the headers in Zig, beside the code that uses them
+# (`src/ggml/types.zig` holds `ggml.h`, `backend.zig` the backend headers,
+# `src/llama/api/types.zig` holds `llama.h`'s types, and so on), each
+# declaration citing the header line it came from. A field
+# transcribed in the wrong order or an enum value off by one compiles and
+# runs, and reads the neighbouring field or the wrong op. So this script
+# reads those cited declarations, compiles a C program against the real
+# headers that prints each struct's size, alignment and every field's offset
+# and size, and each enum constant's and macro's value, and writes the
+# answers into a test that runs against the Zig.
+#
+# Rerun it at every sync, after the headers are ported: a changed struct or
+# value then shows as a diff here and a failing test until the Zig follows.
+#
+# Usage: testing/scripts/gen-header-golden [--check]
+#   --check  compare with the committed goldens instead of writing them
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+
+MODE="${1:-}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# `golden <out> <module> <headers> <files...>`: one golden, for the cited
+# declarations of <files> whose header is among <headers>, imported from
+# <module>.
+golden() {
+OUT="$1" MODULE="$2" HEADERS="$3"
+shift 3
+FILES="$*"
+
+# 1. The cited declarations, as C expressions to print.
+HEADERS="$HEADERS" python3 - $FILES > "$tmp/probe.c" 2> "$tmp/list.txt" <<'EOF'
+import os, re, sys
+print('#define GGML_COMMON_DECL_C')
+# The headers that import cleanly; a declaration cited from another (the
+# CPU backend's private ones) has no C name here to measure.
+HEADERS = os.environ['HEADERS'].split()
+for h in HEADERS:
+    print(f'#include "{h}"')
+# The headers' text, to tell a struct or enum tag from a typedef and to read
+# an enum's enumerators in order.
+DIRS = ['llama.cpp/include', 'llama.cpp/ggml/include', 'llama.cpp/ggml/src', 'llama.cpp/tools/mtmd']
+HTEXT = {}
+for h in HEADERS:
+    for dpath in DIRS:
+        try:
+            HTEXT[h] = open(f'{dpath}/{h}').read()
+            break
+        except OSError:
+            pass
+ALLTEXT = '\n'.join(HTEXT.values())
+print('#include <stdio.h>\n#include <stddef.h>\n#include <stdalign.h>\nint main(void) {')
+for path in sys.argv[1:]:
+    home = path[len('src/'):-len('.zig')].replace('/', '.')
+    lines = open(path).read().split('\n')
+    i = 0
+    while i < len(lines):
+        m = re.match(r'/// Ports `(struct |enum )?(\w+)` \(([\w.-]+\.h):\d+ @\w+\)', lines[i])
+        if not m:
+            i += 1
+            continue
+        tag, cname = (m.group(1) or '').strip(), m.group(2)
+        hdr = m.group(3)
+        if m.group(3) not in HEADERS:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j].startswith('///'):
+            j += 1
+        d = re.match(r'pub const (\w+)(: (\w+))? = (.*)$', lines[j]) if j < len(lines) else None
+        if not d:
+            i = j
+            continue
+        zname, rhs = d.group(1), d.group(4)
+        if re.match(r'enum\(c_u?int\) \{', rhs):
+            # A Zig enum: its members, in order, against the header's
+            # enumerators, and as many of them.
+            body = rhs[rhs.index('{') + 1:]
+            k = j + 1
+            while '}' not in body:
+                body += '\n' + lines[k]
+                k += 1
+            body = body[:body.index('}')]
+            body = '\n'.join(re.sub(r'//.*', '', l) for l in body.split('\n'))
+            zmembers = [x for x in (y.strip() for y in re.split(r'[,\n]', body)) if x and x != '_']
+            em = re.search(r'\benum\s+' + cname + r'\s*\{([^}]*)\}', HTEXT.get(hdr, ''))
+            cnames = re.findall(r'^\s*([A-Z][A-Z0-9_]*)\b', re.sub(r'//[^\n]*', '', em.group(1)), re.M) if em else []
+            if cnames and cnames[-1].endswith('_COUNT') and len(zmembers) == len(cnames) - 1:
+                # The C's trailing count, kept beside the enum as a constant
+                # (`chunk_type_count`), so a switch need not name it.
+                count = re.search(r'^(pub )?const (\w+_count): u32 = ', '\n'.join(lines), re.M)
+                if count:
+                    print(f'    printf("I|{home}.{count.group(2)}|%lld\\n", (long long)({cnames[-1]}));')
+                cnames = cnames[:-1]
+            print(f'    printf("N|{home}.{zname}|{len(cnames)}\\n");')
+            for zm, cn in zip(zmembers, cnames):
+                zm = zm.split('=')[0].strip()
+                print(f'    printf("E|{home}.{zname}.{zm}|%lld\\n", (long long)({cn}));')
+            i = k
+            continue
+        if rhs.startswith('extern struct {'):
+            ctype = f'struct {cname}' if tag == 'struct' or re.search(r'\bstruct\s+' + cname + r'\s*\{', ALLTEXT) else cname
+            print(f'    printf("S|{home}.{zname}|%zu|%zu\\n", sizeof({ctype}), alignof({ctype}));')
+            if rhs.rstrip().endswith('};'):
+                # All on one line.
+                for fn in re.findall(r'(\w+):', rhs[rhs.index('{') + 1:]):
+                    print(f'    printf("F|{home}.{zname}|{fn}|%zu|%zu\\n", offsetof({ctype}, {fn}), sizeof((({ctype} *)0)->{fn}));')
+                i = j + 1
+                continue
+            k, depth = j + 1, 1
+            members = []
+            while depth > 0:
+                l = lines[k]
+                if depth == 1:
+                    f = re.match(r'\s+(@"\w+"|\w+): ', l)
+                    if f:
+                        members.append([f.group(1).strip('@"'), None])
+                elif depth == 2 and members and members[-1][0].startswith('unnamed_') and members[-1][1] is None:
+                    f = re.match(r'\s+(\w+): ', l)
+                    if f:
+                        members[-1][1] = f.group(1)
+                depth += l.count('{') - l.count('}')
+                k += 1
+            # An anonymous union (translate-C's `unnamed_N`) has no C name:
+            # it starts where its first member does and runs to the next
+            # field, or to the end of the struct.
+            for n, (fn, first) in enumerate(members):
+                if first is None:
+                    print(f'    printf("F|{home}.{zname}|{fn}|%zu|%zu\\n", offsetof({ctype}, {fn}), sizeof((({ctype} *)0)->{fn}));')
+                else:
+                    end = f'offsetof({ctype}, {members[n + 1][0]})' if n + 1 < len(members) else f'sizeof({ctype})'
+                    print(f'    printf("F|{home}.{zname}|{fn}|%zu|%zu\\n", offsetof({ctype}, {first}), {end} - offsetof({ctype}, {first}));')
+            i = k
+            continue
+        if tag == 'enum':
+            k = j + 1
+            while k < len(lines) and re.match(r'pub const (\w+): c_u?int = ', lines[k]):
+                member = re.match(r'pub const (\w+):', lines[k]).group(1)
+                print(f'    printf("I|{home}.{member}|%lld\\n", (long long)({member}));')
+                k += 1
+            i = k
+            continue
+        if tag == '' and re.fullmatch(r'[A-Z][A-Z0-9_]*', cname):
+            if rhs.startswith('"'):
+                print(f'    printf("T|{home}.{zname}|%s\\n", {cname});')
+            elif '.' in rhs or re.match(r'\d+\.\d', rhs) or d.group(3) == 'f32':
+                print(f'    printf("D|{home}.{zname}|%.17g\\n", (double)({cname}));')
+            elif rhs.startswith('[') or rhs.startswith('kvalues') or 'sizeOf' in rhs:
+                pass
+            else:
+                print(f'    printf("I|{home}.{zname}|%lld\\n", (long long)({cname}));')
+        i = j + 1
+print('    return 0;\n}')
+EOF
+
+zig cc -std=c11 -w -I llama.cpp/include -I llama.cpp/ggml/include -I llama.cpp/ggml/src -I llama.cpp/tools/mtmd "$tmp/probe.c" -o "$tmp/probe" 2> "$tmp/cc.log" \
+    || { echo "FAIL: cannot compile the header probe" >&2; head -20 "$tmp/cc.log" >&2; exit 1; }
+"$tmp/probe" > "$tmp/values.txt"
+
+# 2. The golden test.
+python3 - "$tmp/values.txt" "$(git -C llama.cpp rev-parse --short=9 HEAD)" "$MODULE" > "$tmp/golden.zig" <<'EOF'
+import sys
+vals, sha, module = sys.argv[1], sys.argv[2], sys.argv[3]
+structs, fields, ints, dbls, strs, enums, counts = {}, {}, [], [], [], [], []
+order = []
+for l in open(vals).read().splitlines():
+    k, rest = l.split('|', 1)
+    if k == 'S':
+        n, s, a = rest.split('|'); structs[n] = (s, a); order.append(n); fields[n] = []
+    elif k == 'F':
+        n, f, o, s = rest.split('|'); fields[n].append((f, o, s))
+    elif k == 'I':
+        n, v = rest.split('|'); ints.append((n, v))
+    elif k == 'D':
+        n, v = rest.split('|'); dbls.append((n, v))
+    elif k == 'T':
+        n, v = rest.split('|', 1); strs.append((n, v))
+    elif k == 'E':
+        n, v = rest.split('|'); enums.append((n, v))
+    elif k == 'N':
+        n, v = rest.split('|'); counts.append((n, v))
+print('//! The C layout of every ported header declaration: each struct\'s size,')
+print('//! alignment and field offsets, each enum constant and macro, as the')
+print('//! headers give them.')
+print('//!')
+print('//! **Generated, not hand-written**, by `testing/scripts/gen-header-golden`')
+print(f'//! from `llama.cpp` at `{sha}`, on an LP64 target. Rerun it at a sync;')
+print('//! never edit this file.')
+print()
+print('const std = @import("std");')
+print(f'const {module} = @import("{module}");')
+print()
+print('fn expectLayout(comptime T: type, size: usize, alignment: usize, comptime offsets: []const struct { []const u8, usize, usize }) !void {')
+print('    try std.testing.expectEqual(size, @sizeOf(T));')
+print('    try std.testing.expectEqual(alignment, @alignOf(T));')
+print('    try std.testing.expectEqual(offsets.len, @typeInfo(T).@"struct".field_names.len);')
+print('    inline for (offsets) |f| {')
+print('        try std.testing.expectEqual(f[1], @offsetOf(T, f[0]));')
+print('        try std.testing.expectEqual(f[2], @sizeOf(@FieldType(T, f[0])));')
+print('    }')
+print('}')
+print()
+print('test "every ported header struct has the C layout" {')
+for n in order:
+    s, a = structs[n]
+    fl = ', '.join(f'.{{ "{f}", {o}, {sz} }}' for f, o, sz in fields[n])
+    print(f'    try expectLayout({n}, {s}, {a}, &.{{ {fl} }});')
+print('}')
+print()
+print('test "every ported header constant has the C value" {')
+for n, v in ints:
+    print(f'    try std.testing.expectEqual(@as(i128, {v}), @as(i128, {n}));')
+for n, v in dbls:
+    print(f'    try std.testing.expectEqual(@as(f64, {v}), @as(f64, {n}));')
+for n, v in strs:
+    print(f'    try std.testing.expectEqualStrings("{v}", {n});')
+print('}')
+if counts:
+    print()
+    print('test "every ported header enum has the C enumerators, in order" {')
+    for n, v in counts:
+        print(f'    try std.testing.expectEqual(@as(usize, {v}), @typeInfo({n}).@"enum".field_names.len);')
+    for n, v in enums:
+        print(f'    try std.testing.expectEqual(@as(i128, {v}), @as(i128, @backingInt({n})));')
+    print('}')
+EOF
+zig fmt --stdin < "$tmp/golden.zig" > "$tmp/golden.fmt"
+
+if [ "$MODE" = "--check" ]; then
+    cmp -s "$tmp/golden.fmt" "$OUT" || { echo "DIFF $OUT: rerun testing/scripts/gen-header-golden" >&2; exit 1; }
+    echo "gen-header-golden: $OUT matches the headers"
+else
+    cp "$tmp/golden.fmt" "$OUT"
+    n_s=$(grep -c "expectLayout($MODULE" "$OUT" || true)
+    n_c=$(grep -c 'expectEqual(@as\|expectEqualStrings' "$OUT" || true)
+    echo "gen-header-golden: wrote $OUT ($n_s structs, $n_c constants)"
+fi
+}
+
+# quants/tables.zig is not here: gen-common-tables --check holds it to the
+# header byte for byte.
+golden testing/golden/header_layout_golden.zig ggml \
+    "ggml.h ggml-alloc.h ggml-backend.h ggml-backend-impl.h ggml-cpu.h gguf.h ggml-opt.h ggml-common.h" \
+    src/ggml/types.zig src/ggml/backend.zig src/ggml/alloc.zig src/ggml/cpu/defs.zig src/ggml/gguf.zig \
+    src/ggml/opt.zig src/ggml/quants/blocks.zig
+golden testing/golden/llama_header_layout_golden.zig llama "llama.h" src/llama/api/types.zig
+golden testing/golden/mtmd_header_layout_golden.zig mtmd "mtmd.h" src/mtmd/mtmd.zig

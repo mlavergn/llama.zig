@@ -22,9 +22,9 @@
 #
 # Usage: testing/scripts/blas-node-diff [model.gguf] [prompt]
 # Requires:
-#   zig build reference --release=fast -Dblas -Dblas-port=false --prefix zig-out/blas-upstream
-#   zig build reference --release=fast -Dblas --prefix zig-out/blas-port
-#   zig build reference --release=fast --prefix zig-out/noblas
+#   testing/scripts/sync-build reference --release=fast -Dblas -Dblas-port=false --prefix zig-out/blas-upstream
+#   testing/scripts/sync-build reference --release=fast -Dblas --prefix zig-out/blas-port
+#   testing/scripts/sync-build reference --release=fast --prefix zig-out/noblas
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -34,30 +34,38 @@ PROMPT="${2:-The history of the printing press begins in the fifteenth century, 
 STEPS=${STEPS:-32}
 [ -f "$MODEL" ] || { echo "missing $MODEL" >&2; exit 2; }
 
+# Each side is node_dump.c compiled with that build's port from source, its
+# module graph from the build's prefix (testing/scripts/platform-libs,
+# `port_exe`).
 for side in blas-upstream blas-port noblas; do
-    [ -f "zig-out/$side/lib/libggml.a" ] || { echo "missing zig-out/$side/lib/libggml.a -- see the Requires lines in $0" >&2; exit 2; }
+    [ -f "zig-out/$side/harness/ggml-module.args" ] || { echo "missing zig-out/$side -- see the Requires lines in $0" >&2; exit 2; }
 done
-nm -A zig-out/blas-upstream/lib/libggml.a 2>/dev/null | grep -q '[:/]ggml-blas\.o:' \
-    || { echo "FAIL: zig-out/blas-upstream has no upstream ggml-blas.o -- build it with -Dblas -Dblas-port=false" >&2; exit 1; }
-if nm -A zig-out/blas-port/lib/libggml.a 2>/dev/null | grep -q '[:/]ggml-blas\.o:'; then
-    echo "FAIL: zig-out/blas-port contains upstream's ggml-blas.o -- build it with -Dblas" >&2; exit 1
-fi
-nm -gU zig-out/blas-port/lib/libggml.a 2>/dev/null | grep -q ' T _ggml_backend_blas_reg$' \
-    || { echo "FAIL: zig-out/blas-port has no BLAS backend -- build it with -Dblas" >&2; exit 1; }
-if nm -gU zig-out/noblas/lib/libggml.a 2>/dev/null | grep -q ' T _ggml_backend_blas_reg$'; then
-    echo "FAIL: zig-out/noblas has a BLAS backend -- build it without -Dblas" >&2; exit 1
-fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
+. testing/scripts/platform-libs
 for side in blas-upstream blas-port noblas; do
-    d=zig-out/$side/lib
-    zig cc testing/harness/node_dump.c -o "$tmp/$side" -std=c11 -O2 -I llama.cpp/include -I llama.cpp/ggml/include \
-        "$d/libllama.a" "$d/libggml.a" -lc++ -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
+    PORT_EXE_ALL_EXPORTS=1 GATE_LIBDIR="zig-out/$side/lib" port_exe "$tmp/$side" all -mcpu baseline -OReleaseFast \
+        -I llama.cpp/include -I llama.cpp/ggml/include -cflags -std=c11 -O2 -- testing/harness/node_dump.c \
+        -framework Foundation -framework Metal -framework MetalKit -framework Accelerate \
         -F "$SDK/System/Library/Frameworks" 2>"$tmp/$side.log" \
-        || { echo "FAIL: could not link against $d" >&2; grep -m5 error "$tmp/$side.log" >&2; exit 1; }
+        || { echo "FAIL: could not build against zig-out/$side" >&2; grep -m5 error "$tmp/$side.log" >&2; exit 1; }
 done
+
+# Upstream's ggml-blas.cpp leaves its vtable, a static `blas_backend_i`; the
+# port never defines that name.
+upstream_blas() { nm "$1" 2>/dev/null | grep -qE '_ZL14blas_backend_i$'; }
+upstream_blas "$tmp/blas-upstream" \
+    || { echo "FAIL: zig-out/blas-upstream has no upstream ggml-blas.cpp -- build it with -Dblas -Dblas-port=false" >&2; exit 1; }
+if upstream_blas "$tmp/blas-port"; then
+    echo "FAIL: zig-out/blas-port holds upstream's ggml-blas.cpp -- build it with -Dblas" >&2; exit 1
+fi
+nm -gU "$tmp/blas-port" 2>/dev/null | grep -q ' T _ggml_backend_blas_reg$' \
+    || { echo "FAIL: zig-out/blas-port has no BLAS backend -- build it with -Dblas" >&2; exit 1; }
+if nm -gU "$tmp/noblas" 2>/dev/null | grep -q ' T _ggml_backend_blas_reg$'; then
+    echo "FAIL: zig-out/noblas has a BLAS backend -- build it without -Dblas" >&2; exit 1
+fi
 
 fail=0
 for t in 1 4; do

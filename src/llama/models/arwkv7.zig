@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const llama = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_arwkv7`'s `load_arch_hparams` (models/arwkv7.cpp:3
 /// @1579b0254): the same keys and size table as RWKV-7.
@@ -82,7 +83,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     const ubatch = b.ubatch;
     llama.impl.assert(b.n_embd == hp.nEmbdR(), "models/arwkv7.cpp", 121, "n_embd == hparams.n_embd_r()");
 
-    var v_first: ?*llama.impl.llama_c.ggml_tensor = null;
+    var v_first: ?*ggml.types.ggml_tensor = null;
 
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
@@ -98,30 +99,30 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     var il: c_int = 0;
     while (il < b.n_layer) : (il += 1) {
         const layer = &model.layers[@intCast(il)];
-        inpL = llama.impl.llama_c.ggml_reshape_3d(ctx, inpL, n_embd, n_seq_tokens, n_seqs);
+        inpL = ggml.ops.ggml_reshape_3d(ctx, inpL, n_embd, n_seq_tokens, n_seqs);
 
         var token_shift = b.buildRwkvTokenShiftLoad(rs_inp, ubatch, il);
 
         const att_norm = b.buildNorm(inpL, layer.attn_norm, layer.attn_norm_b, .rms, il);
         b.cb(att_norm, "attn_norm", il);
 
-        const x_prev: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, token_shift, llama.impl.llama_c.ggml_view_3d(ctx, att_norm, n_embd, n_seq_tokens - 1, n_seqs, att_norm.nb[1], att_norm.nb[2], 0), 1);
+        const x_prev: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, token_shift, ggml.ops.ggml_view_3d(ctx, att_norm, n_embd, n_seq_tokens - 1, n_seqs, att_norm.nb[1], att_norm.nb[2], 0), 1);
 
         var cur = llama.models.rwkv7_base.buildRwkv7TimeMix(model, b, rs_inp, att_norm, x_prev, &v_first, ubatch, il);
 
         const last: usize = @intCast((n_seq_tokens - 1) * n_embd);
-        token_shift = llama.impl.llama_c.ggml_view_3d(ctx, att_norm, n_embd, 1, n_seqs, att_norm.nb[1], att_norm.nb[2], last * llama.impl.llama_c.ggml_element_size(att_norm));
-        llama.impl.llama_c.ggml_build_forward_expand(b.gf, b.buildRwkvTokenShiftStore(token_shift, ubatch, il));
+        token_shift = ggml.ops.ggml_view_3d(ctx, att_norm, n_embd, 1, n_seqs, att_norm.nb[1], att_norm.nb[2], last * ggml.types.ggml_element_size(att_norm));
+        ggml.graph.ggml_build_forward_expand(b.gf, b.buildRwkvTokenShiftStore(token_shift, ubatch, il));
 
-        var ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        var ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
         b.cb(ffn_inp, "ffn_inp", il);
 
-        cur = llama.impl.llama_c.ggml_reshape_2d(ctx, cur, n_embd, n_tokens);
-        ffn_inp = llama.impl.llama_c.ggml_reshape_2d(ctx, ffn_inp, n_embd, n_tokens);
+        cur = ggml.ops.ggml_reshape_2d(ctx, cur, n_embd, n_tokens);
+        ffn_inp = ggml.ops.ggml_reshape_2d(ctx, ffn_inp, n_embd, n_tokens);
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            ffn_inp = llama.impl.llama_c.ggml_get_rows(ctx, ffn_inp, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            ffn_inp = ggml.ops.ggml_get_rows(ctx, ffn_inp, inp_out_ids);
         }
         // The feed-forward network.
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
@@ -130,7 +131,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);

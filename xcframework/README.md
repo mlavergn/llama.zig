@@ -116,9 +116,9 @@ None of these changes what an app writes or links against.
 ## What is inside
 
 One dylib per slice architecture, `lipo`-joined where a slice has two:
-`libggml.a` (with the BLAS backend upstream's Apple build turns on) and
-`libmtmd.a` (libmtmd's port, with libllama compiled into it) from `zig build
-xcframework`, plus Zig's own compiler_rt, prelinked with `ld -r` so that only what
+`llamazig.a` from `zig build xcframework` -- libmtmd, libllama and
+ggml (with the BLAS backend upstream's Apple build turns on) compiled as one
+Zig compilation, so there is one ggml -- plus Zig's own compiler_rt, prelinked with `ld -r` so that only what
 `exports.txt` names is global -- `llama_*`, `ggml_*`, `gguf_*`, `mtmd_*` and
 `ggml-quants.c`'s four families -- then linked
 `-dynamiclib` against Foundation, Metal and Accelerate with upstream's
@@ -149,8 +149,8 @@ as upstream's are; every slice ships a dSYM.
 For each architecture of each build (`make part BUILD=<build> ARCH=<arch>`):
 
 1. `zig build xcframework -Dblas -Dtarget=<arch>-<os>.<min>[-simulator]
-   -Dcpu=<cpu> --release=fast` into `build/<build>/<arch>/zig/`: `libggml.a`
-   and `libmtmd.a`.
+   -Dcpu=<cpu> --release=fast` into `build/<build>/<arch>/zig/`:
+   `llamazig.a`.
 2. A probe C link with `--verbose-link` names the `libcompiler_rt.a` Zig
    built for that target; it is copied to `rt/`. The build API does not
    expose it.
@@ -167,7 +167,7 @@ Then per build: `bundle.sh` lays out the framework as upstream's
 
 | Target | What it proves | Negative test |
 |---|---|---|
-| `verify` | per slice architecture: every object has the slice's platform and minos; the prelinked object exports `exports.txt`'s prefixes only, 0 private externs, 0 `std::__1`, compiler_rt math inside, the entry points of every library present; `test/stub.m` links with nothing but `-framework llama`; the binary needs no libc++; per slice: `Info.plist` lints, the dSYM's UUIDs match the binary's and it has DWARF; exactly upstream's seven libraries | `make negative`: wrong platform, wrong minos, no exports list, `-keep_private_externs`, no compiler_rt, no libmtmd, malformed plist, another slice's dSYM, a two-slice xcframework |
+| `verify` | per slice architecture: every object has the slice's platform and minos; the prelinked object exports `exports.txt`'s prefixes only, 0 private externs, 0 `std::__1`, compiler_rt math inside, the entry points of every library present; `test/stub.m` links with nothing but `-framework llama`; the binary needs no libc++; per slice: `Info.plist` lints, the dSYM's UUIDs match the binary's and it has DWARF; exactly upstream's seven libraries | `make negative`: wrong platform, wrong minos, no exports list, `-keep_private_externs`, no compiler_rt, malformed plist, another slice's dSYM, a two-slice xcframework |
 | `compat` | against `make upstream`'s build: the same libraries; every slice's bundle tree and every file but the binary byte-identical; each binary's architectures, type, install name, platform, minos and SDK identical, no dependency upstream's lacks; every header-declared function upstream exports, exported by ours, per slice and architecture | a header edited, the module renamed, `mtmd_*` dropped from one architecture, a device binary not re-marked |
 | `smoke-macos` | `test/smoke.swift` through the framework is byte-identical to `test/driver.c` on the port's own libraries, six prompts, GPU and CPU; `test/coexist.cpp` runs app C++ beside it | one reference token altered |
 | `dropin-macos` | the same Swift binary, linked against upstream's framework, run with upstream's and then ours in its `Frameworks/` -- unrelinked: Metal identical to upstream's, and to the port; CPU identical to the port | — |

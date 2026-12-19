@@ -1,6 +1,6 @@
 # Sourced, not run: `platform_libs cc|exe [archive...]` sets PLATFORM_LIBS, the system
 # libraries an in-process harness needs beside
-# zig-out/lib/{libllama-ref.a,libggml.a}, for a `zig cc`/`zig c++` link or a
+# zig-out/lib/{llama-ref.o,libggml.a}, for a `zig cc`/`zig c++` link or a
 # `zig build-exe` one -- the two spell an rpath differently.
 #
 # macOS: the Metal and Accelerate frameworks from the SDK.
@@ -69,6 +69,102 @@ platform_libs() {
             break
         fi
     done
+}
+
+# `ggml_module <tmp dir>`: sets GGML_MODULE, the `zig build-exe` arguments
+# that declare the port's `ggml` module for a harness that declares `llama`
+# by hand -- libllama imports ggml's Zig. Give the harness's own modules
+# `--dep ggml`; `-Mstdlib` stays the harness's.
+#
+# The arguments are the module graph `testing/scripts/sync-build reference` compiles
+# (zig-out/harness/ggml-module.args, or beside `GATE_LIBDIR` for a
+# testing/scripts/win-target build; build/llamacpp.zig's `moduleArgs`): its
+# options, the Metal kernels, and on a CUDA or Vulkan build their host layers,
+# kernels and toolkit libraries, so the harness runs on the GPU as the build
+# does. The harness exports ggml's C API (testing/harness/ggml_api.zig) and
+# the reference binds to it: link no libggml.a. `<tmp dir>` is unused, kept
+# for the callers.
+ggml_module() {
+    local root args line
+    root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    # The prefix's, beside its `lib/` (which a Windows prefix may lack).
+    args="$(dirname "${GATE_LIBDIR:-$root/zig-out/lib}")/harness/ggml-module.args"
+    [ -f "$args" ] || { echo "missing $args -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
+    GGML_MODULE=()
+    # Paths are relative to the build root; anchor them there.
+    while IFS= read -r line; do
+        case "$line" in
+            ./*) line="$root/${line#./}" ;;
+            -I./* | -L./*) line="${line:0:2}$root/${line#-?./}" ;;
+            -isystem./*) line="-isystem$root/${line#-isystem./}" ;;
+            -M*=./*) line="${line%%=*}=$root/${line#*=./}" ;;
+        esac
+        GGML_MODULE+=("$line")
+    done < "$args"
+}
+
+# `prefix_backend <libdir> cuda|vulkan|blas`: which host layer a `testing/scripts/sync-build
+# reference --prefix` build compiles -- prints `port`, `upstream`
+# (`-D<backend>-port=false`) or `none` -- read from the build's own options
+# (its ggml-module.args names them). The executables are built from source,
+# so this, not their symbols, says what a side is.
+prefix_backend() {
+    local args="$(dirname "$1")/harness/ggml-module.args" cfg use port
+    [ -f "$args" ] || { echo "prefix_backend: missing $args" >&2; return 2; }
+    cfg="$(grep -m1 '^-Mconfig=' "$args")"
+    cfg="${cfg#-Mconfig=}"
+    case "$cfg" in ./*) cfg="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/${cfg#./}" ;; esac
+    use="$(grep -m1 "^pub const use_$2: bool = " "$cfg")"
+    port="$(grep -m1 "^pub const $2_port: bool = " "$cfg")"
+    case "$use" in *true*) ;; *) echo none; return 0 ;; esac
+    case "$port" in *true*) echo port ;; *) echo upstream ;; esac
+}
+
+# `port_exe <out> ggml|all [build-exe args...]`: builds a gate's C or C++
+# driver together with the port, from source, in one link -- the port has no
+# archive and no object of its own (the same modules as a merged object
+# corrupted memory on macOS). `ggml` exports ggml's C API
+# (testing/harness/ggml_api.zig); `all` exports ggml's, libllama's and
+# libmtmd's, rooted as the framework is (xcframework/framework.zig). The
+# root is testing/harness/c_main.zig; the driver keeps its own `main`. The
+# trailing arguments are the driver -- `-cflags ... -- driver.c`, objects,
+# libraries -- and what the gate compares at (`-mcpu`, `-O`, `-target`).
+port_exe() {
+    local out="$1" what="$2" root
+    shift 2
+    root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    ggml_module
+    local port_mods
+    case "$what" in
+        ggml)
+            port_mods=(--dep ggml -Mport="$root/testing/harness/ggml_api.zig") ;;
+        all)
+            port_mods=(--dep mtmd --dep llama --dep ggml -Mport="$root/xcframework/framework.zig"
+                       --dep llama --dep ggml --dep stdlib -Mmtmd="$root/src/mtmd/module.zig"
+                       --dep ggml --dep stdlib -Mllama="$root/src/llama/module.zig") ;;
+        *)
+            echo "port_exe: what is '$what'? (ggml|all)" >&2
+            return 2 ;;
+    esac
+    # PORT_EXE_ALL_EXPORTS=1 keeps the port's whole C API in the binary, as a
+    # library's would, for a gate that inspects its exports; otherwise the
+    # link drops what the driver never reaches, as an archive's did.
+    local keep=()
+    [ -n "${PORT_EXE_ALL_EXPORTS:-}" ] && keep=(-rdynamic --no-gc-sections)
+    # `-mcpu baseline` unless the caller names one (the last wins), as the
+    # build compiles: a native build moves bits.
+    # `zig build-exe` takes `-rpath X`, not the C driver's `-Wl,-rpath,X`,
+    # which a caller passing `platform_libs cc`'s list hands it.
+    local args=() a
+    for a in "$@"; do
+        case "$a" in
+            -Wl,-rpath,*) args+=(-rpath "${a#-Wl,-rpath,}") ;;
+            *) args+=("$a") ;;
+        esac
+    done
+    zig build-exe -fllvm -mcpu baseline ${keep[@]+"${keep[@]}"} ${args[@]+"${args[@]}"} -femit-bin="$out" -lc -lc++ \
+        --dep port -Mroot="$root/testing/harness/c_main.zig" \
+        "${port_mods[@]}" "${GGML_MODULE[@]}" -Mstdlib="$root/stdlib/module.zig"
 }
 
 # `libm_check <ref binary> <port binary>`: fail unless both sides take their

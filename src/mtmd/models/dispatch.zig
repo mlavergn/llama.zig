@@ -8,18 +8,19 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// What `mtmd_get_graph_builder(...)->build()` leaves: the graph, and
 /// whether the builder supports batching. `deinit` frees the builder's
 /// context, as the C++'s temporary does at the end of the expression; the
 /// graph itself lives in `buf_compute_meta` and outlives it.
 pub const Built = struct {
-    gf: ?*llama.impl.llama_c.ggml_cgraph,
+    gf: ?*ggml.types.ggml_cgraph,
     support_batch: bool,
-    ctx0: ?*llama.impl.llama_c.ggml_context,
+    ctx0: ?*ggml.types.ggml_context,
 
     pub fn deinit(self: *Built) void {
-        if (self.ctx0 != null) llama.impl.llama_c.ggml_free(self.ctx0);
+        if (self.ctx0 != null) ggml.context.ggml_free(self.ctx0);
         self.ctx0 = null;
     }
 };
@@ -105,7 +106,7 @@ pub fn buildGraph(ctx: *mtmd.clip.Ctx, imgs: *const mtmd.impl.ImageF32Batch, par
     g.img_batch = imgs;
     // TODO [QWEN_VIDEO]: improve this in the future
     g.n_batch = @intCast(imgs.entries.items.len);
-    const gf: ?*llama.impl.llama_c.ggml_cgraph = switch (ctx.projType()) {
+    const gf: ?*ggml.types.ggml_cgraph = switch (ctx.projType()) {
         .gemma3, .idefics3, .cohere2v, .lfm2, .d1omni_v, .janus_pro, .phi4 => try mtmd.models.siglip.build(&g, params),
         .gemma3nv => try mtmd.models.mobilenetv5.build(&g, params),
         .gemma4v => try mtmd.models.gemma4v.build(&g, params),

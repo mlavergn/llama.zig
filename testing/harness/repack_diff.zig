@@ -43,6 +43,11 @@ const builtin = @import("builtin");
 /// Translated from `repack_diff.h` by `testing/scripts/repack-diff`.
 const ggml_h = @import("ggml_h");
 
+// The port: ggml compiled into this harness, its C API exported for `ours`.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 /// The reference's `CPU_REPACK` buffer type, by its **mangled** name.
 ///
 /// `repack.h` declares `ggml_backend_cpu_repack_buffer_type` outside any

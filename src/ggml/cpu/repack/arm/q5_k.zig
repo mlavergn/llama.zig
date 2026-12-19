@@ -55,7 +55,7 @@ pub fn ggml_gemv_q5_K_8x4_q8_K(n: c_int, s: [*]f32, bs: usize, vx: *const anyopa
     const col_groups: usize = 2;
 
     var acc_f32: [col_groups]ggml.cpu.quants.arch.neon.f32x4 = undefined;
-    const q8_ptr: [*]const ggml.impl.ggml_c.block_q8_K = @ptrCast(@alignCast(vy));
+    const q8_ptr: [*]const ggml.quants.blocks.Q8_K = @ptrCast(@alignCast(vy));
 
     var x: c_int = 0;
     while (x < @divTrunc(nc, ncols_interleaved)) : (x += 1) {
@@ -182,7 +182,7 @@ pub fn ggml_gemv_q5_K_8x8_q8_K(n: c_int, s: [*]f32, bs: usize, vx: *const anyopa
     const col_pairs: usize = 4;
 
     var acc_f32: [2]ggml.cpu.quants.arch.neon.f32x4 = undefined;
-    const q8_ptr: [*]const ggml.impl.ggml_c.block_q8_K = @ptrCast(@alignCast(vy));
+    const q8_ptr: [*]const ggml.quants.blocks.Q8_K = @ptrCast(@alignCast(vy));
 
     var x: c_int = 0;
     while (x < @divTrunc(nc, ncols_interleaved)) : (x += 1) {

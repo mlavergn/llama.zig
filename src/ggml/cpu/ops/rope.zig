@@ -229,13 +229,13 @@ inline fn rotatePairs(comptime T: type, n: i64, n_offset: i64, cache: [*]const f
 /// - `T`: `f32`, `ggml_fp16_t` or `ggml_bf16_t`.
 /// - `forward`: false for `rope_back`, which rotates by the transpose — the
 ///   same rotation with the sine negated.
-fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor, forward: bool) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const src2: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[2];
+fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor, forward: bool) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const src2: ?*ggml.types.ggml_tensor = dst.src[2];
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_I32, "src1->type == GGML_TYPE_I32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32 or src0.type == ggml.types.GGML_TYPE_F16 or src0.type == ggml.types.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_F16 || src0->type == GGML_TYPE_BF16");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_I32, "src1->type == GGML_TYPE_I32");
 
     //const n_past     = ((int32_t *) dst->op_params)[0];
     const n_dims: c_int = ggml.impl.getOpParamsI32(dst, 1);
@@ -290,9 +290,9 @@ fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *g
     var corr_dims: [2]f32 = undefined;
     ggml.ops.ggml_rope_yarn_corr_dims(n_dims, n_ctx_orig, freq_base, beta_fast, beta_slow, truncate, &corr_dims);
 
-    const is_imrope = mode == ggml.impl.ggml_c.GGML_ROPE_TYPE_IMROPE; // qwen3vl apply interleaved mrope
-    const mrope_used = (mode & ggml.impl.ggml_c.GGML_ROPE_TYPE_MROPE) != 0; // ggml_rope_multi, note: also true for vision (24 & 8 == true) and for imrope
-    const is_vision = mode == ggml.impl.ggml_c.GGML_ROPE_TYPE_VISION;
+    const is_imrope = mode == ggml.types.GGML_ROPE_TYPE_IMROPE; // qwen3vl apply interleaved mrope
+    const mrope_used = (mode & ggml.types.GGML_ROPE_TYPE_MROPE) != 0; // ggml_rope_multi, note: also true for vision (24 & 8 == true) and for imrope
+    const is_vision = mode == ggml.types.GGML_ROPE_TYPE_VISION;
 
     if (mrope_used) {
         ggml.impl.assert(sections[0] > 0 or sections[1] > 0 or sections[2] > 0, "sections[0] > 0 || sections[1] > 0 || sections[2] > 0");
@@ -305,7 +305,7 @@ fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *g
 
     var freq_factors: ?[*]const f32 = null;
     if (src2) |f| {
-        ggml.impl.assert(f.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src2->type == GGML_TYPE_F32");
+        ggml.impl.assert(f.type == ggml.types.GGML_TYPE_F32, "src2->type == GGML_TYPE_F32");
         ggml.impl.assert(f.ne[0] >= @divTrunc(n_dims, 2), "src2->ne[0] >= n_dims / 2");
         freq_factors = ggml.cpu.ops.common.ptr(f32, f.data, 0);
     }
@@ -374,12 +374,12 @@ fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *g
 
                 const offs: usize = @intCast(n_offs);
                 switch (mode) {
-                    ggml.impl.ggml_c.GGML_ROPE_TYPE_NORMAL => rotatePairs(T, n_dims, 1, cache, src + offs, dst_data + offs, 1),
-                    ggml.impl.ggml_c.GGML_ROPE_TYPE_NEOX,
-                    ggml.impl.ggml_c.GGML_ROPE_TYPE_MROPE,
-                    ggml.impl.ggml_c.GGML_ROPE_TYPE_IMROPE,
+                    ggml.types.GGML_ROPE_TYPE_NORMAL => rotatePairs(T, n_dims, 1, cache, src + offs, dst_data + offs, 1),
+                    ggml.types.GGML_ROPE_TYPE_NEOX,
+                    ggml.types.GGML_ROPE_TYPE_MROPE,
+                    ggml.types.GGML_ROPE_TYPE_IMROPE,
                     => rotatePairs(T, n_dims, @divTrunc(n_dims, 2), cache, src + offs, dst_data + offs, 2),
-                    ggml.impl.ggml_c.GGML_ROPE_TYPE_VISION => rotatePairs(T, l.ne0, n_dims, cache, src, dst_data, 2),
+                    ggml.types.GGML_ROPE_TYPE_VISION => rotatePairs(T, l.ne0, n_dims, cache, src, dst_data, 2),
                     else => ggml.impl.abort("rope type not supported"),
                 }
 
@@ -404,25 +404,25 @@ fn ropeFlt(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *g
 }
 
 /// Ports `ggml_compute_forward_rope` (ops.cpp:6600 @1579b0254).
-pub fn ggml_compute_forward_rope(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_rope(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F16 => ropeFlt(ggml.impl.ggml_c.ggml_fp16_t, params, dst, true),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => ropeFlt(ggml.impl.ggml_c.ggml_bf16_t, params, dst, true),
-        ggml.impl.ggml_c.GGML_TYPE_F32 => ropeFlt(f32, params, dst, true),
+        ggml.types.GGML_TYPE_F16 => ropeFlt(ggml.types.ggml_fp16_t, params, dst, true),
+        ggml.types.GGML_TYPE_BF16 => ropeFlt(ggml.types.ggml_bf16_t, params, dst, true),
+        ggml.types.GGML_TYPE_F32 => ropeFlt(f32, params, dst, true),
         else => ggml.impl.abort("fatal error"),
     }
 }
 
 /// Ports `ggml_compute_forward_rope_back` (ops.cpp:6628 @1579b0254).
-pub fn ggml_compute_forward_rope_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_rope_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F16 => ropeFlt(ggml.impl.ggml_c.ggml_fp16_t, params, dst, false),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => ropeFlt(ggml.impl.ggml_c.ggml_bf16_t, params, dst, false),
-        ggml.impl.ggml_c.GGML_TYPE_F32 => ropeFlt(f32, params, dst, false),
+        ggml.types.GGML_TYPE_F16 => ropeFlt(ggml.types.ggml_fp16_t, params, dst, false),
+        ggml.types.GGML_TYPE_BF16 => ropeFlt(ggml.types.ggml_bf16_t, params, dst, false),
+        ggml.types.GGML_TYPE_F32 => ropeFlt(f32, params, dst, false),
         else => ggml.impl.abort("fatal error"),
     }
 }

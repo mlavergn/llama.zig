@@ -9,9 +9,9 @@ const ggml = @import("ggml");
 const mod = @import("module.zig");
 
 test "tq1_0 dot matches the C" {
-    try mod.cpu_quants_fixture.check(ggml.cpu.quants.ternary.ggml_vec_dot_tq1_0_q8_K_generic, ggml.impl.ggml_c.GGML_TYPE_TQ1_0, ggml.impl.ggml_c.GGML_TYPE_Q8_K, mod.cpu_quants_golden.tq1_0);
+    try mod.cpu_quants_fixture.check(ggml.cpu.quants.ternary.ggml_vec_dot_tq1_0_q8_K_generic, ggml.types.GGML_TYPE_TQ1_0, ggml.types.GGML_TYPE_Q8_K, mod.cpu_quants_golden.tq1_0);
 }
 
 test "tq2_0 dot matches the C" {
-    try mod.cpu_quants_fixture.check(ggml.cpu.quants.ternary.ggml_vec_dot_tq2_0_q8_K_generic, ggml.impl.ggml_c.GGML_TYPE_TQ2_0, ggml.impl.ggml_c.GGML_TYPE_Q8_K, mod.cpu_quants_golden.tq2_0);
+    try mod.cpu_quants_fixture.check(ggml.cpu.quants.ternary.ggml_vec_dot_tq2_0_q8_K_generic, ggml.types.GGML_TYPE_TQ2_0, ggml.types.GGML_TYPE_Q8_K, mod.cpu_quants_golden.tq2_0);
 }

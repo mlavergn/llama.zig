@@ -27,7 +27,7 @@ pub fn ceilDiv(a: anytype, b: anytype) @TypeOf(a, b) {
     return @divTrunc(a + b - 1, b);
 }
 
-pub fn typeSize(t: *const ggml.impl.ggml_c.ggml_tensor) u32 {
+pub fn typeSize(t: *const ggml.types.ggml_tensor) u32 {
     return @intCast(ggml.types.ggml_type_size(t.type));
 }
 
@@ -131,7 +131,7 @@ pub fn initPushconstFastdivStreamK(p: *ggml.vulkan.push.MatMat, blocks_m: u32, b
 
 /// Ports `vk_op_unary_push_constants_init` (ggml-vulkan-push-constants.h:348 @1579b0254).
 /// `ne` 0 means the destination's element count.
-pub fn unaryPushConstantsInit(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, ne_in: i64) ggml.vulkan.push.Unary {
+pub fn unaryPushConstantsInit(src0: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor, ne_in: i64) ggml.vulkan.push.Unary {
     ggml.impl.assert(ne_in != 0 or ggml.types.ggml_nelements(src0) == ggml.types.ggml_nelements(dst), "ne != 0 || (ggml_nelements(src0) == ggml_nelements(dst))");
     const ne = if (ne_in != 0) ne_in else ggml.types.ggml_nelements(dst);
     ggml.impl.assert(ne <= std.math.maxInt(u32), "ne <= (int64_t)std::numeric_limits<uint32_t>::max()");
@@ -160,7 +160,7 @@ pub fn unaryPushConstantsInit(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *c
 }
 
 /// Ports `vk_op_pad_push_constants_init` (ggml-vulkan-push-constants.h:392 @1579b0254).
-pub fn padPushConstantsInit(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.vulkan.push.Pad {
+pub fn padPushConstantsInit(src0: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor) ggml.vulkan.push.Pad {
     const ne = ggml.types.ggml_nelements(dst);
     ggml.impl.assert(ne <= std.math.maxInt(u32), "ne <= (int64_t)std::numeric_limits<uint32_t>::max()");
     var p: ggml.vulkan.push.Pad = .{};
@@ -197,7 +197,7 @@ pub fn padPushConstantsInit(src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *con
 }
 
 /// Ports `vk_op_sum_rows_push_constants_init` (ggml-vulkan-push-constants.h:956 @1579b0254).
-pub fn sumRowsPushConstantsInit(src: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, n_cols: i64) ggml.vulkan.push.SumRows {
+pub fn sumRowsPushConstantsInit(src: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor, n_cols: i64) ggml.vulkan.push.SumRows {
     const type_size: u32 = @sizeOf(f32);
     var p: ggml.vulkan.push.SumRows = .{};
     p.n_cols = u32Of(n_cols);
@@ -216,7 +216,7 @@ pub fn sumRowsPushConstantsInit(src: *const ggml.impl.ggml_c.ggml_tensor, dst: *
 
 /// The `vk_op_binary_push_constants` initialiser most binary ops spell out:
 /// every shape and stride in elements, `ne` first and the params last.
-pub fn binaryPc(ne: u32, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, param1: f32, param2: f32, param3: i32) ggml.vulkan.push.Binary {
+pub fn binaryPc(ne: u32, src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor, param1: f32, param2: f32, param3: i32) ggml.vulkan.push.Binary {
     const s0 = typeSize(src0);
     const s1 = typeSize(src1);
     const sd = typeSize(dst);
@@ -256,7 +256,7 @@ pub fn binaryPc(ne: u32, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const
 // -----------------------------------------------------------------------------
 // Misalignment offsets
 
-fn misalignIn(ctx: *const ggml.vulkan.context.BackendCtx, t: *const ggml.impl.ggml_c.ggml_tensor, unit: u32) u32 {
+fn misalignIn(ctx: *const ggml.vulkan.context.BackendCtx, t: *const ggml.types.ggml_tensor, unit: u32) u32 {
     return ggml.vulkan.context.getMisalignBytes(ctx, t) / unit;
 }
 
@@ -279,7 +279,7 @@ fn misalignIn(ctx: *const ggml.vulkan.context.BackendCtx, t: *const ggml.impl.gg
 /// the elements by which each binding's start was rounded down, packed
 /// as the struct's shader expects; for a struct without them, the
 /// assertion that nothing was misaligned.
-pub fn initPushconstTensorOffsets(ctx: *const ggml.vulkan.context.BackendCtx, p: anytype, src0: ?*const ggml.impl.ggml_c.ggml_tensor, src1: ?*const ggml.impl.ggml_c.ggml_tensor, src2: ?*const ggml.impl.ggml_c.ggml_tensor, src3: ?*const ggml.impl.ggml_c.ggml_tensor, dst: ?*const ggml.impl.ggml_c.ggml_tensor) void {
+pub fn initPushconstTensorOffsets(ctx: *const ggml.vulkan.context.BackendCtx, p: anytype, src0: ?*const ggml.types.ggml_tensor, src1: ?*const ggml.types.ggml_tensor, src2: ?*const ggml.types.ggml_tensor, src3: ?*const ggml.types.ggml_tensor, dst: ?*const ggml.types.ggml_tensor) void {
     const T = @TypeOf(p.*);
     if (T == ggml.vulkan.push.MatVecP021 or T == ggml.vulkan.push.MatVecNc) {
         p.b_offset = misalignIn(ctx, src1.?, typeSize(src1.?));
@@ -307,7 +307,7 @@ pub fn initPushconstTensorOffsets(ctx: *const ggml.vulkan.context.BackendCtx, p:
         p.d_offset = misalignIn(ctx, dst.?, typeSize(dst.?));
     } else if (T == ggml.vulkan.push.TopKMask) {
         // the fifth source, extra, comes from dst
-        const extra: ?*const ggml.impl.ggml_c.ggml_tensor = dst.?.src[4];
+        const extra: ?*const ggml.types.ggml_tensor = dst.?.src[4];
         p.m_offset = misalignIn(ctx, src0.?, typeSize(src0.?));
         p.k_offset = misalignIn(ctx, src1.?, typeSize(src1.?));
         p.s_offset = if (src2) |s2| misalignIn(ctx, s2, typeSize(s2)) else 0;
@@ -370,17 +370,17 @@ pub fn split512(ne: u32) [3]u32 {
 /// Ports `ggml_vk_op_f32` (ggml-vulkan.cpp:11202 @1579b0254): picks the
 /// op's pipeline, finishes the push constants, sizes the dispatch for the
 /// op, and binds the sources and destination as the op's shader expects.
-pub fn opF32(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: ?*const ggml.impl.ggml_c.ggml_tensor, src1: ?*const ggml.impl.ggml_c.ggml_tensor, src2: ?*const ggml.impl.ggml_c.ggml_tensor, src3: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, op: ggml.impl.ggml_c.enum_ggml_op, pc_in: anytype) void {
+pub fn opF32(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: ?*const ggml.types.ggml_tensor, src1: ?*const ggml.types.ggml_tensor, src2: ?*const ggml.types.ggml_tensor, src3: ?*const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor, op: ggml.types.ggml_op, pc_in: anytype) void {
     opF32Override(ctx, subctx, src0, src1, src2, src3, dst, op, pc_in, null);
 }
 
 /// `ggml_vk_op_f32` with its `pipeline_override` argument: a fused op
 /// dispatched through another op's sizing and bindings.
-pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: ?*const ggml.impl.ggml_c.ggml_tensor, src1: ?*const ggml.impl.ggml_c.ggml_tensor, src2: ?*const ggml.impl.ggml_c.ggml_tensor, src3: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, op: ggml.impl.ggml_c.enum_ggml_op, pc_in: anytype, pipeline_override: ?*ggml.vulkan.pipeline.Pipeline) void {
+pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, src0: ?*const ggml.types.ggml_tensor, src1: ?*const ggml.types.ggml_tensor, src2: ?*const ggml.types.ggml_tensor, src3: ?*const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor, op: ggml.types.ggml_op, pc_in: anytype, pipeline_override: ?*ggml.vulkan.pipeline.Pipeline) void {
     var pc = pc_in;
     const PC = @TypeOf(pc);
     const s0 = src0.?;
-    ggml.impl.assert(op == ggml.impl.ggml_c.GGML_OP_GET_ROWS or op == ggml.impl.ggml_c.GGML_OP_CPY or op == ggml.impl.ggml_c.GGML_OP_CONCAT or (!ggml.types.ggml_is_quantized(s0.type) and (src1 == null or !ggml.types.ggml_is_quantized(src1.?.type))), "op == GGML_OP_GET_ROWS || op == GGML_OP_CPY || op == GGML_OP_CONCAT || (!ggml_is_quantized(src0->type) && (src1 == nullptr || !ggml_is_quantized(src1->type)))");
+    ggml.impl.assert(op == ggml.types.GGML_OP_GET_ROWS or op == ggml.types.GGML_OP_CPY or op == ggml.types.GGML_OP_CONCAT or (!ggml.types.ggml_is_quantized(s0.type) and (src1 == null or !ggml.types.ggml_is_quantized(src1.?.type))), "op == GGML_OP_GET_ROWS || op == GGML_OP_CPY || op == GGML_OP_CONCAT || (!ggml_is_quantized(src0->type) && (src1 == nullptr || !ggml_is_quantized(src1->type)))");
     ggml.impl.assert(dst.buffer != null, "dst->buffer != nullptr");
     const ne00: u64 = @bitCast(s0.ne[0]);
     const ne01: u64 = @bitCast(s0.ne[1]);
@@ -419,11 +419,11 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
     var elements: [3]u32 = undefined;
     var split_k: u32 = 1;
     switch (op) {
-        ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK, ggml.impl.ggml_c.GGML_OP_L2_NORM, ggml.impl.ggml_c.GGML_OP_SOFT_MAX, ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_CUMSUM, ggml.impl.ggml_c.GGML_OP_MEAN, ggml.impl.ggml_c.GGML_OP_ARGMAX => {
+        ggml.types.GGML_OP_NORM, ggml.types.GGML_OP_RMS_NORM_BACK, ggml.types.GGML_OP_L2_NORM, ggml.types.GGML_OP_SOFT_MAX, ggml.types.GGML_OP_SOFT_MAX_BACK, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_CUMSUM, ggml.types.GGML_OP_MEAN, ggml.types.GGML_OP_ARGMAX => {
             elements = split512(u32Of(ggml.types.ggml_nrows(s0)));
         },
-        ggml.impl.ggml_c.GGML_OP_SOLVE_TRI => elements = split512(@truncate(ne02 *% ne03)),
-        ggml.impl.ggml_c.GGML_OP_RMS_NORM => {
+        ggml.types.GGML_OP_SOLVE_TRI => elements = split512(@truncate(ne02 *% ne03)),
+        ggml.types.GGML_OP_RMS_NORM => {
             if (ctx.do_add_rms_partials) {
                 // Run one element per thread, 128 threads per workgroup
                 elements = .{ @truncate(ceilDiv(ne00, 128)), 1, 1 };
@@ -434,8 +434,8 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             }
         },
         // We use GGML_OP_SUM_ROWS with 1 row.
-        ggml.impl.ggml_c.GGML_OP_SUM => elements = .{ 1, 1, 1 },
-        ggml.impl.ggml_c.GGML_OP_GROUP_NORM => {
+        ggml.types.GGML_OP_SUM => elements = .{ 1, 1, 1 },
+        ggml.types.GGML_OP_GROUP_NORM => {
             const total_workgroups: u32 = @as(u32, @bitCast(dst.op_params[0])) *% u32Of(s0.ne[3]);
             const groups_x = @min(total_workgroups, limits.maxComputeWorkGroupCount[0]);
             const groups_y_needed = ceilDiv(@as(u64, total_workgroups), groups_x);
@@ -444,7 +444,7 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             elements = .{ groups_x, groups_y, @truncate(ceilDiv(@as(u64, total_workgroups), groups_xy)) };
             ggml.impl.assert(elements[2] <= limits.maxComputeWorkGroupCount[2], "elements[2] <= ctx->device->properties.limits.maxComputeWorkGroupCount[2]");
         },
-        ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_ROPE_BACK => {
+        ggml.types.GGML_OP_ROPE, ggml.types.GGML_OP_ROPE_BACK => {
             var nrows = u32Of(ggml.types.ggml_nrows(s0));
             var z: u32 = 1;
             if (nrows > limits.maxComputeWorkGroupCount[0]) {
@@ -453,17 +453,17 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             }
             elements = .{ nrows, @truncate(ne00), z };
         },
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS => {
+        ggml.types.GGML_OP_GET_ROWS => {
             elements = .{ @truncate(ne00), @truncate(ne10), @truncate(ne11 *% ne12) };
             elements[1] = @min(elements[1], limits.maxComputeWorkGroupCount[1]);
             elements[2] = @min(elements[2], limits.maxComputeWorkGroupCount[2]);
         },
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS_BACK => {
+        ggml.types.GGML_OP_GET_ROWS_BACK => {
             elements = .{ u32Of(dst.ne[0]), u32Of(dst.ne[1]), 1 };
             elements[1] = @min(elements[1], limits.maxComputeWorkGroupCount[1]);
         },
-        ggml.impl.ggml_c.GGML_OP_ARGSORT => ggml.impl.abort("GGML_ASSERT(0) failed"),
-        ggml.impl.ggml_c.GGML_OP_IM2COL => {
+        ggml.types.GGML_OP_ARGSORT => ggml.impl.abort("GGML_ASSERT(0) failed"),
+        ggml.types.GGML_OP_IM2COL => {
             const s1 = src1.?;
             const is_2D = dst.op_params[6] == 1;
             const IC = u32Of(s1.ne[if (is_2D) 2 else 1]);
@@ -480,7 +480,7 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             elements[1] = @min(elements[1], limits.maxComputeWorkGroupCount[1]);
             elements[2] = @min(elements[2], limits.maxComputeWorkGroupCount[2]);
         },
-        ggml.impl.ggml_c.GGML_OP_IM2COL_3D => {
+        ggml.types.GGML_OP_IM2COL_3D => {
             const IC: u32 = @bitCast(dst.op_params[9]);
             const N: u32 = @truncate(ne13 / IC);
             const KD: u32 = @truncate(ne02);
@@ -492,13 +492,13 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             elements = .{ IC *% KD *% KH *% KW, OW, N *% OD *% OH };
             elements[2] = @min(elements[2], limits.maxComputeWorkGroupCount[2]);
         },
-        ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING => {
+        ggml.types.GGML_OP_TIMESTEP_EMBEDDING => {
             const dim: u32 = @bitCast(dst.op_params[0]);
             elements = .{ (dim +% 1) / 2, u32Of(s0.ne[0]), 1 };
         },
         // parallelize in {Cout, 1, 1}
-        ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D => elements = .{ u32Of(s0.ne[1]), 1, 1 },
-        ggml.impl.ggml_c.GGML_OP_COL2IM_1D => {
+        ggml.types.GGML_OP_CONV_TRANSPOSE_1D => elements = .{ u32Of(s0.ne[1]), 1, 1 },
+        ggml.types.GGML_OP_COL2IM_1D => {
             elements = .{ u32Of(dst.ne[0]), u32Of(dst.ne[1]), 1 };
             const groups_x = ceilDiv(elements[0], pipeline.wg_denoms[0]);
             const max_groups_x = limits.maxComputeWorkGroupCount[0];
@@ -507,7 +507,7 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
                 elements[0] = ceilDiv(groups_x, elements[2]) *% pipeline.wg_denoms[0];
             }
         },
-        ggml.impl.ggml_c.GGML_OP_POOL_1D => {
+        ggml.types.GGML_OP_POOL_1D => {
             const outputs: u32 = @truncate(@as(u64, @bitCast(ggml.types.ggml_nelements(dst))));
             const outputs_per_workgroup: u32 = if (pipeline == ctx.device.pipeline_pool1d_subgroup_f32) 128 / ctx.device.subgroup_size else 512;
             const workgroups = ceilDiv(outputs, outputs_per_workgroup);
@@ -515,7 +515,7 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             const groups_x = ceilDiv(workgroups, groups_y);
             elements = .{ groups_x, groups_y, 1 };
         },
-        ggml.impl.ggml_c.GGML_OP_POOL_2D => {
+        ggml.types.GGML_OP_POOL_2D => {
             const outputs: u32 = @truncate(@as(u64, @bitCast(ggml.types.ggml_nelements(dst))));
             const outputs_per_workgroup: u32 = if (pipeline == ctx.device.pipeline_pool2d_subgroup_f32) 128 / ctx.device.subgroup_size else 512;
             const workgroups = ceilDiv(outputs, outputs_per_workgroup);
@@ -523,7 +523,7 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             const groups_x = ceilDiv(workgroups, groups_y);
             elements = .{ groups_x, groups_y, 1 };
         },
-        ggml.impl.ggml_c.GGML_OP_CONV_2D, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D => {
+        ggml.types.GGML_OP_CONV_2D, ggml.types.GGML_OP_CONV_TRANSPOSE_2D => {
             if (PC != ggml.vulkan.push.Conv2d) ggml.impl.abort("invalid push constant type for CONV_2D");
             var hp: ggml.vulkan.op_pipeline.ConvHaloParams = undefined;
             if (ggml.vulkan.op_pipeline.convHaloParams(ctx, s0, src1.?, dst, &hp)) {
@@ -541,7 +541,7 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
                 elements[1] = 512;
             }
         },
-        ggml.impl.ggml_c.GGML_OP_CONV_3D => {
+        ggml.types.GGML_OP_CONV_3D => {
             if (PC != ggml.vulkan.push.Conv3d) ggml.impl.abort("invalid push constant type for CONV_3D");
             var hp: ggml.vulkan.op_pipeline.ConvHaloParams = undefined;
             if (ggml.vulkan.op_pipeline.convHaloParams(ctx, s0, src1.?, dst, &hp)) {
@@ -559,9 +559,9 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
                 elements[1] = 512;
             }
         },
-        ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_DIV, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_OUT_PROD, ggml.impl.ggml_c.GGML_OP_ARANGE, ggml.impl.ggml_c.GGML_OP_FILL, ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_COS, ggml.impl.ggml_c.GGML_OP_LOG, ggml.impl.ggml_c.GGML_OP_TRI, ggml.impl.ggml_c.GGML_OP_DIAG, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_LEAKY_RELU, ggml.impl.ggml_c.GGML_OP_PAD, ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D, ggml.impl.ggml_c.GGML_OP_ROLL, ggml.impl.ggml_c.GGML_OP_REPEAT, ggml.impl.ggml_c.GGML_OP_REPEAT_BACK, ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_CONCAT, ggml.impl.ggml_c.GGML_OP_UPSCALE, ggml.impl.ggml_c.GGML_OP_UNARY, ggml.impl.ggml_c.GGML_OP_GLU, ggml.impl.ggml_c.GGML_OP_CONV_2D_DW => blk: {
+        ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_SUB, ggml.types.GGML_OP_DIV, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_OUT_PROD, ggml.types.GGML_OP_ARANGE, ggml.types.GGML_OP_FILL, ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_SQR, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_SIN, ggml.types.GGML_OP_COS, ggml.types.GGML_OP_LOG, ggml.types.GGML_OP_TRI, ggml.types.GGML_OP_DIAG, ggml.types.GGML_OP_CLAMP, ggml.types.GGML_OP_LEAKY_RELU, ggml.types.GGML_OP_PAD, ggml.types.GGML_OP_PAD_REFLECT_1D, ggml.types.GGML_OP_ROLL, ggml.types.GGML_OP_REPEAT, ggml.types.GGML_OP_REPEAT_BACK, ggml.types.GGML_OP_CPY, ggml.types.GGML_OP_CONCAT, ggml.types.GGML_OP_UPSCALE, ggml.types.GGML_OP_UNARY, ggml.types.GGML_OP_GLU, ggml.types.GGML_OP_CONV_2D_DW => blk: {
             // dispatched per 32x32 tile, not per element
-            if (op == ggml.impl.ggml_c.GGML_OP_CONCAT and
+            if (op == ggml.types.GGML_OP_CONCAT and
                 (pipeline == ctx.device.pipeline_concat_transpose_i8 or
                     pipeline == ctx.device.pipeline_concat_transpose_i16 or
                     pipeline == ctx.device.pipeline_concat_transpose_i32))
@@ -572,17 +572,17 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
                 break :blk;
             }
             var ne = u32Of(ggml.types.ggml_nelements(dst));
-            if (op == ggml.impl.ggml_c.GGML_OP_CPY and ggml.types.ggml_is_quantized(s0.type) and ggml.types.ggml_is_quantized(dst.type)) {
+            if (op == ggml.types.GGML_OP_CPY and ggml.types.ggml_is_quantized(s0.type) and ggml.types.ggml_is_quantized(dst.type)) {
                 // Convert from number of logical elements to 2- or 4-byte units.
                 ne /= u32Of(ggml.types.ggml_blck_size(s0.type));
                 const ts = typeSize(s0);
                 if (ts % 4 == 0) ne *%= ts / 4 else ne *%= ts / 2;
             }
-            if (op == ggml.impl.ggml_c.GGML_OP_CONCAT and ggml.types.ggml_is_quantized(dst.type)) {
+            if (op == ggml.types.GGML_OP_CONCAT and ggml.types.ggml_is_quantized(dst.type)) {
                 ne = ne / u32Of(ggml.types.ggml_blck_size(dst.type)) *% typeSize(dst) / ggml.vulkan.op_pipeline.concatUnitSize(dst.type);
             }
             // copy_to_quant has block size of 32, and each thread does QUANT_K elements.
-            if (op == ggml.impl.ggml_c.GGML_OP_CPY and !ggml.types.ggml_is_quantized(s0.type) and ggml.types.ggml_is_quantized(dst.type)) {
+            if (op == ggml.types.GGML_OP_CPY and !ggml.types.ggml_is_quantized(s0.type) and ggml.types.ggml_is_quantized(dst.type)) {
                 ne = ceilDiv(ne, u32Of(ggml.types.ggml_blck_size(dst.type)));
             }
             elements = split512(ne);
@@ -607,8 +607,8 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             }
         },
         // the shader loops over the tokens when there are more than the workgroups in y
-        ggml.impl.ggml_c.GGML_OP_ADD_ID => elements = .{ @truncate(ne01), @min(@as(u32, @truncate(ne02)), limits.maxComputeWorkGroupCount[1]), 1 },
-        ggml.impl.ggml_c.GGML_OP_SET_ROWS => {
+        ggml.types.GGML_OP_ADD_ID => elements = .{ @truncate(ne01), @min(@as(u32, @truncate(ne02)), limits.maxComputeWorkGroupCount[1]), 1 },
+        ggml.types.GGML_OP_SET_ROWS => {
             var ne = u32Of(ggml.types.ggml_nelements(s0));
             if (ggml.types.ggml_is_quantized(dst.type)) {
                 // quants run 32 threads each doing QUANT_K elements
@@ -619,7 +619,7 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
             }
             elements = split512(ne);
         },
-        ggml.impl.ggml_c.GGML_OP_SSM_CONV => elements = .{ u32Of(s0.ne[1]), u32Of(dst.ne[1]), u32Of(dst.ne[2]) },
+        ggml.types.GGML_OP_SSM_CONV => elements = .{ u32Of(s0.ne[1]), u32Of(dst.ne[1]), u32Of(dst.ne[2]) },
         else => elements = .{ u32Of(ggml.types.ggml_nelements(s0)), 1, 1 },
     }
 
@@ -650,30 +650,30 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
     }
 
     const pcb = std.mem.asBytes(&pc);
-    if (op == ggml.impl.ggml_c.GGML_OP_ADD or op == ggml.impl.ggml_c.GGML_OP_RMS_NORM) {
+    if (op == ggml.types.GGML_OP_ADD or op == ggml.types.GGML_OP_RMS_NORM) {
         var a_buf = src0_buf;
         if (ctx.do_add_rms_partials) a_buf = ggml.vulkan.context.subbuffer(ctx, ctx.prealloc_add_rms_partials.?, ctx.prealloc_size_add_rms_partials_offset);
         ggml.vulkan.context.dispatchPipeline(ctx, subctx, pipeline, &.{ src0_buf, src1_buf, dst_buf, a_buf }, pcb, elements);
-    } else if (op == ggml.impl.ggml_c.GGML_OP_GLU) {
+    } else if (op == ggml.types.GGML_OP_GLU) {
         // Empty src1 is possible in glu, but the shader needs a buffer
         ggml.vulkan.context.dispatchPipeline(ctx, subctx, pipeline, &.{ src0_buf, if (use_src1) src1_buf else src0_buf, dst_buf }, pcb, elements);
-    } else if (op == ggml.impl.ggml_c.GGML_OP_SOFT_MAX) {
+    } else if (op == ggml.types.GGML_OP_SOFT_MAX) {
         // Empty src1 and src2 is possible in soft_max, but the shader needs a buffer
         ggml.vulkan.context.dispatchPipeline(ctx, subctx, pipeline, &.{ src0_buf, if (use_src1) src1_buf else src0_buf, if (use_src2) src2_buf else src0_buf, dst_buf }, pcb, elements);
-    } else if (op == ggml.impl.ggml_c.GGML_OP_ROPE or op == ggml.impl.ggml_c.GGML_OP_ROPE_BACK) {
+    } else if (op == ggml.types.GGML_OP_ROPE or op == ggml.types.GGML_OP_ROPE_BACK) {
         // Empty src2 and src3 is possible in rope, but the shader needs a buffer
         ggml.vulkan.context.dispatchPipeline(ctx, subctx, pipeline, &.{ src0_buf, src1_buf, if (use_src2) src2_buf else src0_buf, dst_buf, if (use_src3) src3_buf else src0_buf }, pcb, elements);
-    } else if (op == ggml.impl.ggml_c.GGML_OP_IM2COL or op == ggml.impl.ggml_c.GGML_OP_IM2COL_3D) {
+    } else if (op == ggml.types.GGML_OP_IM2COL or op == ggml.types.GGML_OP_IM2COL_3D) {
         // buffer device address path doesn't use dst buffer
         if (ctx.device.shader_int64 and ctx.device.buffer_device_address) dst_buf.size = 1;
         // im2col uses only src1 and dst buffers
         ggml.vulkan.context.dispatchPipeline(ctx, subctx, pipeline, &.{ src1_buf, dst_buf }, pcb, elements);
-    } else if (op == ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL) {
+    } else if (op == ggml.types.GGML_OP_COUNT_EQUAL) {
         // count_equal assumes that destination buffer is initialized with zeroes
         ggml.vulkan.submit.bufferMemsetAsync(subctx, dst_buf.buffer.?, dst_buf.offset, 0, dst_buf.size);
         ggml.vulkan.context.syncBuffers(ctx, subctx);
         ggml.vulkan.context.dispatchPipeline(ctx, subctx, pipeline, &.{ src0_buf, src1_buf, dst_buf }, pcb, elements);
-    } else if (op == ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD) {
+    } else if (op == ggml.types.GGML_OP_OPT_STEP_SGD) {
         // OPT_STEP_SGD works on src0, it does not need dst
         ggml.vulkan.context.dispatchPipeline(ctx, subctx, pipeline, &.{ src0_buf, src1_buf, src2_buf }, pcb, elements);
     } else if (use_src3) {
@@ -692,7 +692,7 @@ pub fn opF32Override(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.
 /// otherwise the filter is first transposed from [OC][IC][KD][KH][KW] to
 /// f16 [IC][KD][KH][KW][OCP] in `prealloc_x`. With split-K the partials go
 /// to `prealloc_split_k` and are reduced into dst.
-fn convHaloDispatch(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, pipeline: *ggml.vulkan.pipeline.Pipeline, pc: anytype, hp: *const ggml.vulkan.op_pipeline.ConvHaloParams, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, src0_buf: ggml.vulkan.buffer.Subbuffer, src1_buf: ggml.vulkan.buffer.Subbuffer, dst_buf: ggml.vulkan.buffer.Subbuffer, elements: [3]u32) void {
+fn convHaloDispatch(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.submit.Context, pipeline: *ggml.vulkan.pipeline.Pipeline, pc: anytype, hp: *const ggml.vulkan.op_pipeline.ConvHaloParams, src0: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor, src0_buf: ggml.vulkan.buffer.Subbuffer, src1_buf: ggml.vulkan.buffer.Subbuffer, dst_buf: ggml.vulkan.buffer.Subbuffer, elements: [3]u32) void {
     const PC = @TypeOf(pc.*);
     var out_buf = dst_buf;
     if (hp.split_k > 1) {
@@ -707,7 +707,7 @@ fn convHaloDispatch(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.s
         ggml.vulkan.context.requestDescriptorSets(ctx, ctx.device.pipeline_matmul_split_k_reduce.?, 1);
     }
     const Reduce = struct {
-        fn f(c: *ggml.vulkan.context.BackendCtx, sc: *ggml.vulkan.submit.Context, h: *const ggml.vulkan.op_pipeline.ConvHaloParams, d: *const ggml.impl.ggml_c.ggml_tensor, out: ggml.vulkan.buffer.Subbuffer, dbuf: ggml.vulkan.buffer.Subbuffer) void {
+        fn f(c: *ggml.vulkan.context.BackendCtx, sc: *ggml.vulkan.submit.Context, h: *const ggml.vulkan.op_pipeline.ConvHaloParams, d: *const ggml.types.ggml_tensor, out: ggml.vulkan.buffer.Subbuffer, dbuf: ggml.vulkan.buffer.Subbuffer) void {
             if (h.split_k > 1) {
                 ggml.vulkan.context.syncBuffers(c, sc);
                 const ne = u32Of(ggml.types.ggml_nelements(d));
@@ -728,12 +728,12 @@ fn convHaloDispatch(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.s
     const OC: u32 = if (PC == ggml.vulkan.push.Conv3d) pc.OC else pc.Cout;
     const rows = IC *% hp.KW *% hp.KH *% hp.KD;
     const ocp = (OC +% 7) & ~@as(u32, 7);
-    const size: u64 = @as(u64, rows) *% ocp *% @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
+    const size: u64 = @as(u64, rows) *% ocp *% @sizeOf(ggml.types.ggml_fp16_t);
     if (ctx.prealloc_size_x < size) {
         ctx.prealloc_size_x = size;
         ggml.vulkan.nodes.preallocateBuffers(ctx, subctx);
     }
-    const cpy = (if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32) ctx.device.pipeline_cpy_transpose_f32_f16 else ctx.device.pipeline_cpy_transpose_16).?;
+    const cpy = (if (src0.type == ggml.types.GGML_TYPE_F32) ctx.device.pipeline_cpy_transpose_f32_f16 else ctx.device.pipeline_cpy_transpose_16).?;
     ggml.vulkan.context.requestDescriptorSets(ctx, cpy, 1);
     if (ctx.prealloc_x_need_sync) ggml.vulkan.context.syncBuffers(ctx, subctx);
     var cp: ggml.vulkan.push.Unary = .{};
@@ -769,10 +769,10 @@ fn convHaloDispatch(ctx: *ggml.vulkan.context.BackendCtx, subctx: *ggml.vulkan.s
 
 /// Ports the tensor overload of `ggml_vk_use_mul_mat_vec_id`
 /// (ggml-vulkan.cpp:9278 @1579b0254).
-pub fn useMulMatVecIdTensor(dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn useMulMatVecIdTensor(dst: *const ggml.types.ggml_tensor) bool {
     const src0 = dst.src[0].*;
     const ids = dst.src[2].*;
-    return ids.ne[1] <= 8 and (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F16 or src0.type == ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 or ggml.types.ggml_is_quantized(src0.type));
+    return ids.ne[1] <= 8 and (src0.type == ggml.types.GGML_TYPE_F32 or src0.type == ggml.types.GGML_TYPE_F16 or src0.type == ggml.types.GGML_TYPE_F8_E4M3 or ggml.types.ggml_is_quantized(src0.type));
 }
 
 /// Ports `ggml_vk_use_mul_mat_vec_id` (ggml-vulkan.cpp:9284 @1579b0254).
@@ -781,14 +781,14 @@ pub fn useMulMatVecId(cgraph: *const ggml.impl.CGraph, node_idx: c_int) bool {
 }
 
 /// Ports `ggml_vk_rms_num_partials` (ggml-vulkan.cpp:12799 @1579b0254).
-pub fn rmsNumPartials(ctx: *const ggml.vulkan.context.BackendCtx, node: *const ggml.impl.ggml_c.ggml_tensor) u32 {
+pub fn rmsNumPartials(ctx: *const ggml.vulkan.context.BackendCtx, node: *const ggml.types.ggml_tensor) u32 {
     const ne = u32Of(node.ne[0]);
     const denom = ctx.device.pipeline_add_rms[0][0][0].?.wg_denoms[0];
     return ceilDiv(ne, denom);
 }
 
 /// Ports `ggml_vk_rms_partials_size` (ggml-vulkan.cpp:12806 @1579b0254).
-pub fn rmsPartialsSize(ctx: *const ggml.vulkan.context.BackendCtx, node: *const ggml.impl.ggml_c.ggml_tensor) u32 {
+pub fn rmsPartialsSize(ctx: *const ggml.vulkan.context.BackendCtx, node: *const ggml.types.ggml_tensor) u32 {
     const num_partials = rmsNumPartials(ctx, node);
     const a = ctx.device.partials_binding_alignment;
     // ROUNDUP_POW2
@@ -802,7 +802,7 @@ pub fn rmsPartialsSize(ctx: *const ggml.vulkan.context.BackendCtx, node: *const 
 ///
 /// Return: false where the C++ returns false, for an op it has no
 /// dispatch for.
-pub fn dispatchNode(ctx: *ggml.vulkan.context.BackendCtx, compute_ctx: *ggml.vulkan.submit.Context, cgraph: *ggml.impl.CGraph, node_idx: c_int, node: *ggml.impl.ggml_c.ggml_tensor, src0_: ?*ggml.impl.ggml_c.ggml_tensor, src1_: ?*ggml.impl.ggml_c.ggml_tensor, src2_: ?*ggml.impl.ggml_c.ggml_tensor, src3_: ?*ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn dispatchNode(ctx: *ggml.vulkan.context.BackendCtx, compute_ctx: *ggml.vulkan.submit.Context, cgraph: *ggml.impl.CGraph, node_idx: c_int, node: *ggml.types.ggml_tensor, src0_: ?*ggml.types.ggml_tensor, src1_: ?*ggml.types.ggml_tensor, src2_: ?*ggml.types.ggml_tensor, src3_: ?*ggml.types.ggml_tensor) bool {
     const B = ggml.vulkan.ops_basic;
     const R = ggml.vulkan.ops_reduce;
     const M = ggml.vulkan.ops_more;
@@ -810,38 +810,38 @@ pub fn dispatchNode(ctx: *ggml.vulkan.context.BackendCtx, compute_ctx: *ggml.vul
     const src0 = src0_;
     const src1 = src1_;
     switch (node.op) {
-        ggml.impl.ggml_c.GGML_OP_REPEAT, ggml.impl.ggml_c.GGML_OP_REPEAT_BACK => B.unaryDstCount(ctx, compute_ctx, src0.?, node, node.op),
-        ggml.impl.ggml_c.GGML_OP_ACC, ggml.impl.ggml_c.GGML_OP_SET => B.acc(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS => if (ctx.fused_topk_qsa) R.topkQsa(ctx, compute_ctx, cgraph, node_idx) else B.getRows(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS_BACK => B.getRowsBack(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_ADD => if (ctx.num_additional_fused_ops != 0) B.multiAdd(ctx, compute_ctx, cgraph, node_idx) else B.add(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_OUT_PROD => B.outProd(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_DIV => B.binary(ctx, compute_ctx, src0.?, src1.?, node, node.op),
-        ggml.impl.ggml_c.GGML_OP_MUL => if (ctx.num_additional_fused_ops != 0) B.snakeFused(ctx, compute_ctx, cgraph, node_idx) else B.binary(ctx, compute_ctx, src0.?, src1.?, node, ggml.impl.ggml_c.GGML_OP_MUL),
-        ggml.impl.ggml_c.GGML_OP_ADD_ID => B.addId(ctx, compute_ctx, src0.?, src1.?, src2_.?, node),
-        ggml.impl.ggml_c.GGML_OP_CONCAT => B.concat(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_UPSCALE => B.upscale(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_ARANGE, ggml.impl.ggml_c.GGML_OP_FILL => B.fillLike(ctx, compute_ctx, node, node.op),
-        ggml.impl.ggml_c.GGML_OP_SLEEP => B.sleep(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_SCALE => if (ctx.fused_hc_post_gate) {
+        ggml.types.GGML_OP_REPEAT, ggml.types.GGML_OP_REPEAT_BACK => B.unaryDstCount(ctx, compute_ctx, src0.?, node, node.op),
+        ggml.types.GGML_OP_ACC, ggml.types.GGML_OP_SET => B.acc(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_GET_ROWS => if (ctx.fused_topk_qsa) R.topkQsa(ctx, compute_ctx, cgraph, node_idx) else B.getRows(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_GET_ROWS_BACK => B.getRowsBack(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_ADD => if (ctx.num_additional_fused_ops != 0) B.multiAdd(ctx, compute_ctx, cgraph, node_idx) else B.add(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_OUT_PROD => B.outProd(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_SUB, ggml.types.GGML_OP_DIV => B.binary(ctx, compute_ctx, src0.?, src1.?, node, node.op),
+        ggml.types.GGML_OP_MUL => if (ctx.num_additional_fused_ops != 0) B.snakeFused(ctx, compute_ctx, cgraph, node_idx) else B.binary(ctx, compute_ctx, src0.?, src1.?, node, ggml.types.GGML_OP_MUL),
+        ggml.types.GGML_OP_ADD_ID => B.addId(ctx, compute_ctx, src0.?, src1.?, src2_.?, node),
+        ggml.types.GGML_OP_CONCAT => B.concat(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_UPSCALE => B.upscale(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_ARANGE, ggml.types.GGML_OP_FILL => B.fillLike(ctx, compute_ctx, node, node.op),
+        ggml.types.GGML_OP_SLEEP => B.sleep(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_SCALE => if (ctx.fused_hc_post_gate) {
             const hc_post = cgraph.nodes[@intCast(node_idx + ctx.num_additional_fused_ops)].?;
             ggml.vulkan.ops_matmul.dsv4HcPost(ctx, compute_ctx, hc_post.src[0], hc_post.src[1], hc_post.src[2], hc_post.src[3], hc_post, node);
-        } else B.unary2(ctx, compute_ctx, src0.?, node, ggml.impl.ggml_c.GGML_OP_SCALE),
-        ggml.impl.ggml_c.GGML_OP_CLAMP => B.unary2(ctx, compute_ctx, src0.?, node, node.op),
-        ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_COS, ggml.impl.ggml_c.GGML_OP_LOG => B.unaryPlain(ctx, compute_ctx, src0.?, node, node.op),
-        ggml.impl.ggml_c.GGML_OP_TRI => B.tri(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_DIAG => B.unaryDstCount(ctx, compute_ctx, src0.?, node, ggml.impl.ggml_c.GGML_OP_DIAG),
-        ggml.impl.ggml_c.GGML_OP_PAD => B.pad(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D => B.padReflect1d(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_ROLL => B.roll(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_CONT, ggml.impl.ggml_c.GGML_OP_DUP => B.cpy(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_SET_ROWS => B.setRows(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_SILU_BACK => B.siluBack(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_NORM, ggml.impl.ggml_c.GGML_OP_L2_NORM => B.normEps(ctx, compute_ctx, src0.?, node, node.op),
-        ggml.impl.ggml_c.GGML_OP_GROUP_NORM => B.groupNorm(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_RMS_NORM => M.rmsNorm(ctx, compute_ctx, cgraph, node_idx),
-        ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK => B.rmsNormBack(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_UNARY => {
+        } else B.unary2(ctx, compute_ctx, src0.?, node, ggml.types.GGML_OP_SCALE),
+        ggml.types.GGML_OP_CLAMP => B.unary2(ctx, compute_ctx, src0.?, node, node.op),
+        ggml.types.GGML_OP_SQR, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_SIN, ggml.types.GGML_OP_COS, ggml.types.GGML_OP_LOG => B.unaryPlain(ctx, compute_ctx, src0.?, node, node.op),
+        ggml.types.GGML_OP_TRI => B.tri(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_DIAG => B.unaryDstCount(ctx, compute_ctx, src0.?, node, ggml.types.GGML_OP_DIAG),
+        ggml.types.GGML_OP_PAD => B.pad(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_PAD_REFLECT_1D => B.padReflect1d(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_ROLL => B.roll(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_CPY, ggml.types.GGML_OP_CONT, ggml.types.GGML_OP_DUP => B.cpy(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_SET_ROWS => B.setRows(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_SILU_BACK => B.siluBack(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_NORM, ggml.types.GGML_OP_L2_NORM => B.normEps(ctx, compute_ctx, src0.?, node, node.op),
+        ggml.types.GGML_OP_GROUP_NORM => B.groupNorm(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_RMS_NORM => M.rmsNorm(ctx, compute_ctx, cgraph, node_idx),
+        ggml.types.GGML_OP_RMS_NORM_BACK => B.rmsNormBack(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_UNARY => {
             if (ctx.fused_topk_moe_mode != .count) {
                 R.topkMoe(ctx, compute_ctx, cgraph, node_idx);
                 return true;
@@ -851,76 +851,76 @@ pub fn dispatchNode(ctx: *ggml.vulkan.context.BackendCtx, compute_ctx: *ggml.vul
                 return true;
             }
             switch (ggml.types.ggml_get_unary_op(node)) {
-                ggml.impl.ggml_c.GGML_UNARY_OP_ELU,
-                ggml.impl.ggml_c.GGML_UNARY_OP_EXP,
-                ggml.impl.ggml_c.GGML_UNARY_OP_EXPM1,
-                ggml.impl.ggml_c.GGML_UNARY_OP_SILU,
-                ggml.impl.ggml_c.GGML_UNARY_OP_GELU,
-                ggml.impl.ggml_c.GGML_UNARY_OP_GELU_ERF,
-                ggml.impl.ggml_c.GGML_UNARY_OP_GELU_QUICK,
-                ggml.impl.ggml_c.GGML_UNARY_OP_RELU,
-                ggml.impl.ggml_c.GGML_UNARY_OP_NEG,
-                ggml.impl.ggml_c.GGML_UNARY_OP_TANH,
-                ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID,
-                ggml.impl.ggml_c.GGML_UNARY_OP_HARDSIGMOID,
-                ggml.impl.ggml_c.GGML_UNARY_OP_HARDSWISH,
-                ggml.impl.ggml_c.GGML_UNARY_OP_ABS,
-                ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS,
-                ggml.impl.ggml_c.GGML_UNARY_OP_STEP,
-                ggml.impl.ggml_c.GGML_UNARY_OP_ROUND,
-                ggml.impl.ggml_c.GGML_UNARY_OP_CEIL,
-                ggml.impl.ggml_c.GGML_UNARY_OP_FLOOR,
-                ggml.impl.ggml_c.GGML_UNARY_OP_TRUNC,
-                ggml.impl.ggml_c.GGML_UNARY_OP_SGN,
-                => B.unaryPlain(ctx, compute_ctx, src0.?, node, ggml.impl.ggml_c.GGML_OP_UNARY),
-                ggml.impl.ggml_c.GGML_UNARY_OP_XIELU => B.xielu(ctx, compute_ctx, src0.?, node),
+                ggml.types.GGML_UNARY_OP_ELU,
+                ggml.types.GGML_UNARY_OP_EXP,
+                ggml.types.GGML_UNARY_OP_EXPM1,
+                ggml.types.GGML_UNARY_OP_SILU,
+                ggml.types.GGML_UNARY_OP_GELU,
+                ggml.types.GGML_UNARY_OP_GELU_ERF,
+                ggml.types.GGML_UNARY_OP_GELU_QUICK,
+                ggml.types.GGML_UNARY_OP_RELU,
+                ggml.types.GGML_UNARY_OP_NEG,
+                ggml.types.GGML_UNARY_OP_TANH,
+                ggml.types.GGML_UNARY_OP_SIGMOID,
+                ggml.types.GGML_UNARY_OP_HARDSIGMOID,
+                ggml.types.GGML_UNARY_OP_HARDSWISH,
+                ggml.types.GGML_UNARY_OP_ABS,
+                ggml.types.GGML_UNARY_OP_SOFTPLUS,
+                ggml.types.GGML_UNARY_OP_STEP,
+                ggml.types.GGML_UNARY_OP_ROUND,
+                ggml.types.GGML_UNARY_OP_CEIL,
+                ggml.types.GGML_UNARY_OP_FLOOR,
+                ggml.types.GGML_UNARY_OP_TRUNC,
+                ggml.types.GGML_UNARY_OP_SGN,
+                => B.unaryPlain(ctx, compute_ctx, src0.?, node, ggml.types.GGML_OP_UNARY),
+                ggml.types.GGML_UNARY_OP_XIELU => B.xielu(ctx, compute_ctx, src0.?, node),
                 else => return false,
             }
         },
-        ggml.impl.ggml_c.GGML_OP_GLU => switch (ggml.types.ggml_get_glu_op(node)) {
-            ggml.impl.ggml_c.GGML_GLU_OP_GEGLU, ggml.impl.ggml_c.GGML_GLU_OP_REGLU, ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU, ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_OAI, ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_ERF, ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_QUICK, ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_CLAMP => B.glu(ctx, compute_ctx, src0.?, src1, node),
+        ggml.types.GGML_OP_GLU => switch (ggml.types.ggml_get_glu_op(node)) {
+            ggml.types.GGML_GLU_OP_GEGLU, ggml.types.GGML_GLU_OP_REGLU, ggml.types.GGML_GLU_OP_SWIGLU, ggml.types.GGML_GLU_OP_SWIGLU_OAI, ggml.types.GGML_GLU_OP_GEGLU_ERF, ggml.types.GGML_GLU_OP_GEGLU_QUICK, ggml.types.GGML_GLU_OP_SWIGLU_CLAMP => B.glu(ctx, compute_ctx, src0.?, src1, node),
             else => return false,
         },
-        ggml.impl.ggml_c.GGML_OP_SOFT_MAX => if (ctx.fused_topk_moe_mode != .count) R.topkMoe(ctx, compute_ctx, cgraph, node_idx) else R.softMax(ctx, compute_ctx, src0.?, src1, src2_, node),
-        ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK => R.softMaxBack(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_ROPE => R.rope(ctx, compute_ctx, cgraph, node_idx, false),
-        ggml.impl.ggml_c.GGML_OP_ROPE_BACK => R.rope(ctx, compute_ctx, cgraph, node_idx, true),
-        ggml.impl.ggml_c.GGML_OP_ARGSORT => if (ctx.fused_topk_moe_mode != .count) R.topkMoe(ctx, compute_ctx, cgraph, node_idx) else R.argsort(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_TOP_K => R.topk(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_SUM, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_MEAN => R.sumRows(ctx, compute_ctx, src0.?, node, node.op),
-        ggml.impl.ggml_c.GGML_OP_CUMSUM => R.cumsum(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_COMB => ggml.vulkan.ops_matmul.dsv4HcComb(ctx, compute_ctx, src0.?, src1.?, src2_.?, node),
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_PRE => ggml.vulkan.ops_matmul.dsv4HcPre(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_DSV4_HC_POST => ggml.vulkan.ops_matmul.dsv4HcPost(ctx, compute_ctx, src0.?, src1.?, src2_.?, src3_, node, null),
-        ggml.impl.ggml_c.GGML_OP_ARGMAX => R.argmax(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS => R.crossEntropyLoss(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS_BACK => R.crossEntropyLossBack(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL => R.countEqual(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_SOLVE_TRI => R.solveTri(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_IM2COL => V.im2col(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_IM2COL_3D => V.im2col3d(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING => V.timestepEmbedding(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_COL2IM_1D => V.col2im1d(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D => V.convTranspose1d(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_POOL_1D => V.pool1d(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_POOL_2D => V.pool2d(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_CONV_2D, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D => V.conv2d(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_CONV_3D => V.conv3d(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_CONV_2D_DW => V.conv2dDw(ctx, compute_ctx, src0.?, src1.?, node),
-        ggml.impl.ggml_c.GGML_OP_LEAKY_RELU => V.leakyRelu(ctx, compute_ctx, src0.?, node),
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT => ggml.vulkan.ops_matmul.mulMat(ctx, compute_ctx, cgraph, node_idx),
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID => ggml.vulkan.ops_matmul_id.mulMatId(ctx, compute_ctx, cgraph, node_idx),
-        ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT => ggml.vulkan.ops_flash_attn.flashAttn(ctx, compute_ctx, src0.?, src1.?, src2_.?, src3_, node.src[4], node),
-        ggml.impl.ggml_c.GGML_OP_RWKV_WKV6 => M.rwkvWkv(ctx, compute_ctx, node, 6),
-        ggml.impl.ggml_c.GGML_OP_RWKV_WKV7 => M.rwkvWkv(ctx, compute_ctx, node, 7),
-        ggml.impl.ggml_c.GGML_OP_GATED_LINEAR_ATTN => M.gatedLinearAttn(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER => M.lightningIndexer(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_TOP_K_MASK => ggml.vulkan.ops_matmul.topKMask(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET => M.gatedDeltaNet(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_SSM_SCAN => M.ssmScan(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_SSM_CONV => M.ssmConv(ctx, compute_ctx, cgraph, node_idx),
-        ggml.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW => M.optStepAdamw(ctx, compute_ctx, node),
-        ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD => M.optStepSgd(ctx, compute_ctx, src0.?, src1.?, src2_.?, node),
+        ggml.types.GGML_OP_SOFT_MAX => if (ctx.fused_topk_moe_mode != .count) R.topkMoe(ctx, compute_ctx, cgraph, node_idx) else R.softMax(ctx, compute_ctx, src0.?, src1, src2_, node),
+        ggml.types.GGML_OP_SOFT_MAX_BACK => R.softMaxBack(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_ROPE => R.rope(ctx, compute_ctx, cgraph, node_idx, false),
+        ggml.types.GGML_OP_ROPE_BACK => R.rope(ctx, compute_ctx, cgraph, node_idx, true),
+        ggml.types.GGML_OP_ARGSORT => if (ctx.fused_topk_moe_mode != .count) R.topkMoe(ctx, compute_ctx, cgraph, node_idx) else R.argsort(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_TOP_K => R.topk(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_SUM, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_MEAN => R.sumRows(ctx, compute_ctx, src0.?, node, node.op),
+        ggml.types.GGML_OP_CUMSUM => R.cumsum(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_DSV4_HC_COMB => ggml.vulkan.ops_matmul.dsv4HcComb(ctx, compute_ctx, src0.?, src1.?, src2_.?, node),
+        ggml.types.GGML_OP_DSV4_HC_PRE => ggml.vulkan.ops_matmul.dsv4HcPre(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_DSV4_HC_POST => ggml.vulkan.ops_matmul.dsv4HcPost(ctx, compute_ctx, src0.?, src1.?, src2_.?, src3_, node, null),
+        ggml.types.GGML_OP_ARGMAX => R.argmax(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_CROSS_ENTROPY_LOSS => R.crossEntropyLoss(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_CROSS_ENTROPY_LOSS_BACK => R.crossEntropyLossBack(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_COUNT_EQUAL => R.countEqual(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_SOLVE_TRI => R.solveTri(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_IM2COL => V.im2col(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_IM2COL_3D => V.im2col3d(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_TIMESTEP_EMBEDDING => V.timestepEmbedding(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_COL2IM_1D => V.col2im1d(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_CONV_TRANSPOSE_1D => V.convTranspose1d(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_POOL_1D => V.pool1d(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_POOL_2D => V.pool2d(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_CONV_2D, ggml.types.GGML_OP_CONV_TRANSPOSE_2D => V.conv2d(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_CONV_3D => V.conv3d(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_CONV_2D_DW => V.conv2dDw(ctx, compute_ctx, src0.?, src1.?, node),
+        ggml.types.GGML_OP_LEAKY_RELU => V.leakyRelu(ctx, compute_ctx, src0.?, node),
+        ggml.types.GGML_OP_MUL_MAT => ggml.vulkan.ops_matmul.mulMat(ctx, compute_ctx, cgraph, node_idx),
+        ggml.types.GGML_OP_MUL_MAT_ID => ggml.vulkan.ops_matmul_id.mulMatId(ctx, compute_ctx, cgraph, node_idx),
+        ggml.types.GGML_OP_FLASH_ATTN_EXT => ggml.vulkan.ops_flash_attn.flashAttn(ctx, compute_ctx, src0.?, src1.?, src2_.?, src3_, node.src[4], node),
+        ggml.types.GGML_OP_RWKV_WKV6 => M.rwkvWkv(ctx, compute_ctx, node, 6),
+        ggml.types.GGML_OP_RWKV_WKV7 => M.rwkvWkv(ctx, compute_ctx, node, 7),
+        ggml.types.GGML_OP_GATED_LINEAR_ATTN => M.gatedLinearAttn(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_LIGHTNING_INDEXER => M.lightningIndexer(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_TOP_K_MASK => ggml.vulkan.ops_matmul.topKMask(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_GATED_DELTA_NET => M.gatedDeltaNet(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_SSM_SCAN => M.ssmScan(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_SSM_CONV => M.ssmConv(ctx, compute_ctx, cgraph, node_idx),
+        ggml.types.GGML_OP_OPT_STEP_ADAMW => M.optStepAdamw(ctx, compute_ctx, node),
+        ggml.types.GGML_OP_OPT_STEP_SGD => M.optStepSgd(ctx, compute_ctx, src0.?, src1.?, src2_.?, node),
         else => return false,
     }
     return true;

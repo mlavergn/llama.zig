@@ -74,7 +74,7 @@ pub fn mulMatVecMaxCols(device: *const ggml.vulkan.device.Device) u32 {
 pub fn gatedDeltaNetShmemSize(v: u32, coopmat2: bool, replay: bool) u32 {
     const C: u32 = 16;
     const LDP: u32 = ggml.vulkan.device.gdn_cm_ldp;
-    const bf16_size: u32 = @sizeOf(ggml.impl.ggml_c.ggml_bf16_t);
+    const bf16_size: u32 = @sizeOf(ggml.types.ggml_bf16_t);
     const gmem_mirror = !coopmat2 and v == 128;
 
     const qk = 4 * C * LDP * bf16_size;
@@ -111,7 +111,7 @@ pub fn ssmScanCm2ShmemSize(d_state: u32) u32 {
     const T = ssm_cm2_t;
     const rows = ssm_cm2_rows;
     const pad = ssm_cm2_pad;
-    const f16_size: u32 = @sizeOf(ggml.impl.ggml_c.ggml_fp16_t);
+    const f16_size: u32 = @sizeOf(ggml.types.ggml_fp16_t);
 
     const c_b = 2 * T * (d_state + pad) * f16_size;
     const s_ = rows * (d_state + pad) * f16_size;
@@ -159,18 +159,18 @@ pub fn ssmScanPrefillShmemSize(comptime d_state: u32) u32 {
 
 /// Ports `ggml_vk_matmul_shmem_support` (ggml-vulkan.cpp:1817 @1579b0254):
 /// whether a float matmul tile fits in shared memory.
-pub fn matmulShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.impl.ggml_c.ggml_type) bool {
+pub fn matmulShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.types.ggml_type) bool {
     const lut_size: u32 = switch (src0_type) {
         // Regular matmul uses the compact uint16_t IQ1 grid.
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S, ggml.impl.ggml_c.GGML_TYPE_IQ1_M => 2 * 2048,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS => 8 * 256,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS => 8 * 512,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S => 8 * 1024,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS => 4 * 256,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S => 4 * 512,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, ggml.impl.ggml_c.GGML_TYPE_MXFP4 => 4 * 16,
+        ggml.types.GGML_TYPE_IQ1_S, ggml.types.GGML_TYPE_IQ1_M => 2 * 2048,
+        ggml.types.GGML_TYPE_IQ2_XXS => 8 * 256,
+        ggml.types.GGML_TYPE_IQ2_XS => 8 * 512,
+        ggml.types.GGML_TYPE_IQ2_S => 8 * 1024,
+        ggml.types.GGML_TYPE_IQ3_XXS => 4 * 256,
+        ggml.types.GGML_TYPE_IQ3_S => 4 * 512,
+        ggml.types.GGML_TYPE_IQ4_NL, ggml.types.GGML_TYPE_IQ4_XS, ggml.types.GGML_TYPE_MXFP4 => 4 * 16,
         // Same kvalues budget as MXFP4 plus ue4m3_fp32_lut[256] (types.glsl, DATA_A_NVFP4).
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => 4 * 16 + 256 * @sizeOf(f32),
+        ggml.types.GGML_TYPE_NVFP4 => 4 * 16 + 256 * @sizeOf(f32),
         else => 0,
     };
 
@@ -178,7 +178,7 @@ pub fn matmulShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Ti
     const intel_shmem_stride_pad_zero = device.vendor_id == ggml.vulkan.common.vendor_id.intel and device.coopmat_support and
         device.driver_id == ggml.vulkan.common.vulkan_c.VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS;
     const bank_conflict_offset: u32 = if (intel_shmem_stride_pad_zero) 0 else if (device.coopmat_support) 8 else 1;
-    const type_size: u32 = if (device.fp16) @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) else @sizeOf(f32);
+    const type_size: u32 = if (device.fp16) @sizeOf(ggml.types.ggml_fp16_t) else @sizeOf(f32);
     const warps = warptile.at(0) / warptile.at(10);
 
     const load_bufs = (warptile.at(1) + warptile.at(2)) * (warptile.at(3) + bank_conflict_offset) * type_size;
@@ -198,7 +198,7 @@ pub fn mmqUseSudot(device: *const ggml.vulkan.device.Device) bool {
 
 /// Ports `ggml_vk_matmul_int_shmem_support` (ggml-vulkan.cpp:1881 @1579b0254):
 /// the same question for the q8_1 integer-dot matmul's layout.
-pub fn matmulIntShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.impl.ggml_c.ggml_type) bool {
+pub fn matmulIntShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.types.ggml_type) bool {
     // FLOAT_TYPE in the shader is float16_t with fp16 support, otherwise float.
     const fp_size: u32 = if (device.fp16) 2 else 4;
     const fp_align = fp_size;
@@ -220,26 +220,26 @@ pub fn matmulIntShmemSupport(device: *const ggml.vulkan.device.Device, warptile:
     }.f;
 
     const block_a_size: u32 = switch (src0_type) {
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0 => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0 => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1 => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0 => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = 4, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1 => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = 4, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0 => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4 => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K => std430Size(&.{ .{ .size = 8, .@"align" = 4 }, .{ .size = 2, .@"align" = 2 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K, ggml.impl.ggml_c.GGML_TYPE_Q4_K => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_Q6_K => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
+        ggml.types.GGML_TYPE_Q2_0 => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
+        ggml.types.GGML_TYPE_Q4_0 => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
+        ggml.types.GGML_TYPE_Q4_1 => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
+        ggml.types.GGML_TYPE_Q5_0 => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = 4, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
+        ggml.types.GGML_TYPE_Q5_1 => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = 4, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
+        ggml.types.GGML_TYPE_Q8_0 => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
+        ggml.types.GGML_TYPE_IQ4_XS => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
+        ggml.types.GGML_TYPE_MXFP4 => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
+        ggml.types.GGML_TYPE_IQ4_NL => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
+        ggml.types.GGML_TYPE_NVFP4 => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
+        ggml.types.GGML_TYPE_Q2_K => std430Size(&.{ .{ .size = 8, .@"align" = 4 }, .{ .size = 2, .@"align" = 2 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
+        ggml.types.GGML_TYPE_Q3_K, ggml.types.GGML_TYPE_Q4_K => std430Size(&.{ .{ .size = 16, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
+        ggml.types.GGML_TYPE_Q5_K, ggml.types.GGML_TYPE_Q6_K => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } }),
+        ggml.types.GGML_TYPE_IQ3_S => std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp_size, .@"align" = fp_align } }),
         else => return false,
     };
 
     // IQ3_S also copies its 512-entry grid into shared memory (types.glsl,
     // init_iq_shmem).
-    const lut_size: u32 = if (src0_type == ggml.impl.ggml_c.GGML_TYPE_IQ3_S) 4 * 512 else 0;
+    const lut_size: u32 = if (src0_type == ggml.types.GGML_TYPE_IQ3_S) 4 * 512 else 0;
 
     // block_b_cache: { int32_t qs[8]; FLOAT_TYPEV2 ds; }
     const block_b_size = std430Size(&.{ .{ .size = 32, .@"align" = 4 }, .{ .size = fp2_size, .@"align" = fp2_align } });
@@ -254,8 +254,8 @@ pub fn matmulIntShmemSupport(device: *const ggml.vulkan.device.Device, warptile:
     const mmid_row_ids: u32 = if (mul_mat_id) BN * 2 * @sizeOf(u16) else 0;
 
     // Signed quants declare buf_b_qsum: 2 int32_t per B block with MMQ_SUDOT, a single int32_t without
-    const b_sums = src0_type == ggml.impl.ggml_c.GGML_TYPE_Q8_0 or src0_type == ggml.impl.ggml_c.GGML_TYPE_MXFP4 or src0_type == ggml.impl.ggml_c.GGML_TYPE_IQ4_XS or
-        src0_type == ggml.impl.ggml_c.GGML_TYPE_IQ3_S or src0_type == ggml.impl.ggml_c.GGML_TYPE_Q3_K or src0_type == ggml.impl.ggml_c.GGML_TYPE_Q6_K;
+    const b_sums = src0_type == ggml.types.GGML_TYPE_Q8_0 or src0_type == ggml.types.GGML_TYPE_MXFP4 or src0_type == ggml.types.GGML_TYPE_IQ4_XS or
+        src0_type == ggml.types.GGML_TYPE_IQ3_S or src0_type == ggml.types.GGML_TYPE_Q3_K or src0_type == ggml.types.GGML_TYPE_Q6_K;
     const qsum_size: u32 = if (!b_sums) 0 else if (mmqUseSudot(device)) BN * BK_STEP * 2 * 4 else 4;
 
     const total_size = buf_a_size + buf_b_size + mmid_row_ids + lut_size + qsum_size;
@@ -265,16 +265,16 @@ pub fn matmulIntShmemSupport(device: *const ggml.vulkan.device.Device, warptile:
 /// Ports `ggml_vk_matmul_cm1_int_shmem_support` (ggml-vulkan.cpp:1951 @1579b0254):
 /// the same question for the coopmat1 integer-dot matmul (`mul_mmq_cm1.comp`),
 /// whose tiles stage packed q8 quants and per-block scales.
-pub fn matmulCm1IntShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.impl.ggml_c.ggml_type) bool {
+pub fn matmulCm1IntShmemSupport(device: *const ggml.vulkan.device.Device, warptile: Tile, mul_mat_id: bool, src0_type: ggml.types.ggml_type) bool {
     var kscales2 = false; // two scale sets per block
     var has_dm = false; // d+m as vec2 + b-side sum
     var has_kvalues = false;
     switch (src0_type) {
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0, ggml.impl.ggml_c.GGML_TYPE_Q5_0, ggml.impl.ggml_c.GGML_TYPE_Q8_0 => {},
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1, ggml.impl.ggml_c.GGML_TYPE_Q5_1, ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_Q5_K => has_dm = true,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, ggml.impl.ggml_c.GGML_TYPE_MXFP4 => has_kvalues = true,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K, ggml.impl.ggml_c.GGML_TYPE_Q6_K => kscales2 = true,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => {
+        ggml.types.GGML_TYPE_Q4_0, ggml.types.GGML_TYPE_Q5_0, ggml.types.GGML_TYPE_Q8_0 => {},
+        ggml.types.GGML_TYPE_Q4_1, ggml.types.GGML_TYPE_Q5_1, ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_Q5_K => has_dm = true,
+        ggml.types.GGML_TYPE_IQ4_NL, ggml.types.GGML_TYPE_IQ4_XS, ggml.types.GGML_TYPE_MXFP4 => has_kvalues = true,
+        ggml.types.GGML_TYPE_Q3_K, ggml.types.GGML_TYPE_Q6_K => kscales2 = true,
+        ggml.types.GGML_TYPE_NVFP4 => {
             kscales2 = true;
             has_kvalues = true;
         },
@@ -303,7 +303,7 @@ pub fn matmulCm1IntShmemSupport(device: *const ggml.vulkan.device.Device, warpti
     if (has_kvalues) {
         total +%= 16 * @sizeOf(i8); // cm1_kvalues[16]
     }
-    if (src0_type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and !device.ocp_fp4) {
+    if (src0_type == ggml.types.GGML_TYPE_NVFP4 and !device.ocp_fp4) {
         total +%= 256 * @sizeOf(f32); // ue4m3_fp32_lut[256]
     }
     if (mul_mat_id) {
@@ -316,8 +316,8 @@ pub fn matmulCm1IntShmemSupport(device: *const ggml.vulkan.device.Device, warpti
 /// Ports `fa_block_bytes` (ggml-vulkan.cpp:1529 @1579b0254): bytes per
 /// buffer block for the FaBlockBytesK/V spec constants. F32 is fed as a
 /// vec4 "block" of 4 floats, everything else uses its ggml block size.
-fn faBlockBytes(t: ggml.impl.ggml_c.ggml_type) u32 {
-    if (t == ggml.impl.ggml_c.GGML_TYPE_F32) return 16;
+fn faBlockBytes(t: ggml.types.ggml_type) u32 {
+    if (t == ggml.types.GGML_TYPE_F32) return 16;
     return @intCast(ggml.types.ggml_type_size(t));
 }
 
@@ -346,19 +346,19 @@ pub fn faSpecConstants(state: ggml.vulkan.device.FaPipelineState) Tile {
 }
 
 /// Ports `ggml_vk_fa_type_needs_shmem` (ggml-vulkan.cpp:2055 @1579b0254).
-fn faTypeNeedsShmem(t: ggml.impl.ggml_c.ggml_type) bool {
-    return t == ggml.impl.ggml_c.GGML_TYPE_IQ4_NL;
+fn faTypeNeedsShmem(t: ggml.types.ggml_type) bool {
+    return t == ggml.types.GGML_TYPE_IQ4_NL;
 }
 
 /// Ports `ggml_vk_fa_scalar_uses_mmq` (ggml-vulkan.cpp:2064 @1579b0254):
 /// whether scalar flash attention takes the integer-dot path.
-pub fn faScalarUsesMmq(device: *const ggml.vulkan.device.Device, k_type: ggml.impl.ggml_c.ggml_type, v_type: ggml.impl.ggml_c.ggml_type) bool {
+pub fn faScalarUsesMmq(device: *const ggml.vulkan.device.Device, k_type: ggml.types.ggml_type, v_type: ggml.types.ggml_type) bool {
     if (comptime !ggml.vulkan.instance.glslc.integer_dot) return false;
     return device.integer_dot_product and device.integer_dot_signed and device.subgroup_clustered and
         !faTypeNeedsShmem(v_type) and
-        (k_type == ggml.impl.ggml_c.GGML_TYPE_Q4_0 or k_type == ggml.impl.ggml_c.GGML_TYPE_Q4_1 or
-            k_type == ggml.impl.ggml_c.GGML_TYPE_Q5_0 or k_type == ggml.impl.ggml_c.GGML_TYPE_Q5_1 or
-            k_type == ggml.impl.ggml_c.GGML_TYPE_Q8_0);
+        (k_type == ggml.types.GGML_TYPE_Q4_0 or k_type == ggml.types.GGML_TYPE_Q4_1 or
+            k_type == ggml.types.GGML_TYPE_Q5_0 or k_type == ggml.types.GGML_TYPE_Q5_1 or
+            k_type == ggml.types.GGML_TYPE_Q8_0);
 }
 
 /// One `ggml_vk_create_pipeline` call's arguments, after the name.
@@ -514,7 +514,7 @@ fn mulMmSpec(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: b
 
 /// `ggml_vk_mul_mm_spec_quant` (ggml-vulkan.cpp:2643 @1579b0254): as
 /// `mulMmSpec`, with the A type the unified quant shader decodes.
-fn mulMmSpecQuant(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: bool, ty: ggml.impl.ggml_c.ggml_type) Tile {
+fn mulMmSpecQuant(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: bool, ty: ggml.types.ggml_type) Tile {
     var spec = spec_in;
     spec.push_(@intFromBool(aligned)); // constantID=11: ALIGNED
     spec.push_(@intCast(ty)); // constantID=12: MmTypeA
@@ -530,7 +530,7 @@ fn mulMmSpecQuant(device: *const ggml.vulkan.device.Device, spec_in: Tile, align
 /// `ggml_vk_mul_mm_cm2_spec` (ggml-vulkan.cpp:2821 @1579b0254): ALIGNED and
 /// the subgroup size, then for the unified quant shader the A type and its
 /// block size.
-fn mulMmCm2Spec(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: bool, ty: ?ggml.impl.ggml_c.ggml_type) Tile {
+fn mulMmCm2Spec(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned: bool, ty: ?ggml.types.ggml_type) Tile {
     var spec = spec_in;
     spec.push_(@intFromBool(aligned)); // ALIGNED
     spec.push_(device.subgroup_size); // subgroup_size
@@ -544,9 +544,9 @@ fn mulMmCm2Spec(device: *const ggml.vulkan.device.Device, spec_in: Tile, aligned
 /// The C++'s `spec_fn_t`: which of the spec-constant lambdas a family uses.
 const SpecFn = union(enum) {
     mm,
-    mm_quant: ggml.impl.ggml_c.ggml_type,
+    mm_quant: ggml.types.ggml_type,
     cm2,
-    cm2_quant: ggml.impl.ggml_c.ggml_type,
+    cm2_quant: ggml.types.ggml_type,
     identity,
     /// `sg_create_mmq`'s: the warptile, then constant_id 11, MMQ_SUDOT.
     mmq,
@@ -604,7 +604,7 @@ fn tcOf(t: *const Tiles, comptime warptile: []const u8, comptime wg: []const u8)
 
 /// The `filter_tc` lambda (ggml-vulkan.cpp:2750 @1579b0254): the configs
 /// whose size the device enables for `ty`, and every narrow-N tile.
-fn filterTc(device: *const ggml.vulkan.device.Device, configs: TileConfigs, ty: ggml.impl.ggml_c.ggml_type, is_id: bool, is_int: bool) TileConfigs {
+fn filterTc(device: *const ggml.vulkan.device.Device, configs: TileConfigs, ty: ggml.types.ggml_type, is_id: bool, is_int: bool) TileConfigs {
     const i: usize = @intCast(ty);
     var enabled: [3]bool = undefined;
     if (is_int) {
@@ -704,39 +704,39 @@ fn createMmPipelines(w: *Walk, mm_key: ggml.vulkan.pipeline.MatmulPipelineKey, t
 
 /// Ports `non_lut_quant_types` (ggml-vulkan.cpp:2654 @1579b0254): the types
 /// the unified quant matmul shader decodes, selected by `MmTypeA`.
-const non_lut_quant_types = [_]ggml.impl.ggml_c.ggml_type{
-    ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_0, ggml.impl.ggml_c.GGML_TYPE_Q4_0, ggml.impl.ggml_c.GGML_TYPE_Q4_1, ggml.impl.ggml_c.GGML_TYPE_Q5_0, ggml.impl.ggml_c.GGML_TYPE_Q5_1,  ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-    ggml.impl.ggml_c.GGML_TYPE_Q2_K, ggml.impl.ggml_c.GGML_TYPE_Q3_K, ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_Q6_K, ggml.impl.ggml_c.GGML_TYPE_TQ1_0, ggml.impl.ggml_c.GGML_TYPE_TQ2_0,
+const non_lut_quant_types = [_]ggml.types.ggml_type{
+    ggml.types.GGML_TYPE_Q1_0, ggml.types.GGML_TYPE_Q2_0, ggml.types.GGML_TYPE_Q4_0, ggml.types.GGML_TYPE_Q4_1, ggml.types.GGML_TYPE_Q5_0, ggml.types.GGML_TYPE_Q5_1,  ggml.types.GGML_TYPE_Q8_0,
+    ggml.types.GGML_TYPE_Q2_K, ggml.types.GGML_TYPE_Q3_K, ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_Q5_K, ggml.types.GGML_TYPE_Q6_K, ggml.types.GGML_TYPE_TQ1_0, ggml.types.GGML_TYPE_TQ2_0,
 };
 
 /// A type and its shader-name fragment.
-const MmRow = struct { ty: ggml.impl.ggml_c.ggml_type, frag: []const u8 };
+const MmRow = struct { ty: ggml.types.ggml_type, frag: []const u8 };
 
 /// Ports `FOR_EACH_LUT_TYPE_NONFP4` (ggml-vulkan.cpp:2659 @1579b0254): the
 /// lookup-table types, each with its own shader.
 const lut_nonfp4_rows = [_]MmRow{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_S, .frag = "iq1_s" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_M, .frag = "iq1_m" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS, .frag = "iq2_xxs" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_XS, .frag = "iq2_xs" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_S, .frag = "iq2_s" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS, .frag = "iq3_xxs" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ3_S, .frag = "iq3_s" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, .frag = "iq4_xs" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, .frag = "iq4_nl" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ1_S, .frag = "iq1_s" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ1_M, .frag = "iq1_m" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_XXS, .frag = "iq2_xxs" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_XS, .frag = "iq2_xs" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_S, .frag = "iq2_s" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ3_XXS, .frag = "iq3_xxs" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ3_S, .frag = "iq3_s" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_XS, .frag = "iq4_xs" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_NL, .frag = "iq4_nl" },
 };
 
 /// Ports `FOR_EACH_LUT_FP4_TYPE` (ggml-vulkan.cpp:2669 @1579b0254): the fp4
 /// lookup-table types, which have an `_ocp` variant on coopmat paths.
 const lut_fp4_rows = [_]MmRow{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_MXFP4, .frag = "mxfp4" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_NVFP4, .frag = "nvfp4" },
+    .{ .ty = ggml.types.GGML_TYPE_MXFP4, .frag = "mxfp4" },
+    .{ .ty = ggml.types.GGML_TYPE_NVFP4, .frag = "nvfp4" },
 };
 
 /// The F8_E4M3 matmuls, spelled out after the LUT rows in each walk with
 /// the same shape as one of them.
 const f8_e4m3_rows = [_]MmRow{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, .frag = "f8_e4m3" },
+    .{ .ty = ggml.types.GGML_TYPE_F8_E4M3, .frag = "f8_e4m3" },
 };
 
 /// `FOR_EACH_LUT_TYPE`: both lists.
@@ -744,21 +744,21 @@ const lut_rows = lut_nonfp4_rows ++ lut_fp4_rows;
 
 /// The integer-dot (q8_1) matmul rows, and whether each takes the K-quant
 /// tiles.
-const mmq_rows = [_]struct { ty: ggml.impl.ggml_c.ggml_type, frag: []const u8, k: bool = false }{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_0, .frag = "q2_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_0, .frag = "q4_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_1, .frag = "q4_1" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_0, .frag = "q5_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_1, .frag = "q5_1" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q8_0, .frag = "q8_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_MXFP4, .frag = "mxfp4" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, .frag = "iq4_xs" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_K, .frag = "q2_k", .k = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q3_K, .frag = "q3_k", .k = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_K, .frag = "q4_k", .k = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_K, .frag = "q5_k", .k = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q6_K, .frag = "q6_k", .k = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ3_S, .frag = "iq3_s", .k = true },
+const mmq_rows = [_]struct { ty: ggml.types.ggml_type, frag: []const u8, k: bool = false }{
+    .{ .ty = ggml.types.GGML_TYPE_Q2_0, .frag = "q2_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_0, .frag = "q4_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_1, .frag = "q4_1" },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_0, .frag = "q5_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_1, .frag = "q5_1" },
+    .{ .ty = ggml.types.GGML_TYPE_Q8_0, .frag = "q8_0" },
+    .{ .ty = ggml.types.GGML_TYPE_MXFP4, .frag = "mxfp4" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_XS, .frag = "iq4_xs" },
+    .{ .ty = ggml.types.GGML_TYPE_Q2_K, .frag = "q2_k", .k = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q3_K, .frag = "q3_k", .k = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_K, .frag = "q4_k", .k = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_K, .frag = "q5_k", .k = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q6_K, .frag = "q6_k", .k = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ3_S, .frag = "iq3_s", .k = true },
 };
 
 fn ocp(device: *const ggml.vulkan.device.Device) bool {
@@ -1010,8 +1010,8 @@ pub fn loadShaders(device: *ggml.vulkan.device.Device, requested: ?*ggml.vulkan.
         const use_cm1_int = device.coopmat_int_support and
             (device.architecture == .amd_rdna3 or device.architecture == .amd_rdna4);
 
-        for (0..ggml.impl.ggml_c.GGML_TYPE_COUNT) |i| {
-            const ty: ggml.impl.ggml_c.ggml_type = @intCast(i);
+        for (0..ggml.types.GGML_TYPE_COUNT) |i| {
+            const ty: ggml.types.ggml_type = @intCast(i);
             // Disable medium and large matrix multiplication if not enough
             // shared memory is available; throw if not enough for any.
             if (!matmulShmemSupport(device, t.s_warptile_mmq, false, ty)) {
@@ -1040,10 +1040,10 @@ pub fn loadShaders(device: *ggml.vulkan.device.Device, requested: ?*ggml.vulkan.
             // and IQ3_S use the _int_k warptiles, others use _int. cm1
             // splits k-tiles on the KSCALES==2 types and shares tiles
             // between dense/id.
-            const is_k_quant = ty == ggml.impl.ggml_c.GGML_TYPE_Q2_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q3_K or
-                ty == ggml.impl.ggml_c.GGML_TYPE_Q4_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q5_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q6_K or
-                ty == ggml.impl.ggml_c.GGML_TYPE_IQ3_S;
-            const cm1_k_tile = ty == ggml.impl.ggml_c.GGML_TYPE_Q3_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q6_K or ty == ggml.impl.ggml_c.GGML_TYPE_NVFP4;
+            const is_k_quant = ty == ggml.types.GGML_TYPE_Q2_K or ty == ggml.types.GGML_TYPE_Q3_K or
+                ty == ggml.types.GGML_TYPE_Q4_K or ty == ggml.types.GGML_TYPE_Q5_K or ty == ggml.types.GGML_TYPE_Q6_K or
+                ty == ggml.types.GGML_TYPE_IQ3_S;
+            const cm1_k_tile = ty == ggml.types.GGML_TYPE_Q3_K or ty == ggml.types.GGML_TYPE_Q6_K or ty == ggml.types.GGML_TYPE_NVFP4;
 
             const cm1_s = if (cm1_k_tile) t.s_warptile_mmq_cm1_int_k else t.s_warptile_mmq_cm1_int;
             const cm1_m = if (cm1_k_tile) t.m_warptile_mmq_cm1_int_k else t.m_warptile_mmq_cm1_int;
@@ -1056,7 +1056,7 @@ pub fn loadShaders(device: *ggml.vulkan.device.Device, requested: ?*ggml.vulkan.
             const l_intid = if (use_cm1_int) cm1_l else if (is_k_quant) t.l_warptile_mmqid_int_k else t.l_warptile_mmqid_int;
 
             const intShmemSupport = struct {
-                fn f(dev: *const ggml.vulkan.device.Device, cm1: bool, wt: Tile, id: bool, tt: ggml.impl.ggml_c.ggml_type) bool {
+                fn f(dev: *const ggml.vulkan.device.Device, cm1: bool, wt: Tile, id: bool, tt: ggml.types.ggml_type) bool {
                     return if (cm1) matmulCm1IntShmemSupport(dev, wt, id, tt) else matmulIntShmemSupport(dev, wt, id, tt);
                 }
             }.f;
@@ -1107,7 +1107,7 @@ fn walkFlashAttention(w: *Walk) void {
         if (st.path != .scalar) continue;
         const fa_sgs = st.subgroup_size;
         const fa_ds = st.subgroup_size == 0;
-        const bf16_kv = st.k_type == ggml.impl.ggml_c.GGML_TYPE_BF16;
+        const bf16_kv = st.k_type == ggml.types.GGML_TYPE_BF16;
         const use_mmq = faScalarUsesMmq(device, st.k_type, st.v_type);
         var spv: []const u8 = &.{};
         var name: []const u8 = undefined;
@@ -1146,7 +1146,7 @@ fn walkFlashAttention(w: *Walk) void {
                 const flip = (st.flags & 64) != 0;
                 var spv: []const u8 = undefined;
                 var name: []const u8 = undefined;
-                if (st.k_type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+                if (st.k_type == ggml.types.GGML_TYPE_BF16) {
                     if (comptime !ggml.vulkan.instance.glslc.bfloat16) continue;
                     if (!device.coopmat_bf16_support) continue;
                     if (flip) {
@@ -1180,7 +1180,7 @@ fn walkFlashAttention(w: *Walk) void {
                 const kv_rows = (st.flags & 512) != 0;
                 var spv: []const u8 = undefined;
                 var name: []const u8 = undefined;
-                if (st.k_type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+                if (st.k_type == ggml.types.GGML_TYPE_BF16) {
                     if (comptime !ggml.vulkan.instance.glslc.bfloat16) continue;
                     if (!device.coopmat2_bf16_support) continue;
                     spv = if (bias_stage) vulkan_shaders.flash_attn_f32_f16_bf16_cm2_bias_data else if (kv_rows) vulkan_shaders.flash_attn_f32_f16_bf16_cm2_rows_data else vulkan_shaders.flash_attn_f32_f16_bf16_cm2_data;
@@ -1217,7 +1217,7 @@ fn spvDot2F16acc(device: *const ggml.vulkan.device.Device, comptime name: []cons
     return if (device.dot2_f16) @field(vulkan_shaders, name ++ "_dot2_f16acc_data") else @field(vulkan_shaders, name ++ "_f16acc_data");
 }
 
-fn key(type_a: ggml.impl.ggml_c.ggml_type, type_b: ggml.impl.ggml_c.ggml_type, mul_mat_id: bool, f16acc: bool) ggml.vulkan.pipeline.MatmulPipelineKey {
+fn key(type_a: ggml.types.ggml_type, type_b: ggml.types.ggml_type, mul_mat_id: bool, f16acc: bool) ggml.vulkan.pipeline.MatmulPipelineKey {
     return .{ .type_a = type_a, .type_b = type_b, .mul_mat_id = mul_mat_id, .f16acc = f16acc };
 }
 
@@ -1232,8 +1232,8 @@ fn cm2LutRows(w: *Walk, comptime rows: []const MmRow, tc_base: TileConfigs, is_i
             // The matmul rows go through `create_cm2_pipelines`, the matmul_id
             // rows through `create_mm_pipelines`.
             const create = if (is_id) &createMmCm2Id else &createCm2Pipelines;
-            create(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, true), tc, base ++ "_f16acc", @field(vulkan_shaders, base ++ "_f16acc_cm2_data"), push_size, param_count, .cm2);
-            create(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, false), tc, base, @field(vulkan_shaders, base ++ "_cm2_data"), push_size, param_count, .cm2);
+            create(w, key(row.ty, ggml.types.GGML_TYPE_F16, is_id, true), tc, base ++ "_f16acc", @field(vulkan_shaders, base ++ "_f16acc_cm2_data"), push_size, param_count, .cm2);
+            create(w, key(row.ty, ggml.types.GGML_TYPE_F16, is_id, false), tc, base, @field(vulkan_shaders, base ++ "_cm2_data"), push_size, param_count, .cm2);
         }
     }
 }
@@ -1273,24 +1273,24 @@ fn walkMatmulCm2(w: *Walk, t: *const Tiles) void {
     }
 
     // F16 x F16
-    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mm, "matmul_f16_f16acc", vulkan_shaders.matmul_f16_f16acc_cm2_data, pc, 3, .cm2);
-    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mm, "matmul_f16", vulkan_shaders.matmul_f16_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, false, true), tc_mm, "matmul_f16_f16acc", vulkan_shaders.matmul_f16_f16acc_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, false, false), tc_mm, "matmul_f16", vulkan_shaders.matmul_f16_cm2_data, pc, 3, .cm2);
     if (comptime ggml.vulkan.instance.glslc.bfloat16) {
         if (device.coopmat_bf16_support) {
-            createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, false, false), tc_mm, "matmul_bf16", vulkan_shaders.matmul_bf16_cm2_data, pc, 3, .cm2);
+            createCm2Pipelines(w, key(ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_BF16, false, false), tc_mm, "matmul_bf16", vulkan_shaders.matmul_bf16_cm2_data, pc, 3, .cm2);
         }
     }
     for (non_lut_quant_types) |ty| {
         // regression in unified shader on Ampere
-        if (ty == ggml.impl.ggml_c.GGML_TYPE_Q4_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q5_K) continue;
-        const tc = if ((ty >= ggml.impl.ggml_c.GGML_TYPE_Q2_K and ty <= ggml.impl.ggml_c.GGML_TYPE_Q6_K) or ty == ggml.impl.ggml_c.GGML_TYPE_TQ1_0 or ty == ggml.impl.ggml_c.GGML_TYPE_TQ2_0) tc_mmq_k else tc_mmq;
-        createCm2Pipelines(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc, "matmul_quant_f16_f16acc", vulkan_shaders.matmul_quant_f16_f16acc_cm2_data, pc, 3, .{ .cm2_quant = ty });
-        createCm2Pipelines(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc, "matmul_quant_f16", vulkan_shaders.matmul_quant_f16_cm2_data, pc, 3, .{ .cm2_quant = ty });
+        if (ty == ggml.types.GGML_TYPE_Q4_K or ty == ggml.types.GGML_TYPE_Q5_K) continue;
+        const tc = if ((ty >= ggml.types.GGML_TYPE_Q2_K and ty <= ggml.types.GGML_TYPE_Q6_K) or ty == ggml.types.GGML_TYPE_TQ1_0 or ty == ggml.types.GGML_TYPE_TQ2_0) tc_mmq_k else tc_mmq;
+        createCm2Pipelines(w, key(ty, ggml.types.GGML_TYPE_F16, false, true), tc, "matmul_quant_f16_f16acc", vulkan_shaders.matmul_quant_f16_f16acc_cm2_data, pc, 3, .{ .cm2_quant = ty });
+        createCm2Pipelines(w, key(ty, ggml.types.GGML_TYPE_F16, false, false), tc, "matmul_quant_f16", vulkan_shaders.matmul_quant_f16_cm2_data, pc, 3, .{ .cm2_quant = ty });
     }
-    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mmq_k, "matmul_q4_k_f16_f16acc", vulkan_shaders.matmul_q4_k_f16_f16acc_cm2_data, pc, 3, .cm2);
-    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mmq_k, "matmul_q4_k_f16", vulkan_shaders.matmul_q4_k_f16_cm2_data, pc, 3, .cm2);
-    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mmq_k, "matmul_q5_k_f16_f16acc", vulkan_shaders.matmul_q5_k_f16_f16acc_cm2_data, pc, 3, .cm2);
-    createCm2Pipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mmq_k, "matmul_q5_k_f16", vulkan_shaders.matmul_q5_k_f16_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_F16, false, true), tc_mmq_k, "matmul_q4_k_f16_f16acc", vulkan_shaders.matmul_q4_k_f16_f16acc_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_F16, false, false), tc_mmq_k, "matmul_q4_k_f16", vulkan_shaders.matmul_q4_k_f16_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.types.GGML_TYPE_Q5_K, ggml.types.GGML_TYPE_F16, false, true), tc_mmq_k, "matmul_q5_k_f16_f16acc", vulkan_shaders.matmul_q5_k_f16_f16acc_cm2_data, pc, 3, .cm2);
+    createCm2Pipelines(w, key(ggml.types.GGML_TYPE_Q5_K, ggml.types.GGML_TYPE_F16, false, false), tc_mmq_k, "matmul_q5_k_f16", vulkan_shaders.matmul_q5_k_f16_cm2_data, pc, 3, .cm2);
     cm2LutRows(w, &lut_nonfp4_rows, tc_mmq, false, "matmul_", "", pc, 3);
     if (ocp(device)) {
         if (comptime ggml.vulkan.instance.glslc.float_e2m1 and ggml.vulkan.instance.glslc.float_e4m3) cm2LutRows(w, &lut_fp4_rows, tc_mmq, false, "matmul_", "_ocp", pc, 3);
@@ -1298,41 +1298,41 @@ fn walkMatmulCm2(w: *Walk, t: *const Tiles) void {
         cm2LutRows(w, &lut_fp4_rows, tc_mmq, false, "matmul_", "", pc, 3);
     }
 
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mmq, "matmul_f8_e4m3_f16_f16acc", vulkan_shaders.matmul_f8_e4m3_f16_f16acc_cm2_data, pc, 3, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mmq, "matmul_f8_e4m3_f16", vulkan_shaders.matmul_f8_e4m3_f16_cm2_data, pc, 3, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_F8_E4M3, ggml.types.GGML_TYPE_F16, false, true), tc_mmq, "matmul_f8_e4m3_f16_f16acc", vulkan_shaders.matmul_f8_e4m3_f16_f16acc_cm2_data, pc, 3, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_F8_E4M3, ggml.types.GGML_TYPE_F16, false, false), tc_mmq, "matmul_f8_e4m3_f16", vulkan_shaders.matmul_f8_e4m3_f16_cm2_data, pc, 3, .cm2, dr);
 
     ggml.impl.assert(device.subgroup_ballot, "device->subgroup_ballot");
 
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, true, true), tc_mm, "matmul_id_subgroup_f16_f16acc", vulkan_shaders.matmul_id_subgroup_f16_f16acc_cm2_data, pcid, 5, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, true, false), tc_mm, "matmul_id_subgroup_f16", vulkan_shaders.matmul_id_subgroup_f16_cm2_data, pcid, 5, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, true, true), tc_mm, "matmul_id_subgroup_f16_f16acc", vulkan_shaders.matmul_id_subgroup_f16_f16acc_cm2_data, pcid, 5, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, true, false), tc_mm, "matmul_id_subgroup_f16", vulkan_shaders.matmul_id_subgroup_f16_cm2_data, pcid, 5, .cm2, dr);
     if (comptime ggml.vulkan.instance.glslc.bfloat16) {
         if (device.coopmat_bf16_support) {
-            createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, true, false), tc_mm, "matmul_id_subgroup_bf16", vulkan_shaders.matmul_id_subgroup_bf16_cm2_data, pcid, 5, .cm2, dr);
+            createMmPipelines(w, key(ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_BF16, true, false), tc_mm, "matmul_id_subgroup_bf16", vulkan_shaders.matmul_id_subgroup_bf16_cm2_data, pcid, 5, .cm2, dr);
         }
     }
     for (non_lut_quant_types) |ty| {
-        if (ty == ggml.impl.ggml_c.GGML_TYPE_Q4_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q5_K) continue;
-        createMmPipelines(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, true, true), tc_mmqid, "matmul_id_subgroup_quant_f16_f16acc", vulkan_shaders.matmul_id_subgroup_quant_f16_f16acc_cm2_data, pcid, 5, .{ .cm2_quant = ty }, dr);
-        createMmPipelines(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, true, false), tc_mmqid, "matmul_id_subgroup_quant_f16", vulkan_shaders.matmul_id_subgroup_quant_f16_cm2_data, pcid, 5, .{ .cm2_quant = ty }, dr);
+        if (ty == ggml.types.GGML_TYPE_Q4_K or ty == ggml.types.GGML_TYPE_Q5_K) continue;
+        createMmPipelines(w, key(ty, ggml.types.GGML_TYPE_F16, true, true), tc_mmqid, "matmul_id_subgroup_quant_f16_f16acc", vulkan_shaders.matmul_id_subgroup_quant_f16_f16acc_cm2_data, pcid, 5, .{ .cm2_quant = ty }, dr);
+        createMmPipelines(w, key(ty, ggml.types.GGML_TYPE_F16, true, false), tc_mmqid, "matmul_id_subgroup_quant_f16", vulkan_shaders.matmul_id_subgroup_quant_f16_cm2_data, pcid, 5, .{ .cm2_quant = ty }, dr);
     }
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_F16, true, true), tc_mmqid, "matmul_id_subgroup_q4_k_f16_f16acc", vulkan_shaders.matmul_id_subgroup_q4_k_f16_f16acc_cm2_data, pcid, 5, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_F16, true, false), tc_mmqid, "matmul_id_subgroup_q4_k_f16", vulkan_shaders.matmul_id_subgroup_q4_k_f16_cm2_data, pcid, 5, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_F16, true, true), tc_mmqid, "matmul_id_subgroup_q5_k_f16_f16acc", vulkan_shaders.matmul_id_subgroup_q5_k_f16_f16acc_cm2_data, pcid, 5, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_Q5_K, ggml.impl.ggml_c.GGML_TYPE_F16, true, false), tc_mmqid, "matmul_id_subgroup_q5_k_f16", vulkan_shaders.matmul_id_subgroup_q5_k_f16_cm2_data, pcid, 5, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_F16, true, true), tc_mmqid, "matmul_id_subgroup_q4_k_f16_f16acc", vulkan_shaders.matmul_id_subgroup_q4_k_f16_f16acc_cm2_data, pcid, 5, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_F16, true, false), tc_mmqid, "matmul_id_subgroup_q4_k_f16", vulkan_shaders.matmul_id_subgroup_q4_k_f16_cm2_data, pcid, 5, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_Q5_K, ggml.types.GGML_TYPE_F16, true, true), tc_mmqid, "matmul_id_subgroup_q5_k_f16_f16acc", vulkan_shaders.matmul_id_subgroup_q5_k_f16_f16acc_cm2_data, pcid, 5, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_Q5_K, ggml.types.GGML_TYPE_F16, true, false), tc_mmqid, "matmul_id_subgroup_q5_k_f16", vulkan_shaders.matmul_id_subgroup_q5_k_f16_cm2_data, pcid, 5, .cm2, dr);
     cm2LutRows(w, &lut_nonfp4_rows, tc_mmqid, true, "matmul_id_subgroup_", "", pcid, 5);
     if (ocp(device)) {
         if (comptime ggml.vulkan.instance.glslc.float_e2m1 and ggml.vulkan.instance.glslc.float_e4m3) cm2LutRows(w, &lut_fp4_rows, tc_mmqid, true, "matmul_id_subgroup_", "_ocp", pcid, 5);
     } else {
         cm2LutRows(w, &lut_fp4_rows, tc_mmqid, true, "matmul_id_subgroup_", "", pcid, 5);
     }
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, ggml.impl.ggml_c.GGML_TYPE_F16, true, true), tc_mmqid, "matmul_id_subgroup_f8_e4m3_f16_f16acc", vulkan_shaders.matmul_id_subgroup_f8_e4m3_f16_f16acc_cm2_data, pcid, 5, .cm2, dr);
-    createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, ggml.impl.ggml_c.GGML_TYPE_F16, true, false), tc_mmqid, "matmul_id_subgroup_f8_e4m3_f16", vulkan_shaders.matmul_id_subgroup_f8_e4m3_f16_cm2_data, pcid, 5, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_F8_E4M3, ggml.types.GGML_TYPE_F16, true, true), tc_mmqid, "matmul_id_subgroup_f8_e4m3_f16_f16acc", vulkan_shaders.matmul_id_subgroup_f8_e4m3_f16_f16acc_cm2_data, pcid, 5, .cm2, dr);
+    createMmPipelines(w, key(ggml.types.GGML_TYPE_F8_E4M3, ggml.types.GGML_TYPE_F16, true, false), tc_mmqid, "matmul_id_subgroup_f8_e4m3_f16", vulkan_shaders.matmul_id_subgroup_f8_e4m3_f16_cm2_data, pcid, 5, .cm2, dr);
 }
 
 /// The `add_narrow_n_cm1_tile` lambda (ggml-vulkan.cpp:2768 @1579b0254): a
 /// 32 x `bn` coopmat1 tile for narrow N, when the device's native matrix
 /// shape and subgroup size can tile it and it fits in shared memory.
-fn addNarrowNCm1Tile(device: *const ggml.vulkan.device.Device, configs: *TileConfigs, ty: ggml.impl.ggml_c.ggml_type, bn: u32) void {
+fn addNarrowNCm1Tile(device: *const ggml.vulkan.device.Device, configs: *TileConfigs, ty: ggml.types.ggml_type, bn: u32) void {
     const bm: u32 = 32;
     const bk: u32 = 32;
     const tm = device.coopmat_m;
@@ -1373,7 +1373,7 @@ fn addNarrowNCm1Tile(device: *const ggml.vulkan.device.Device, configs: *TileCon
 
 /// The `add_narrow_n_cm1` lambda (ggml-vulkan.cpp:2808 @1579b0254): the
 /// 16- and 32-wide narrow tiles, for non-ID matmuls that kept a tile.
-fn addNarrowNCm1(device: *const ggml.vulkan.device.Device, configs: *TileConfigs, ty: ggml.impl.ggml_c.ggml_type, is_id: bool) void {
+fn addNarrowNCm1(device: *const ggml.vulkan.device.Device, configs: *TileConfigs, ty: ggml.types.ggml_type, is_id: bool) void {
     if (is_id or configs.n == 0) return;
     addNarrowNCm1Tile(device, configs, ty, 16);
     addNarrowNCm1Tile(device, configs, ty, 32);
@@ -1396,12 +1396,12 @@ fn cm1LutRows(w: *Walk, comptime rows: []const MmRow, tc: TileConfigs, is_id: bo
         const b32 = prefix ++ row.frag ++ "_f32" ++ ocp_sfx;
         const b16 = prefix ++ row.frag ++ "_f16" ++ ocp_sfx;
         if (device.coopmat_acc_f16_support) {
-            cm1Create(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, true), tc, b32 ++ "_f16acc", @field(vulkan_shaders, b32 ++ "_f16acc_cm1_data"), pc_size, pc, .mm, cm1_pin);
-            cm1Create(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, true), tc, b16 ++ "_f16acc", @field(vulkan_shaders, b16 ++ "_f16acc_cm1_data"), pc_size, pc, .mm, cm1_pin);
+            cm1Create(w, key(row.ty, ggml.types.GGML_TYPE_F32, is_id, true), tc, b32 ++ "_f16acc", @field(vulkan_shaders, b32 ++ "_f16acc_cm1_data"), pc_size, pc, .mm, cm1_pin);
+            cm1Create(w, key(row.ty, ggml.types.GGML_TYPE_F16, is_id, true), tc, b16 ++ "_f16acc", @field(vulkan_shaders, b16 ++ "_f16acc_cm1_data"), pc_size, pc, .mm, cm1_pin);
         }
         if (device.coopmat_acc_f32_support) {
-            cm1Create(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, b32, @field(vulkan_shaders, b32 ++ "_cm1_data"), pc_size, pc, .mm, cm1_pin);
-            cm1Create(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, false), tc, b16, @field(vulkan_shaders, b16 ++ "_cm1_data"), pc_size, pc, .mm, cm1_pin);
+            cm1Create(w, key(row.ty, ggml.types.GGML_TYPE_F32, is_id, false), tc, b32, @field(vulkan_shaders, b32 ++ "_cm1_data"), pc_size, pc, .mm, cm1_pin);
+            cm1Create(w, key(row.ty, ggml.types.GGML_TYPE_F16, is_id, false), tc, b16, @field(vulkan_shaders, b16 ++ "_cm1_data"), pc_size, pc, .mm, cm1_pin);
         }
     }
 }
@@ -1411,12 +1411,12 @@ fn cm1QuantRows(w: *Walk, tc: TileConfigs, is_id: bool, comptime prefix: []const
     const device = w.device;
     for (non_lut_quant_types) |ty| {
         if (device.coopmat_acc_f16_support) {
-            cm1Create(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, true), tc, prefix ++ "quant_f32_f16acc", @field(vulkan_shaders, prefix ++ "quant_f32_f16acc_cm1_data"), pc_size, pc, .{ .mm_quant = ty }, cm1_pin);
-            cm1Create(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, true), tc, prefix ++ "quant_f16_f16acc", @field(vulkan_shaders, prefix ++ "quant_f16_f16acc_cm1_data"), pc_size, pc, .{ .mm_quant = ty }, cm1_pin);
+            cm1Create(w, key(ty, ggml.types.GGML_TYPE_F32, is_id, true), tc, prefix ++ "quant_f32_f16acc", @field(vulkan_shaders, prefix ++ "quant_f32_f16acc_cm1_data"), pc_size, pc, .{ .mm_quant = ty }, cm1_pin);
+            cm1Create(w, key(ty, ggml.types.GGML_TYPE_F16, is_id, true), tc, prefix ++ "quant_f16_f16acc", @field(vulkan_shaders, prefix ++ "quant_f16_f16acc_cm1_data"), pc_size, pc, .{ .mm_quant = ty }, cm1_pin);
         }
         if (device.coopmat_acc_f32_support) {
-            cm1Create(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, prefix ++ "quant_f32", @field(vulkan_shaders, prefix ++ "quant_f32_cm1_data"), pc_size, pc, .{ .mm_quant = ty }, cm1_pin);
-            cm1Create(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, false), tc, prefix ++ "quant_f16", @field(vulkan_shaders, prefix ++ "quant_f16_cm1_data"), pc_size, pc, .{ .mm_quant = ty }, cm1_pin);
+            cm1Create(w, key(ty, ggml.types.GGML_TYPE_F32, is_id, false), tc, prefix ++ "quant_f32", @field(vulkan_shaders, prefix ++ "quant_f32_cm1_data"), pc_size, pc, .{ .mm_quant = ty }, cm1_pin);
+            cm1Create(w, key(ty, ggml.types.GGML_TYPE_F16, is_id, false), tc, prefix ++ "quant_f16", @field(vulkan_shaders, prefix ++ "quant_f16_cm1_data"), pc_size, pc, .{ .mm_quant = ty }, cm1_pin);
         }
     }
 }
@@ -1440,19 +1440,19 @@ fn walkMatmulCm1(w: *Walk, t: *const Tiles) void {
         tc_mmq_id.v[2] = .{ .warptile = .of(.{ 512, 128, 128, 32, 32, 32, 2, device.coopmat_m, device.coopmat_n, device.coopmat_k, 32 }), .wg_denoms = .{ 128, 128, 1 }, .@"align" = 32 };
     }
 
-    cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F32, false, false), tc_mm, "matmul_f32_f32", vulkan_shaders.matmul_f32_f32_cm1_data, pc, 3, .mm, cm1_pin);
-    cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mm, "matmul_f32_f16", vulkan_shaders.matmul_f32_f16_cm1_data, pc, 3, .mm, cm1_pin);
+    cm1Create(w, key(ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F32, false, false), tc_mm, "matmul_f32_f32", vulkan_shaders.matmul_f32_f32_cm1_data, pc, 3, .mm, cm1_pin);
+    cm1Create(w, key(ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F16, false, false), tc_mm, "matmul_f32_f16", vulkan_shaders.matmul_f32_f16_cm1_data, pc, 3, .mm, cm1_pin);
     if (device.coopmat_acc_f16_support) {
-        cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, false, true), tc_mm, "matmul_f16_f16acc", vulkan_shaders.matmul_f16_f16acc_cm1_data, pc, 3, .mm, cm1_pin);
-        cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F32, false, true), tc_mm, "matmul_f16_f32_f16acc", vulkan_shaders.matmul_f16_f32_f16acc_cm1_data, pc, 3, .mm, cm1_pin);
+        cm1Create(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, false, true), tc_mm, "matmul_f16_f16acc", vulkan_shaders.matmul_f16_f16acc_cm1_data, pc, 3, .mm, cm1_pin);
+        cm1Create(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F32, false, true), tc_mm, "matmul_f16_f32_f16acc", vulkan_shaders.matmul_f16_f32_f16acc_cm1_data, pc, 3, .mm, cm1_pin);
     }
     if (device.coopmat_acc_f32_support) {
-        cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc_mm, "matmul_f16", vulkan_shaders.matmul_f16_cm1_data, pc, 3, .mm, cm1_pin);
-        cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F32, false, false), tc_mm, "matmul_f16_f32", vulkan_shaders.matmul_f16_f32_cm1_data, pc, 3, .mm, cm1_pin);
+        cm1Create(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, false, false), tc_mm, "matmul_f16", vulkan_shaders.matmul_f16_cm1_data, pc, 3, .mm, cm1_pin);
+        cm1Create(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F32, false, false), tc_mm, "matmul_f16_f32", vulkan_shaders.matmul_f16_f32_cm1_data, pc, 3, .mm, cm1_pin);
     }
     if (comptime ggml.vulkan.instance.glslc.bfloat16) {
         if (device.coopmat_bf16_support) {
-            cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, false, false), tc_mm, "matmul_bf16", vulkan_shaders.matmul_bf16_cm1_data, pc, 3, .mm, cm1_pin);
+            cm1Create(w, key(ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_BF16, false, false), tc_mm, "matmul_bf16", vulkan_shaders.matmul_bf16_cm1_data, pc, 3, .mm, cm1_pin);
         }
     }
     cm1QuantRows(w, tc_mmq, false, "matmul_", pc, 3, cm1_pin);
@@ -1478,18 +1478,18 @@ fn walkMatmulCm1(w: *Walk, t: *const Tiles) void {
 
     ggml.impl.assert(device.subgroup_ballot, "device->subgroup_ballot");
 
-    cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F32, true, false), tc_mm, "matmul_id_subgroup_f32_f32", vulkan_shaders.matmul_id_subgroup_f32_f32_cm1_data, pcid, midpc, .mm, cm1_pin);
+    cm1Create(w, key(ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F32, true, false), tc_mm, "matmul_id_subgroup_f32_f32", vulkan_shaders.matmul_id_subgroup_f32_f32_cm1_data, pcid, midpc, .mm, cm1_pin);
     if (device.coopmat_acc_f16_support) {
-        cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, true, true), tc_mm, "matmul_id_subgroup_f16_f16acc", vulkan_shaders.matmul_id_subgroup_f16_f16acc_cm1_data, pcid, midpc, .mm, cm1_pin);
-        cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F32, true, true), tc_mm, "matmul_id_subgroup_f16_f32_f16acc", vulkan_shaders.matmul_id_subgroup_f16_f32_f16acc_cm1_data, pcid, midpc, .mm, cm1_pin);
+        cm1Create(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, true, true), tc_mm, "matmul_id_subgroup_f16_f16acc", vulkan_shaders.matmul_id_subgroup_f16_f16acc_cm1_data, pcid, midpc, .mm, cm1_pin);
+        cm1Create(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F32, true, true), tc_mm, "matmul_id_subgroup_f16_f32_f16acc", vulkan_shaders.matmul_id_subgroup_f16_f32_f16acc_cm1_data, pcid, midpc, .mm, cm1_pin);
     }
     if (device.coopmat_acc_f32_support) {
-        cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, true, false), tc_mm, "matmul_id_subgroup_f16", vulkan_shaders.matmul_id_subgroup_f16_cm1_data, pcid, midpc, .mm, cm1_pin);
-        cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F32, true, false), tc_mm, "matmul_id_subgroup_f16_f32", vulkan_shaders.matmul_id_subgroup_f16_f32_cm1_data, pcid, midpc, .mm, cm1_pin);
+        cm1Create(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, true, false), tc_mm, "matmul_id_subgroup_f16", vulkan_shaders.matmul_id_subgroup_f16_cm1_data, pcid, midpc, .mm, cm1_pin);
+        cm1Create(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F32, true, false), tc_mm, "matmul_id_subgroup_f16_f32", vulkan_shaders.matmul_id_subgroup_f16_f32_cm1_data, pcid, midpc, .mm, cm1_pin);
     }
     if (comptime ggml.vulkan.instance.glslc.bfloat16) {
         if (device.coopmat_bf16_support) {
-            cm1Create(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, true, false), tc_mm, "matmul_id_subgroup_bf16", vulkan_shaders.matmul_id_subgroup_bf16_cm1_data, pcid, midpc, .mm, cm1_pin);
+            cm1Create(w, key(ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_BF16, true, false), tc_mm, "matmul_id_subgroup_bf16", vulkan_shaders.matmul_id_subgroup_bf16_cm1_data, pcid, midpc, .mm, cm1_pin);
         }
     }
     cm1QuantRows(w, tc_mmq_id, true, "matmul_id_subgroup_", pcid, midpc, cm1_pin);
@@ -1520,20 +1520,20 @@ fn cm1CreateMmq(w: *Walk, k: ggml.vulkan.pipeline.MatmulPipelineKey, tc_base: Ti
 /// The coopmat1 integer-dot rows, in the C++'s order, and the K-tile
 /// types: `q3_k`, `q6_k` and `nvfp4`, whose two scale sets per block take
 /// the narrower `_k` tiles.
-const cm1_mmq_rows = [_]struct { ty: ggml.impl.ggml_c.ggml_type, frag: []const u8, k: bool = false, skip_rdna4: bool = false, skip_rdna4_id: bool = false }{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_0, .frag = "q4_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_1, .frag = "q4_1", .skip_rdna4 = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_0, .frag = "q5_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_1, .frag = "q5_1", .skip_rdna4 = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q8_0, .frag = "q8_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, .frag = "iq4_nl" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, .frag = "iq4_xs" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_MXFP4, .frag = "mxfp4" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q3_K, .frag = "q3_k", .k = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_K, .frag = "q4_k", .skip_rdna4 = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_K, .frag = "q5_k", .skip_rdna4 = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q6_K, .frag = "q6_k", .k = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_NVFP4, .frag = "nvfp4", .k = true, .skip_rdna4 = true, .skip_rdna4_id = true },
+const cm1_mmq_rows = [_]struct { ty: ggml.types.ggml_type, frag: []const u8, k: bool = false, skip_rdna4: bool = false, skip_rdna4_id: bool = false }{
+    .{ .ty = ggml.types.GGML_TYPE_Q4_0, .frag = "q4_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_1, .frag = "q4_1", .skip_rdna4 = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_0, .frag = "q5_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_1, .frag = "q5_1", .skip_rdna4 = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q8_0, .frag = "q8_0" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_NL, .frag = "iq4_nl" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_XS, .frag = "iq4_xs" },
+    .{ .ty = ggml.types.GGML_TYPE_MXFP4, .frag = "mxfp4" },
+    .{ .ty = ggml.types.GGML_TYPE_Q3_K, .frag = "q3_k", .k = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_K, .frag = "q4_k", .skip_rdna4 = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_K, .frag = "q5_k", .skip_rdna4 = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q6_K, .frag = "q6_k", .k = true },
+    .{ .ty = ggml.types.GGML_TYPE_NVFP4, .frag = "nvfp4", .k = true, .skip_rdna4 = true, .skip_rdna4_id = true },
 };
 
 /// The two `cm1_create_mmq` blocks of the coopmat1 walk, each under
@@ -1546,7 +1546,7 @@ fn cm1MmqRows(w: *Walk, comptime is_id: bool, rdna4: bool, tc_int: TileConfigs, 
         const skip = rdna4 and (if (is_id) row.skip_rdna4_id else row.skip_rdna4);
         if (!skip) {
             const name = prefix ++ row.frag ++ "_q8_1";
-            cm1CreateMmq(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_Q8_1, is_id, false), if (row.k) tc_int_k else tc_int, name, @field(vulkan_shaders, name ++ "_cm1_data"), pc_size, pc);
+            cm1CreateMmq(w, key(row.ty, ggml.types.GGML_TYPE_Q8_1, is_id, false), if (row.k) tc_int_k else tc_int, name, @field(vulkan_shaders, name ++ "_cm1_data"), pc_size, pc);
         }
     }
 }
@@ -1570,9 +1570,9 @@ fn sgCreateMmq(w: *Walk, k: ggml.vulkan.pipeline.MatmulPipelineKey, tc_base: Til
 /// quants on the `_k` tiles with `rsgs_k`, the rest with `rsgs`.
 fn sgMmqRows(w: *Walk, comptime with_mxfp4: bool, tc_int: TileConfigs, tc_int_k: TileConfigs, is_id: bool, comptime prefix: []const u8, comptime sfx: []const u8, pc_size: u32, pc: u32, rsgs: u32, rsgs_k: u32) void {
     inline for (mmq_rows) |row| {
-        if (with_mxfp4 or row.ty != ggml.impl.ggml_c.GGML_TYPE_MXFP4) {
+        if (with_mxfp4 or row.ty != ggml.types.GGML_TYPE_MXFP4) {
             const name = prefix ++ row.frag ++ "_q8_1";
-            sgCreateMmq(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_Q8_1, is_id, false), if (row.k) tc_int_k else tc_int, name, @field(vulkan_shaders, name ++ sfx ++ "_data"), pc_size, pc, if (row.k) rsgs_k else rsgs);
+            sgCreateMmq(w, key(row.ty, ggml.types.GGML_TYPE_Q8_1, is_id, false), if (row.k) tc_int_k else tc_int, name, @field(vulkan_shaders, name ++ sfx ++ "_data"), pc_size, pc, if (row.k) rsgs_k else rsgs);
         }
     }
 }
@@ -1584,10 +1584,10 @@ fn sgLutRows(w: *Walk, comptime rows: []const MmRow, comptime fp16: bool, tc: Ti
     inline for (rows) |row| {
         const base = prefix ++ row.frag ++ "_f32";
         if (fp16) {
-            sgCreate(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, true), tc, base ++ "_f16acc", spvDot2F16acc(device, base), pc_size, pc, .mm, rsgs);
-            sgCreate(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, base, spvDot2(device, base), pc_size, pc, .mm, rsgs);
+            sgCreate(w, key(row.ty, ggml.types.GGML_TYPE_F32, is_id, true), tc, base ++ "_f16acc", spvDot2F16acc(device, base), pc_size, pc, .mm, rsgs);
+            sgCreate(w, key(row.ty, ggml.types.GGML_TYPE_F32, is_id, false), tc, base, spvDot2(device, base), pc_size, pc, .mm, rsgs);
         } else {
-            sgCreate(w, key(row.ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, base, @field(vulkan_shaders, base ++ "_fp32_data"), pc_size, pc, .mm, rsgs);
+            sgCreate(w, key(row.ty, ggml.types.GGML_TYPE_F32, is_id, false), tc, base, @field(vulkan_shaders, base ++ "_fp32_data"), pc_size, pc, .mm, rsgs);
         }
     }
 }
@@ -1598,10 +1598,10 @@ fn sgQuantRows(w: *Walk, comptime fp16: bool, tc: TileConfigs, is_id: bool, comp
     const base = prefix ++ "quant_f32";
     for (non_lut_quant_types) |ty| {
         if (fp16) {
-            sgCreate(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, true), tc, base ++ "_f16acc", spvDot2F16acc(device, base), pc_size, pc, .{ .mm_quant = ty }, rsgs);
-            sgCreate(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, base, spvDot2(device, base), pc_size, pc, .{ .mm_quant = ty }, rsgs);
+            sgCreate(w, key(ty, ggml.types.GGML_TYPE_F32, is_id, true), tc, base ++ "_f16acc", spvDot2F16acc(device, base), pc_size, pc, .{ .mm_quant = ty }, rsgs);
+            sgCreate(w, key(ty, ggml.types.GGML_TYPE_F32, is_id, false), tc, base, spvDot2(device, base), pc_size, pc, .{ .mm_quant = ty }, rsgs);
         } else {
-            sgCreate(w, key(ty, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, base, @field(vulkan_shaders, base ++ "_fp32_data"), pc_size, pc, .{ .mm_quant = ty }, rsgs);
+            sgCreate(w, key(ty, ggml.types.GGML_TYPE_F32, is_id, false), tc, base, @field(vulkan_shaders, base ++ "_fp32_data"), pc_size, pc, .{ .mm_quant = ty }, rsgs);
         }
     }
 }
@@ -1610,23 +1610,23 @@ fn sgQuantRows(w: *Walk, comptime fp16: bool, tc: TileConfigs, is_id: bool, comp
 /// f16 pair, with or without f32_f16 (which matmul_id lacks).
 fn sgFloatFp16(w: *Walk, tc: TileConfigs, is_id: bool, comptime prefix: []const u8, pc_size: u32, pc: u32, rsgs: u32) void {
     const device = w.device;
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, prefix ++ "f32_f32", spvDot2(device, prefix ++ "f32_f32"), pc_size, pc, .mm, rsgs);
-    if (!is_id) sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc, prefix ++ "f32_f16", spvDot2(device, prefix ++ "f32_f16"), pc_size, pc, .mm, rsgs);
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, true), tc, prefix ++ "f16_f16acc", spvDot2F16acc(device, prefix ++ "f16"), pc_size, pc, .mm, rsgs);
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, false), tc, prefix ++ "f16", spvDot2(device, prefix ++ "f16"), pc_size, pc, .mm, rsgs);
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, true), tc, prefix ++ "f16_f32_f16acc", spvDot2F16acc(device, prefix ++ "f16_f32"), pc_size, pc, .mm, rsgs);
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, prefix ++ "f16_f32", spvDot2(device, prefix ++ "f16_f32"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F32, is_id, false), tc, prefix ++ "f32_f32", spvDot2(device, prefix ++ "f32_f32"), pc_size, pc, .mm, rsgs);
+    if (!is_id) sgCreate(w, key(ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F16, false, false), tc, prefix ++ "f32_f16", spvDot2(device, prefix ++ "f32_f16"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, is_id, true), tc, prefix ++ "f16_f16acc", spvDot2F16acc(device, prefix ++ "f16"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, is_id, false), tc, prefix ++ "f16", spvDot2(device, prefix ++ "f16"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F32, is_id, true), tc, prefix ++ "f16_f32_f16acc", spvDot2F16acc(device, prefix ++ "f16_f32"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F32, is_id, false), tc, prefix ++ "f16_f32", spvDot2(device, prefix ++ "f16_f32"), pc_size, pc, .mm, rsgs);
     // BF16 - no dot2
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, is_id, false), tc, prefix ++ "bf16", @field(vulkan_shaders, prefix ++ "bf16_data"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_BF16, is_id, false), tc, prefix ++ "bf16", @field(vulkan_shaders, prefix ++ "bf16_data"), pc_size, pc, .mm, rsgs);
 }
 
 /// The fp32 scalar path's float matmuls.
 fn sgFloatFp32(w: *Walk, tc: TileConfigs, is_id: bool, comptime prefix: []const u8, pc_size: u32, pc: u32, rsgs: u32) void {
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, prefix ++ "f32_f32", @field(vulkan_shaders, prefix ++ "f32_f32_fp32_data"), pc_size, pc, .mm, rsgs);
-    if (!is_id) sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, false, false), tc, prefix ++ "f32_f16", @field(vulkan_shaders, prefix ++ "f32_f16_fp32_data"), pc_size, pc, .mm, rsgs);
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, is_id, false), tc, prefix ++ "f16", @field(vulkan_shaders, prefix ++ "f16_fp32_data"), pc_size, pc, .mm, rsgs);
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F32, is_id, false), tc, prefix ++ "f16_f32", @field(vulkan_shaders, prefix ++ "f16_f32_fp32_data"), pc_size, pc, .mm, rsgs);
-    sgCreate(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, is_id, false), tc, prefix ++ "bf16", @field(vulkan_shaders, prefix ++ "bf16_fp32_data"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F32, is_id, false), tc, prefix ++ "f32_f32", @field(vulkan_shaders, prefix ++ "f32_f32_fp32_data"), pc_size, pc, .mm, rsgs);
+    if (!is_id) sgCreate(w, key(ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F16, false, false), tc, prefix ++ "f32_f16", @field(vulkan_shaders, prefix ++ "f32_f16_fp32_data"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, is_id, false), tc, prefix ++ "f16", @field(vulkan_shaders, prefix ++ "f16_fp32_data"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F32, is_id, false), tc, prefix ++ "f16_f32", @field(vulkan_shaders, prefix ++ "f16_f32_fp32_data"), pc_size, pc, .mm, rsgs);
+    sgCreate(w, key(ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_BF16, is_id, false), tc, prefix ++ "bf16", @field(vulkan_shaders, prefix ++ "bf16_fp32_data"), pc_size, pc, .mm, rsgs);
 }
 
 /// The scalar (subgroup) matmul and matmul_id pipelines, fp16 or fp32.
@@ -1719,13 +1719,13 @@ fn walkMatmul(w: *Walk, t: *const Tiles, subgroup_min_size_16: bool, mul_mat_sub
             undefined,
             undefined,
         } };
-        const tc_bf16_filtered = filterTc(device, tc_bf16_fb, ggml.impl.ggml_c.GGML_TYPE_BF16, false, false);
-        const tc_bf16_id_filtered = filterTc(device, tc_bf16_fb, ggml.impl.ggml_c.GGML_TYPE_BF16, true, false);
+        const tc_bf16_filtered = filterTc(device, tc_bf16_fb, ggml.types.GGML_TYPE_BF16, false, false);
+        const tc_bf16_id_filtered = filterTc(device, tc_bf16_fb, ggml.types.GGML_TYPE_BF16, true, false);
         if (tc_bf16_filtered.n != 0) {
-            createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, false, false), tc_bf16_filtered, "matmul_bf16", vulkan_shaders.matmul_bf16_fp32_data, @sizeOf(ggml.vulkan.push.MatMat), 3, .mm, .{});
+            createMmPipelines(w, key(ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_BF16, false, false), tc_bf16_filtered, "matmul_bf16", vulkan_shaders.matmul_bf16_fp32_data, @sizeOf(ggml.vulkan.push.MatMat), 3, .mm, .{});
         }
         if (tc_bf16_id_filtered.n != 0) {
-            createMmPipelines(w, key(ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_BF16, true, false), tc_bf16_id_filtered, "matmul_id_bf16", vulkan_shaders.matmul_id_bf16_fp32_data, @sizeOf(ggml.vulkan.push.MatMatId), mul_mat_id_param_count, .mm, .{});
+            createMmPipelines(w, key(ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_BF16, true, false), tc_bf16_id_filtered, "matmul_id_bf16", vulkan_shaders.matmul_id_bf16_fp32_data, @sizeOf(ggml.vulkan.push.MatMatId), mul_mat_id_param_count, .mm, .{});
         }
     }
 
@@ -1815,7 +1815,7 @@ const Rm = enum { one, two, stdq2, stdq1, kq, iq };
 
 /// One row of the dequant mul_mat_vec tables.
 const DmmvRow = struct {
-    ty: ggml.impl.ggml_c.ggml_type,
+    ty: ggml.types.ggml_type,
     frag: []const u8,
     rm: Rm,
     /// Takes the `16` subgroup variables (K- and I-quants).
@@ -1827,56 +1827,56 @@ const DmmvRow = struct {
 };
 
 const dmmv_rows = [_]DmmvRow{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_F32, .frag = "f32", .rm = .one, .robust_off = false },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_F16, .frag = "f16", .rm = .two, .robust_off = false },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_BF16, .frag = "bf16", .rm = .two, .robust_off = false },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q1_0, .frag = "q1_0", .rm = .stdq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_0, .frag = "q2_0", .rm = .stdq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_0, .frag = "q4_0", .rm = .stdq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_1, .frag = "q4_1", .rm = .stdq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_0, .frag = "q5_0", .rm = .stdq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_1, .frag = "q5_1", .rm = .stdq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q8_0, .frag = "q8_0", .rm = .stdq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_K, .frag = "q2_k", .rm = .kq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q3_K, .frag = "q3_k", .rm = .kq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_K, .frag = "q4_k", .rm = .kq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_K, .frag = "q5_k", .rm = .kq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q6_K, .frag = "q6_k", .rm = .kq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_TQ1_0, .frag = "tq1_0", .rm = .kq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_TQ2_0, .frag = "tq2_0", .rm = .kq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_S, .frag = "iq1_s", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_M, .frag = "iq1_m", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS, .frag = "iq2_xxs", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_XS, .frag = "iq2_xs", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_S, .frag = "iq2_s", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS, .frag = "iq3_xxs", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ3_S, .frag = "iq3_s", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, .frag = "iq4_xs", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, .frag = "iq4_nl", .rm = .iq, .sixteen = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_MXFP4, .frag = "mxfp4", .rm = .iq, .sixteen = true, .ocp = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_NVFP4, .frag = "nvfp4", .rm = .iq, .sixteen = true, .ocp = true },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, .frag = "f8_e4m3", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_F32, .frag = "f32", .rm = .one, .robust_off = false },
+    .{ .ty = ggml.types.GGML_TYPE_F16, .frag = "f16", .rm = .two, .robust_off = false },
+    .{ .ty = ggml.types.GGML_TYPE_BF16, .frag = "bf16", .rm = .two, .robust_off = false },
+    .{ .ty = ggml.types.GGML_TYPE_Q1_0, .frag = "q1_0", .rm = .stdq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q2_0, .frag = "q2_0", .rm = .stdq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_0, .frag = "q4_0", .rm = .stdq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_1, .frag = "q4_1", .rm = .stdq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_0, .frag = "q5_0", .rm = .stdq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_1, .frag = "q5_1", .rm = .stdq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q8_0, .frag = "q8_0", .rm = .stdq1 },
+    .{ .ty = ggml.types.GGML_TYPE_Q2_K, .frag = "q2_k", .rm = .kq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q3_K, .frag = "q3_k", .rm = .kq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_K, .frag = "q4_k", .rm = .kq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_K, .frag = "q5_k", .rm = .kq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_Q6_K, .frag = "q6_k", .rm = .kq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_TQ1_0, .frag = "tq1_0", .rm = .kq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_TQ2_0, .frag = "tq2_0", .rm = .kq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ1_S, .frag = "iq1_s", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ1_M, .frag = "iq1_m", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_XXS, .frag = "iq2_xxs", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_XS, .frag = "iq2_xs", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_S, .frag = "iq2_s", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ3_XXS, .frag = "iq3_xxs", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ3_S, .frag = "iq3_s", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_XS, .frag = "iq4_xs", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_NL, .frag = "iq4_nl", .rm = .iq, .sixteen = true },
+    .{ .ty = ggml.types.GGML_TYPE_MXFP4, .frag = "mxfp4", .rm = .iq, .sixteen = true, .ocp = true },
+    .{ .ty = ggml.types.GGML_TYPE_NVFP4, .frag = "nvfp4", .rm = .iq, .sixteen = true, .ocp = true },
+    .{ .ty = ggml.types.GGML_TYPE_F8_E4M3, .frag = "f8_e4m3", .rm = .iq, .sixteen = true },
 };
 
 /// How many rows an integer-dot dmmv shader computes.
 const RmInt = enum { kq2, stdq1, stdq2, kq1, iq };
 
-const dmmv_int_rows = [_]struct { ty: ggml.impl.ggml_c.ggml_type, frag: []const u8, rm: RmInt }{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_0, .frag = "q2_0", .rm = .kq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_0, .frag = "q4_0", .rm = .stdq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_1, .frag = "q4_1", .rm = .stdq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_0, .frag = "q5_0", .rm = .stdq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_1, .frag = "q5_1", .rm = .stdq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q8_0, .frag = "q8_0", .rm = .stdq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_MXFP4, .frag = "mxfp4", .rm = .stdq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_K, .frag = "q2_k", .rm = .kq2 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q3_K, .frag = "q3_k", .rm = .kq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_K, .frag = "q4_k", .rm = .kq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_K, .frag = "q5_k", .rm = .kq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q6_K, .frag = "q6_k", .rm = .kq1 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_S, .frag = "iq1_s", .rm = .iq },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_M, .frag = "iq1_m", .rm = .iq },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, .frag = "iq4_xs", .rm = .stdq1 },
+const dmmv_int_rows = [_]struct { ty: ggml.types.ggml_type, frag: []const u8, rm: RmInt }{
+    .{ .ty = ggml.types.GGML_TYPE_Q2_0, .frag = "q2_0", .rm = .kq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_0, .frag = "q4_0", .rm = .stdq1 },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_1, .frag = "q4_1", .rm = .stdq1 },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_0, .frag = "q5_0", .rm = .stdq1 },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_1, .frag = "q5_1", .rm = .stdq1 },
+    .{ .ty = ggml.types.GGML_TYPE_Q8_0, .frag = "q8_0", .rm = .stdq1 },
+    .{ .ty = ggml.types.GGML_TYPE_MXFP4, .frag = "mxfp4", .rm = .stdq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q2_K, .frag = "q2_k", .rm = .kq2 },
+    .{ .ty = ggml.types.GGML_TYPE_Q3_K, .frag = "q3_k", .rm = .kq1 },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_K, .frag = "q4_k", .rm = .kq1 },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_K, .frag = "q5_k", .rm = .kq1 },
+    .{ .ty = ggml.types.GGML_TYPE_Q6_K, .frag = "q6_k", .rm = .kq1 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ1_S, .frag = "iq1_s", .rm = .iq },
+    .{ .ty = ggml.types.GGML_TYPE_IQ1_M, .frag = "iq1_m", .rm = .iq },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_XS, .frag = "iq4_xs", .rm = .stdq1 },
 };
 
 /// A dmmv shader's variant for a reduction mode, with the OCP choice of
@@ -1998,7 +1998,7 @@ fn walkMulMatVec(w: *Walk, subgroup_min_size_16: bool) void {
                         };
                         // Four rows can be slower for these quants on the AMD proprietary driver.
                         const use_default_rows = rdna4_amd_prop and
-                            (row.ty == ggml.impl.ggml_c.GGML_TYPE_Q3_K or row.ty == ggml.impl.ggml_c.GGML_TYPE_Q5_K or row.ty == ggml.impl.ggml_c.GGML_TYPE_IQ4_XS);
+                            (row.ty == ggml.types.GGML_TYPE_Q3_K or row.ty == ggml.types.GGML_TYPE_Q5_K or row.ty == ggml.types.GGML_TYPE_IQ4_XS);
                         const rows: u32 = if (use_four_rows and !use_default_rows) 4 else default_rows;
                         const spec = [_]u32{ wg_size_subgroup_int, rows, cols };
                         w.create(&device.pipeline_dequant_mul_mat_vec_q8_1_f32[wi][@intCast(row.ty)][i], "mul_mat_vec_" ++ row.frag ++ "_q8_1_f32", .{
@@ -2068,47 +2068,47 @@ fn cp(w: *Walk, base: *?*ggml.vulkan.pipeline.Pipeline, name: []const u8, spv: [
 
 /// The type rows of `dequant`, `get_rows` and their kin: type, name
 /// fragment, and the dequant workgroup denominator.
-const dequant_rows = [_]struct { ty: ggml.impl.ggml_c.ggml_type, frag: []const u8, denom: u32 }{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q1_0, .frag = "q1_0", .denom = 256 * 8 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_0, .frag = "q2_0", .denom = 256 * 4 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_0, .frag = "q4_0", .denom = 256 * 16 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_1, .frag = "q4_1", .denom = 256 * 16 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_0, .frag = "q5_0", .denom = 256 * 16 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_1, .frag = "q5_1", .denom = 256 * 16 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q8_0, .frag = "q8_0", .denom = 256 * 16 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_K, .frag = "q2_k", .denom = 256 * 64 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q3_K, .frag = "q3_k", .denom = 256 * 64 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_K, .frag = "q4_k", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_K, .frag = "q5_k", .denom = 256 * 64 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q6_K, .frag = "q6_k", .denom = 256 * 64 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_TQ1_0, .frag = "tq1_0", .denom = 256 * 4 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_TQ2_0, .frag = "tq2_0", .denom = 256 * 64 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_S, .frag = "iq1_s", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ1_M, .frag = "iq1_m", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS, .frag = "iq2_xxs", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_XS, .frag = "iq2_xs", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ2_S, .frag = "iq2_s", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS, .frag = "iq3_xxs", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ3_S, .frag = "iq3_s", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, .frag = "iq4_xs", .denom = 256 * 32 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, .frag = "iq4_nl", .denom = 256 * 16 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_MXFP4, .frag = "mxfp4", .denom = 256 * 16 },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_NVFP4, .frag = "nvfp4", .denom = 256 * 16 },
+const dequant_rows = [_]struct { ty: ggml.types.ggml_type, frag: []const u8, denom: u32 }{
+    .{ .ty = ggml.types.GGML_TYPE_Q1_0, .frag = "q1_0", .denom = 256 * 8 },
+    .{ .ty = ggml.types.GGML_TYPE_Q2_0, .frag = "q2_0", .denom = 256 * 4 },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_0, .frag = "q4_0", .denom = 256 * 16 },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_1, .frag = "q4_1", .denom = 256 * 16 },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_0, .frag = "q5_0", .denom = 256 * 16 },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_1, .frag = "q5_1", .denom = 256 * 16 },
+    .{ .ty = ggml.types.GGML_TYPE_Q8_0, .frag = "q8_0", .denom = 256 * 16 },
+    .{ .ty = ggml.types.GGML_TYPE_Q2_K, .frag = "q2_k", .denom = 256 * 64 },
+    .{ .ty = ggml.types.GGML_TYPE_Q3_K, .frag = "q3_k", .denom = 256 * 64 },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_K, .frag = "q4_k", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_K, .frag = "q5_k", .denom = 256 * 64 },
+    .{ .ty = ggml.types.GGML_TYPE_Q6_K, .frag = "q6_k", .denom = 256 * 64 },
+    .{ .ty = ggml.types.GGML_TYPE_TQ1_0, .frag = "tq1_0", .denom = 256 * 4 },
+    .{ .ty = ggml.types.GGML_TYPE_TQ2_0, .frag = "tq2_0", .denom = 256 * 64 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ1_S, .frag = "iq1_s", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ1_M, .frag = "iq1_m", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_XXS, .frag = "iq2_xxs", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_XS, .frag = "iq2_xs", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ2_S, .frag = "iq2_s", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ3_XXS, .frag = "iq3_xxs", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ3_S, .frag = "iq3_s", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_XS, .frag = "iq4_xs", .denom = 256 * 32 },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_NL, .frag = "iq4_nl", .denom = 256 * 16 },
+    .{ .ty = ggml.types.GGML_TYPE_MXFP4, .frag = "mxfp4", .denom = 256 * 16 },
+    .{ .ty = ggml.types.GGML_TYPE_NVFP4, .frag = "nvfp4", .denom = 256 * 16 },
 };
 
 /// The rows `SET_ROWS` creates, in its order.
-const set_rows_rows = [_]struct { ty: ggml.impl.ggml_c.ggml_type, frag: []const u8 }{
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_F32, .frag = "f32" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_F16, .frag = "f16" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_BF16, .frag = "bf16" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q1_0, .frag = "q1_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q2_0, .frag = "q2_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_0, .frag = "q4_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q4_1, .frag = "q4_1" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_0, .frag = "q5_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q5_1, .frag = "q5_1" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_Q8_0, .frag = "q8_0" },
-    .{ .ty = ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, .frag = "iq4_nl" },
+const set_rows_rows = [_]struct { ty: ggml.types.ggml_type, frag: []const u8 }{
+    .{ .ty = ggml.types.GGML_TYPE_F32, .frag = "f32" },
+    .{ .ty = ggml.types.GGML_TYPE_F16, .frag = "f16" },
+    .{ .ty = ggml.types.GGML_TYPE_BF16, .frag = "bf16" },
+    .{ .ty = ggml.types.GGML_TYPE_Q1_0, .frag = "q1_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q2_0, .frag = "q2_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_0, .frag = "q4_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q4_1, .frag = "q4_1" },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_0, .frag = "q5_0" },
+    .{ .ty = ggml.types.GGML_TYPE_Q5_1, .frag = "q5_1" },
+    .{ .ty = ggml.types.GGML_TYPE_Q8_0, .frag = "q8_0" },
+    .{ .ty = ggml.types.GGML_TYPE_IQ4_NL, .frag = "iq4_nl" },
 };
 
 /// `SET_ROWS(src_idx, src, itype)`.
@@ -2130,20 +2130,20 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     const mul_mat_vec_num_bindings = 5;
 
     // dequant shaders
-    cp(w, &device.pipeline_dequant[ggml.impl.ggml_c.GGML_TYPE_F32], "f32_to_f16", vulkan_shaders.dequant_f32_data, 2, 5 * @sizeOf(u32), .{ 256 * 16, 1, 1 }, &.{}, 1, false);
+    cp(w, &device.pipeline_dequant[ggml.types.GGML_TYPE_F32], "f32_to_f16", vulkan_shaders.dequant_f32_data, 2, 5 * @sizeOf(u32), .{ 256 * 16, 1, 1 }, &.{}, 1, false);
     inline for (dequant_rows) |row| {
         cp(w, &device.pipeline_dequant[@intCast(row.ty)], "dequant_" ++ row.frag, @field(vulkan_shaders, "dequant_" ++ row.frag ++ "_data"), 2, 5 * @sizeOf(u32), .{ row.denom, 1, 1 }, &.{}, 1, false);
-        if (row.ty == ggml.impl.ggml_c.GGML_TYPE_Q8_0) {
-            cp(w, &device.pipeline_dequant_transpose[ggml.impl.ggml_c.GGML_TYPE_Q8_0], "dequant_q8_0_transpose", vulkan_shaders.dequant_q8_0_transpose_data, 3, 5 * @sizeOf(u32), .{ 256 * 16, 1, 1 }, &.{}, 1, false);
+        if (row.ty == ggml.types.GGML_TYPE_Q8_0) {
+            cp(w, &device.pipeline_dequant_transpose[ggml.types.GGML_TYPE_Q8_0], "dequant_q8_0_transpose", vulkan_shaders.dequant_q8_0_transpose_data, 3, 5 * @sizeOf(u32), .{ 256 * 16, 1, 1 }, &.{}, 1, false);
         }
     }
-    cp(w, &device.pipeline_dequant[ggml.impl.ggml_c.GGML_TYPE_F8_E4M3], "dequant_f8_e4m3", vulkan_shaders.dequant_f8_e4m3_data, 2, 5 * @sizeOf(u32), .{ 256, 1, 1 }, &.{}, 1, false);
+    cp(w, &device.pipeline_dequant[ggml.types.GGML_TYPE_F8_E4M3], "dequant_f8_e4m3", vulkan_shaders.dequant_f8_e4m3_data, 2, 5 * @sizeOf(u32), .{ 256, 1, 1 }, &.{}, 1, false);
 
     // get_rows
     inline for (.{ .{ "", &device.pipeline_get_rows }, .{ "_f32", &device.pipeline_get_rows_f32 } }) |v| {
         const sfx = v[0];
         const table = v[1];
-        inline for (.{ .{ ggml.impl.ggml_c.GGML_TYPE_F32, "f32" }, .{ ggml.impl.ggml_c.GGML_TYPE_F16, "f16" }, .{ ggml.impl.ggml_c.GGML_TYPE_BF16, "bf16" } }) |f| {
+        inline for (.{ .{ ggml.types.GGML_TYPE_F32, "f32" }, .{ ggml.types.GGML_TYPE_F16, "f16" }, .{ ggml.types.GGML_TYPE_BF16, "bf16" } }) |f| {
             const name = "get_rows_" ++ f[1] ++ sfx;
             cp(w, &table[f[0]], name, @field(vulkan_shaders, name ++ "_data"), 3, pcb, .{ 512, 1, 1 }, &.{}, 1, false);
         }
@@ -2153,10 +2153,10 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
         }
         {
             const name = "get_rows_f8_e4m3" ++ sfx;
-            cp(w, &table[ggml.impl.ggml_c.GGML_TYPE_F8_E4M3], name, @field(vulkan_shaders, name ++ "_data"), 3, pcb, .{ 512, 1, 1 }, &.{}, 1, false);
+            cp(w, &table[ggml.types.GGML_TYPE_F8_E4M3], name, @field(vulkan_shaders, name ++ "_data"), 3, pcb, .{ 512, 1, 1 }, &.{}, 1, false);
         }
         if (sfx.len == 0) {
-            cp(w, &table[ggml.impl.ggml_c.GGML_TYPE_I32], "get_rows_i32", vulkan_shaders.get_rows_i32_data, 3, pcb, .{ 1024, 1, 1 }, &.{}, 1, false);
+            cp(w, &table[ggml.types.GGML_TYPE_I32], "get_rows_i32", vulkan_shaders.get_rows_i32_data, 3, pcb, .{ 1024, 1, 1 }, &.{}, 1, false);
         }
     }
     cp(w, &device.pipeline_get_rows_back_f32, "get_rows_back_f32", vulkan_shaders.get_rows_back_f32_data, 3, pcb, .{ 256, 1, 1 }, &.{}, 1, true);
@@ -2300,7 +2300,7 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
         cp(w, &@field(device, "pipeline_" ++ name), name, @field(vulkan_shaders, name ++ "_data"), 2, pcu, .{ 1, 1, 1 }, &.{}, 1, false);
     }
 
-    inline for (.{ .{ ggml.impl.ggml_c.GGML_TYPE_Q1_0, "q1_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q2_0, "q2_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q4_0, "q4_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q4_1, "q4_1" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q5_0, "q5_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q5_1, "q5_1" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q8_0, "q8_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, "iq4_nl" } }) |q| {
+    inline for (.{ .{ ggml.types.GGML_TYPE_Q1_0, "q1_0" }, .{ ggml.types.GGML_TYPE_Q2_0, "q2_0" }, .{ ggml.types.GGML_TYPE_Q4_0, "q4_0" }, .{ ggml.types.GGML_TYPE_Q4_1, "q4_1" }, .{ ggml.types.GGML_TYPE_Q5_0, "q5_0" }, .{ ggml.types.GGML_TYPE_Q5_1, "q5_1" }, .{ ggml.types.GGML_TYPE_Q8_0, "q8_0" }, .{ ggml.types.GGML_TYPE_IQ4_NL, "iq4_nl" } }) |q| {
         const name = "cpy_f32_" ++ q[1];
         cp(w, &device.pipeline_cpy_f32_quant[q[0]], name, @field(vulkan_shaders, name ++ "_data"), 2, pcu, .{ 32, 1, 1 }, &.{}, 1, false);
     }
@@ -2310,7 +2310,7 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     setRows(w, 1, "f16", "_i32");
     setRows(w, 1, "f16", "_i64");
 
-    inline for (.{ .{ ggml.impl.ggml_c.GGML_TYPE_Q1_0, "q1_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q2_0, "q2_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q4_0, "q4_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q4_1, "q4_1" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q5_0, "q5_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q5_1, "q5_1" }, .{ ggml.impl.ggml_c.GGML_TYPE_Q8_0, "q8_0" }, .{ ggml.impl.ggml_c.GGML_TYPE_IQ4_NL, "iq4_nl" } }) |q| {
+    inline for (.{ .{ ggml.types.GGML_TYPE_Q1_0, "q1_0" }, .{ ggml.types.GGML_TYPE_Q2_0, "q2_0" }, .{ ggml.types.GGML_TYPE_Q4_0, "q4_0" }, .{ ggml.types.GGML_TYPE_Q4_1, "q4_1" }, .{ ggml.types.GGML_TYPE_Q5_0, "q5_0" }, .{ ggml.types.GGML_TYPE_Q5_1, "q5_1" }, .{ ggml.types.GGML_TYPE_Q8_0, "q8_0" }, .{ ggml.types.GGML_TYPE_IQ4_NL, "iq4_nl" } }) |q| {
         const name = "cpy_" ++ q[1] ++ "_f32";
         cp(w, &device.pipeline_cpy_quant_f32[q[0]], name, @field(vulkan_shaders, name ++ "_data"), 2, pcu, .{ @intCast(ggml.types.ggml_blck_size(q[0])), 1, 1 }, &.{}, 1, false);
     }
@@ -2365,10 +2365,10 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
     cp(w, &device.pipeline_concat_i64, "concat_i64", vulkan_shaders.concat_i64_data, 3, pcb, .{ 512, 1, 1 }, &.{}, 1, false);
 
     const pcup = @sizeOf(ggml.vulkan.push.Upscale);
-    cp(w, &device.pipeline_upscale_nearest_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.impl.ggml_c.GGML_SCALE_MODE_NEAREST}, 1, false);
-    cp(w, &device.pipeline_upscale_bilinear_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.impl.ggml_c.GGML_SCALE_MODE_BILINEAR}, 1, false);
-    cp(w, &device.pipeline_upscale_bicubic_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.impl.ggml_c.GGML_SCALE_MODE_BICUBIC}, 1, false);
-    cp(w, &device.pipeline_upscale_bilinear_antialias_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.impl.ggml_c.GGML_SCALE_MODE_BILINEAR | ggml.impl.ggml_c.GGML_SCALE_FLAG_ANTIALIAS}, 1, false);
+    cp(w, &device.pipeline_upscale_nearest_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.types.GGML_SCALE_MODE_NEAREST}, 1, false);
+    cp(w, &device.pipeline_upscale_bilinear_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.types.GGML_SCALE_MODE_BILINEAR}, 1, false);
+    cp(w, &device.pipeline_upscale_bicubic_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.types.GGML_SCALE_MODE_BICUBIC}, 1, false);
+    cp(w, &device.pipeline_upscale_bilinear_antialias_f32, "upscale_f32", vulkan_shaders.upscale_f32_data, 2, pcup, .{ 512, 1, 1 }, &.{ggml.types.GGML_SCALE_MODE_BILINEAR | ggml.types.GGML_SCALE_FLAG_ANTIALIAS}, 1, false);
 
     cp(w, &device.pipeline_mul_mat_scale_f32, "mul_mat_scale_f32", vulkan_shaders.mul_mat_scale_f32_data, 3, @sizeOf(ggml.vulkan.push.MulMatScale), .{ 256, 1, 1 }, &.{}, 1, false);
 
@@ -2398,17 +2398,17 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
 
     // CREATE_UNARY_OP(name, op)
     inline for (.{
-        .{ "elu", ggml.impl.ggml_c.GGML_UNARY_OP_ELU },                 .{ "gelu", ggml.impl.ggml_c.GGML_UNARY_OP_GELU },
-        .{ "gelu_erf", ggml.impl.ggml_c.GGML_UNARY_OP_GELU_ERF },       .{ "gelu_quick", ggml.impl.ggml_c.GGML_UNARY_OP_GELU_QUICK },
-        .{ "silu", ggml.impl.ggml_c.GGML_UNARY_OP_SILU },               .{ "relu", ggml.impl.ggml_c.GGML_UNARY_OP_RELU },
-        .{ "xielu", ggml.impl.ggml_c.GGML_UNARY_OP_XIELU },             .{ "neg", ggml.impl.ggml_c.GGML_UNARY_OP_NEG },
-        .{ "tanh", ggml.impl.ggml_c.GGML_UNARY_OP_TANH },               .{ "sigmoid", ggml.impl.ggml_c.GGML_UNARY_OP_SIGMOID },
-        .{ "hardsigmoid", ggml.impl.ggml_c.GGML_UNARY_OP_HARDSIGMOID }, .{ "hardswish", ggml.impl.ggml_c.GGML_UNARY_OP_HARDSWISH },
-        .{ "abs", ggml.impl.ggml_c.GGML_UNARY_OP_ABS },                 .{ "softplus", ggml.impl.ggml_c.GGML_UNARY_OP_SOFTPLUS },
-        .{ "step", ggml.impl.ggml_c.GGML_UNARY_OP_STEP },               .{ "round", ggml.impl.ggml_c.GGML_UNARY_OP_ROUND },
-        .{ "ceil", ggml.impl.ggml_c.GGML_UNARY_OP_CEIL },               .{ "floor", ggml.impl.ggml_c.GGML_UNARY_OP_FLOOR },
-        .{ "trunc", ggml.impl.ggml_c.GGML_UNARY_OP_TRUNC },             .{ "sgn", ggml.impl.ggml_c.GGML_UNARY_OP_SGN },
-        .{ "exp", ggml.impl.ggml_c.GGML_UNARY_OP_EXP },                 .{ "expm1", ggml.impl.ggml_c.GGML_UNARY_OP_EXPM1 },
+        .{ "elu", ggml.types.GGML_UNARY_OP_ELU },                 .{ "gelu", ggml.types.GGML_UNARY_OP_GELU },
+        .{ "gelu_erf", ggml.types.GGML_UNARY_OP_GELU_ERF },       .{ "gelu_quick", ggml.types.GGML_UNARY_OP_GELU_QUICK },
+        .{ "silu", ggml.types.GGML_UNARY_OP_SILU },               .{ "relu", ggml.types.GGML_UNARY_OP_RELU },
+        .{ "xielu", ggml.types.GGML_UNARY_OP_XIELU },             .{ "neg", ggml.types.GGML_UNARY_OP_NEG },
+        .{ "tanh", ggml.types.GGML_UNARY_OP_TANH },               .{ "sigmoid", ggml.types.GGML_UNARY_OP_SIGMOID },
+        .{ "hardsigmoid", ggml.types.GGML_UNARY_OP_HARDSIGMOID }, .{ "hardswish", ggml.types.GGML_UNARY_OP_HARDSWISH },
+        .{ "abs", ggml.types.GGML_UNARY_OP_ABS },                 .{ "softplus", ggml.types.GGML_UNARY_OP_SOFTPLUS },
+        .{ "step", ggml.types.GGML_UNARY_OP_STEP },               .{ "round", ggml.types.GGML_UNARY_OP_ROUND },
+        .{ "ceil", ggml.types.GGML_UNARY_OP_CEIL },               .{ "floor", ggml.types.GGML_UNARY_OP_FLOOR },
+        .{ "trunc", ggml.types.GGML_UNARY_OP_TRUNC },             .{ "sgn", ggml.types.GGML_UNARY_OP_SGN },
+        .{ "exp", ggml.types.GGML_UNARY_OP_EXP },                 .{ "expm1", ggml.types.GGML_UNARY_OP_EXPM1 },
     }) |u| {
         const name = u[0];
         const slot = &device.pipeline_unary[@intCast(u[1])];
@@ -2440,10 +2440,10 @@ fn walkRest(w: *Walk, subgroup_min_size_16: bool, subgroup_size_16: u32, subgrou
 
     // CREATE_GLU(name, op)
     inline for (.{
-        .{ "geglu", ggml.impl.ggml_c.GGML_GLU_OP_GEGLU },               .{ "reglu", ggml.impl.ggml_c.GGML_GLU_OP_REGLU },
-        .{ "swiglu", ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU },             .{ "swiglu_oai", ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_OAI },
-        .{ "swiglu_clamp", ggml.impl.ggml_c.GGML_GLU_OP_SWIGLU_CLAMP }, .{ "geglu_erf", ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_ERF },
-        .{ "geglu_quick", ggml.impl.ggml_c.GGML_GLU_OP_GEGLU_QUICK },
+        .{ "geglu", ggml.types.GGML_GLU_OP_GEGLU },               .{ "reglu", ggml.types.GGML_GLU_OP_REGLU },
+        .{ "swiglu", ggml.types.GGML_GLU_OP_SWIGLU },             .{ "swiglu_oai", ggml.types.GGML_GLU_OP_SWIGLU_OAI },
+        .{ "swiglu_clamp", ggml.types.GGML_GLU_OP_SWIGLU_CLAMP }, .{ "geglu_erf", ggml.types.GGML_GLU_OP_GEGLU_ERF },
+        .{ "geglu_quick", ggml.types.GGML_GLU_OP_GEGLU_QUICK },
     }) |g| {
         const op = g[0];
         const slot = &device.pipeline_glu[@intCast(g[1])];
@@ -3054,8 +3054,8 @@ test "mulMmCm2Spec appends ALIGNED and the subgroup size, then the A type and it
     device.subgroup_size = 32;
     const a = mulMmCm2Spec(&device, Tile.of(.{ 256, 128, 128, 32, 1 }), true, null);
     try std.testing.expectEqualSlices(u32, &.{ 256, 128, 128, 32, 1, 1, 32 }, a.slice());
-    const b = mulMmCm2Spec(&device, Tile.of(.{ 256, 128, 256, 64, 1 }), false, ggml.impl.ggml_c.GGML_TYPE_Q4_0);
-    try std.testing.expectEqualSlices(u32, &.{ 256, 128, 256, 64, 1, 0, 32, ggml.impl.ggml_c.GGML_TYPE_Q4_0, 18 }, b.slice());
+    const b = mulMmCm2Spec(&device, Tile.of(.{ 256, 128, 256, 64, 1 }), false, ggml.types.GGML_TYPE_Q4_0);
+    try std.testing.expectEqualSlices(u32, &.{ 256, 128, 256, 64, 1, 0, 32, ggml.types.GGML_TYPE_Q4_0, 18 }, b.slice());
 }
 
 test "matmulCm1IntShmemSupport sums the cm1 tile layout as the C++ does" {
@@ -3067,28 +3067,28 @@ test "matmulCm1IntShmemSupport sums the cm1 tile layout as the C++ does" {
     // at 32 rows of QPITCH 36 words, buf_a_d and buf_b_d at 32 * BK_STEP 4.
     const s_tile = Tile.of(.{ 32, 32, 32, 32, 32, 32, 2, 16, 16, 16, 32, 4 });
     device.properties.limits.maxComputeSharedMemorySize = 10240;
-    try std.testing.expect(matmulCm1IntShmemSupport(&device, s_tile, false, ggml.impl.ggml_c.GGML_TYPE_Q4_0));
+    try std.testing.expect(matmulCm1IntShmemSupport(&device, s_tile, false, ggml.types.GGML_TYPE_Q4_0));
     device.properties.limits.maxComputeSharedMemorySize = 10239;
-    try std.testing.expect(!matmulCm1IntShmemSupport(&device, s_tile, false, ggml.impl.ggml_c.GGML_TYPE_Q4_0));
+    try std.testing.expect(!matmulCm1IntShmemSupport(&device, s_tile, false, ggml.types.GGML_TYPE_Q4_0));
 
     // q4_1 adds the vec2 dm and the B-side sums.
     device.properties.limits.maxComputeSharedMemorySize = 11264;
-    try std.testing.expect(matmulCm1IntShmemSupport(&device, s_tile, false, ggml.impl.ggml_c.GGML_TYPE_Q4_1));
+    try std.testing.expect(matmulCm1IntShmemSupport(&device, s_tile, false, ggml.types.GGML_TYPE_Q4_1));
     device.properties.limits.maxComputeSharedMemorySize = 11263;
-    try std.testing.expect(!matmulCm1IntShmemSupport(&device, s_tile, false, ggml.impl.ggml_c.GGML_TYPE_Q4_1));
+    try std.testing.expect(!matmulCm1IntShmemSupport(&device, s_tile, false, ggml.types.GGML_TYPE_Q4_1));
 
     // nvfp4 matmul_id on the large K tile at 64 lanes: two scale sets, the
     // kvalues, the ue4m3 table without OCP fp4, and the row ids (no ballots):
     // 5120 + 10240 + 1024 + 1024 + 16 + 1024 + 512 bytes.
     const l_k_tile = Tile.of(.{ 256, 64, 128, 32, 64, 32, 2, 16, 16, 16, 64, 5 });
     device.properties.limits.maxComputeSharedMemorySize = 18960;
-    try std.testing.expect(matmulCm1IntShmemSupport(&device, l_k_tile, true, ggml.impl.ggml_c.GGML_TYPE_NVFP4));
+    try std.testing.expect(matmulCm1IntShmemSupport(&device, l_k_tile, true, ggml.types.GGML_TYPE_NVFP4));
     device.properties.limits.maxComputeSharedMemorySize = 18959;
-    try std.testing.expect(!matmulCm1IntShmemSupport(&device, l_k_tile, true, ggml.impl.ggml_c.GGML_TYPE_NVFP4));
+    try std.testing.expect(!matmulCm1IntShmemSupport(&device, l_k_tile, true, ggml.types.GGML_TYPE_NVFP4));
     device.ocp_fp4 = true;
-    try std.testing.expect(matmulCm1IntShmemSupport(&device, l_k_tile, true, ggml.impl.ggml_c.GGML_TYPE_NVFP4));
+    try std.testing.expect(matmulCm1IntShmemSupport(&device, l_k_tile, true, ggml.types.GGML_TYPE_NVFP4));
 
     // No cm1 shader for q2_k.
     device.properties.limits.maxComputeSharedMemorySize = 1 << 30;
-    try std.testing.expect(!matmulCm1IntShmemSupport(&device, s_tile, false, ggml.impl.ggml_c.GGML_TYPE_Q2_K));
+    try std.testing.expect(!matmulCm1IntShmemSupport(&device, s_tile, false, ggml.types.GGML_TYPE_Q2_K));
 }

@@ -37,7 +37,7 @@
 # put UNARY back to contiguous-only passed it, 6 refusals counted.
 #
 # Usage: testing/scripts/cuda-ops-diff [test-backend-ops args, e.g. -o SCALE]
-# Requires: zig build reference cuda-ref --release=fast --prefix zig-out/cuda-port
+# Requires: testing/scripts/sync-build reference cuda-ref --release=fast --prefix zig-out/cuda-port
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -46,19 +46,19 @@ cd "$ROOT" || exit 2
 # reference archive: the renamed reference is upstream's code and does not
 # change with the port.
 PREFIX=${CUDA_PORT_PREFIX:-zig-out/cuda-port}
-PORT_LIB=$PREFIX/lib/libggml.a
-REF_LIB=${CUDA_REF_LIB:-$PREFIX/lib/libggml-cuda-ref.a}
-for lib in "$PORT_LIB" "$REF_LIB"; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference cuda-ref --release=fast --prefix $PREFIX'" >&2; exit 2; }
-done
+REF_LIB=${CUDA_REF_LIB:-$PREFIX/lib/ggml-cuda-ref.o}
+[ -f "$REF_LIB" ] || { echo "missing $REF_LIB -- run 'testing/scripts/sync-build reference cuda-ref --release=fast --prefix $PREFIX'" >&2; exit 2; }
 
-# The ported library must really be the port: it carries the fatbins and no
-# upstream host object. The reference archive must carry the renamed exports.
-nm -g --defined-only "$PORT_LIB" 2>/dev/null | grep -q ' T ggml_backend_cuda_reg$' \
-    || { echo "FAIL: $PORT_LIB exports no ggml_backend_cuda_reg" >&2; exit 1; }
-if nm -A "$PORT_LIB" 2>/dev/null | grep -q '/ggml-cuda\.o:'; then
-    echo "FAIL: $PORT_LIB contains upstream's ggml-cuda.o -- it is the reference build, not the port" >&2; exit 1
-fi
+# The port is compiled into the harness from source, from that build's
+# module graph (testing/scripts/platform-libs, `port_exe`): it must be the
+# port's host layer, fatbins and all. The reference object must carry the
+# renamed exports.
+. testing/scripts/platform-libs
+case "$(prefix_backend "$PREFIX/lib" cuda)" in
+    port) ;;
+    upstream) echo "FAIL: $PREFIX builds upstream's CUDA host layer -- it is the reference build, not the port" >&2; exit 1 ;;
+    *) echo "FAIL: $PREFIX has no CUDA backend -- build it with CUDA" >&2; exit 1 ;;
+esac
 n=$(nm -g --defined-only "$REF_LIB" 2>/dev/null | grep -c ' T ref_ggml_backend_')
 [ "$n" -eq 10 ] || { echo "FAIL: expected 10 renamed reference exports, got $n" >&2; exit 1; }
 
@@ -75,9 +75,9 @@ zig c++ -c llama.cpp/tests/test-backend-ops.cpp -o "$tmp/tbo.o" -std=c++17 -O2 -
     || { echo "FAIL: could not compile test-backend-ops" >&2; tail -5 "$tmp/cc.log" >&2; exit 1; }
 zig cc -c testing/harness/cuda_ops_diff.c -o "$tmp/hooks.o" -std=c11 -O2 -I llama.cpp/ggml/include 2>"$tmp/cc.log" \
     || { echo "FAIL: could not compile the hooks" >&2; tail -5 "$tmp/cc.log" >&2; exit 1; }
-zig c++ "$tmp/tbo.o" "$tmp/hooks.o" -o "$tmp/cuda_ops_diff" \
-    "$PORT_LIB" "$REF_LIB" \
-    -L"$CUDA/lib64" -Wl,-rpath,"$CUDA/lib64" -lcudart -lcublas -lcublasLt -lcuda \
+GATE_LIBDIR="$PREFIX/lib" port_exe "$tmp/cuda_ops_diff" ggml -OReleaseFast "$tmp/tbo.o" "$tmp/hooks.o" \
+    "$REF_LIB" \
+    -L"$CUDA/lib64" -rpath "$CUDA/lib64" -lcudart -lcublas -lcublasLt -lcuda \
     "$LIBSTDCXX" -lgcc_s -lm -lpthread -ldl 2>"$tmp/ld.log" \
     || { echo "FAIL: could not link the harness" >&2; grep -m5 error "$tmp/ld.log" >&2; exit 1; }
 

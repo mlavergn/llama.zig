@@ -13,6 +13,7 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
 const builtin = @import("builtin");
+const ggml = @import("ggml");
 
 /// Log configuration for the executable.
 pub const std_options: std.Options = .{
@@ -370,7 +371,7 @@ fn resolveGrammar(gpa: std.mem.Allocator, io: std.Io, src: mod.args.GrammarSourc
 /// Return: nothing.
 fn quietLog(level: c_uint, text: [*c]const u8, user_data: ?*anyopaque) callconv(.c) void {
     _ = user_data;
-    if (level == llama.impl.llama_c.GGML_LOG_LEVEL_ERROR or level == llama.impl.llama_c.GGML_LOG_LEVEL_WARN) {
+    if (level == ggml.types.GGML_LOG_LEVEL_ERROR or level == ggml.types.GGML_LOG_LEVEL_WARN) {
         std.debug.print("{s}", .{std.mem.span(text)});
     }
 }

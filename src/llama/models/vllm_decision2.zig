@@ -22,6 +22,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 fn oom() noreturn {
     llama.impl.abort("models/vllm-decision2.cpp", 0, "out of memory");
@@ -32,16 +33,16 @@ fn oom() noreturn {
 /// `vllm_decision2`, which only this file reads or writes. The tensors are
 /// the model's; the state owns nothing.
 pub const State = struct {
-    option_norm: ?*llama.impl.llama_c.ggml_tensor = null,
-    option_norm_b: ?*llama.impl.llama_c.ggml_tensor = null,
-    query_norm: ?*llama.impl.llama_c.ggml_tensor = null,
-    query_norm_b: ?*llama.impl.llama_c.ggml_tensor = null,
-    key: ?*llama.impl.llama_c.ggml_tensor = null,
-    query: ?*llama.impl.llama_c.ggml_tensor = null,
-    option_mlp: ?*llama.impl.llama_c.ggml_tensor = null,
-    option_mlp_b: ?*llama.impl.llama_c.ggml_tensor = null,
-    query_mlp: ?*llama.impl.llama_c.ggml_tensor = null,
-    scorer_out: ?*llama.impl.llama_c.ggml_tensor = null,
+    option_norm: ?*ggml.types.ggml_tensor = null,
+    option_norm_b: ?*ggml.types.ggml_tensor = null,
+    query_norm: ?*ggml.types.ggml_tensor = null,
+    query_norm_b: ?*ggml.types.ggml_tensor = null,
+    key: ?*ggml.types.ggml_tensor = null,
+    query: ?*ggml.types.ggml_tensor = null,
+    option_mlp: ?*ggml.types.ggml_tensor = null,
+    option_mlp_b: ?*ggml.types.ggml_tensor = null,
+    query_mlp: ?*ggml.types.ggml_tensor = null,
+    scorer_out: ?*ggml.types.ggml_tensor = null,
 };
 
 /// Ports `llama_model_vllm_decision2`'s `load_arch_hparams`
@@ -182,13 +183,13 @@ fn nOptions(ubatch: *const llama.batch.Ubatch, n_outputs: u32) usize {
 /// class of `llama_model_vllm_decision2`: the rows the head reads.
 const InpDecision = struct {
     /// I32 `[n_options]`.
-    options: ?*llama.impl.llama_c.ggml_tensor = null,
+    options: ?*ggml.types.ggml_tensor = null,
     /// I32 `[1]`.
-    query: ?*llama.impl.llama_c.ggml_tensor = null,
+    query: ?*ggml.types.ggml_tensor = null,
     /// F32 `[1]`, added to the scores: 0, or NaN on invalid input.
-    status: ?*llama.impl.llama_c.ggml_tensor = null,
+    status: ?*ggml.types.ggml_tensor = null,
     /// I32 `[n_tokens]`, `n_tokens` being the most spans.
-    span_option: ?*llama.impl.llama_c.ggml_tensor = null,
+    span_option: ?*ggml.types.ggml_tensor = null,
 
     n_tokens: i64,
     n_options: usize,
@@ -211,9 +212,9 @@ const InpDecision = struct {
         // scores are NaN if the spans cannot be used
         const status_data: f32 = if (rows.valid or ubatch.span == null) 0.0 else std.math.nan(f32);
 
-        llama.impl.llama_c.ggml_backend_tensor_set(self.options, rows.options.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(self.options));
-        llama.impl.llama_c.ggml_backend_tensor_set(self.query, &rows.query, 0, llama.impl.llama_c.ggml_nbytes(self.query));
-        llama.impl.llama_c.ggml_backend_tensor_set(self.status, &status_data, 0, llama.impl.llama_c.ggml_nbytes(self.status));
+        ggml.backend.ggml_backend_tensor_set(self.options, rows.options.items.ptr, 0, ggml.types.ggml_nbytes(self.options.?));
+        ggml.backend.ggml_backend_tensor_set(self.query, &rows.query, 0, ggml.types.ggml_nbytes(self.query.?));
+        ggml.backend.ggml_backend_tensor_set(self.status, &status_data, 0, ggml.types.ggml_nbytes(self.status.?));
 
         // row n_options is 0, used by non-option and padding spans
         const n_opt: i32 = @intCast(self.n_options);
@@ -223,7 +224,7 @@ const InpDecision = struct {
         for (rows.span_option.items, 0..) |so, i| {
             span_option_data[i] = if (so < 0) n_opt else so;
         }
-        llama.impl.llama_c.ggml_backend_tensor_set(self.span_option, span_option_data.ptr, 0, llama.impl.llama_c.ggml_nbytes(self.span_option));
+        ggml.backend.ggml_backend_tensor_set(self.span_option, span_option_data.ptr, 0, ggml.types.ggml_nbytes(self.span_option.?));
     }
 
     /// Ports `input_decision`'s `can_reuse` (models/vllm-decision2.cpp:130
@@ -254,23 +255,23 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     // one row per span: the score of an option, 0 for a question
     {
-        var span: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_pad(ctx, cur, 0, 1, 0, 0);
-        span = llama.impl.llama_c.ggml_get_rows(ctx, span, inp_decision.span_option);
-        span = llama.impl.llama_c.ggml_add(ctx, span, inp_decision.status);
+        var span: *ggml.types.ggml_tensor = ggml.ops.ggml_pad(ctx, cur, 0, 1, 0, 0);
+        span = ggml.ops.ggml_get_rows(ctx, span, inp_decision.span_option.?);
+        span = ggml.ops.ggml_add(ctx, span, inp_decision.status.?);
         b.cb(span, "result_decision", -1);
 
         b.res.t_embd_span = span;
 
-        llama.impl.llama_c.ggml_build_forward_expand(b.gf, span);
+        ggml.graph.ggml_build_forward_expand(b.gf, span);
     }
 
     // unused without spans, kept so the graph is never empty
-    cur = llama.impl.llama_c.ggml_pad(ctx, cur, 0, @intCast(b.n_outputs - cur.ne[1]), 0, 0);
-    cur = llama.impl.llama_c.ggml_add(ctx, cur, inp_decision.status);
+    cur = ggml.ops.ggml_pad(ctx, cur, 0, @intCast(b.n_outputs - cur.ne[1]), 0, 0);
+    cur = ggml.ops.ggml_add(ctx, cur, inp_decision.status.?);
 
     b.res.t_embd = cur;
 
-    llama.impl.llama_c.ggml_build_forward_expand(b.gf, cur);
+    ggml.graph.ggml_build_forward_expand(b.gf, cur);
 }
 
 /// Ports `llama_model_vllm_decision2::graph`'s `build_head`
@@ -280,37 +281,37 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 /// - `hidden`: `[n_embd, n_outputs]`.
 ///
 /// Return: one score per option, `[1, n_options]`.
-fn buildHead(model: *const llama.model.Model, b: *const llama.graph.Builder, hidden: *llama.impl.llama_c.ggml_tensor, inp: *InpDecision) *llama.impl.llama_c.ggml_tensor {
+fn buildHead(model: *const llama.model.Model, b: *const llama.graph.Builder, hidden: *ggml.types.ggml_tensor, inp: *InpDecision) *ggml.types.ggml_tensor {
     const ctx = b.ctx0;
     const st = &model.vllm_decision2;
 
-    inp.options = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, @intCast(inp.n_options));
-    inp.query = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, 1);
-    inp.status = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_F32, 1);
-    for ([_]?*llama.impl.llama_c.ggml_tensor{ inp.options, inp.query, inp.status }) |t| {
-        llama.impl.llama_c.ggml_set_input(t);
+    inp.options = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, @intCast(inp.n_options));
+    inp.query = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, 1);
+    inp.status = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_F32, 1);
+    for ([_]?*ggml.types.ggml_tensor{ inp.options, inp.query, inp.status }) |t| {
+        ggml.ops.ggml_set_input(t.?);
     }
-    inp.span_option = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, inp.n_tokens);
-    llama.impl.llama_c.ggml_set_input(inp.span_option);
+    inp.span_option = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, inp.n_tokens);
+    ggml.ops.ggml_set_input(inp.span_option.?);
 
-    var options: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_rows(ctx, hidden, inp.options); // [n_embd, n_options]
-    var query: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_rows(ctx, hidden, inp.query); // [n_embd, 1]
+    var options: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx, hidden, inp.options.?); // [n_embd, n_options]
+    var query: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx, hidden, inp.query.?); // [n_embd, 1]
 
     options = b.buildNorm(options, st.option_norm, st.option_norm_b, .norm, -1);
     query = b.buildNorm(query, st.query_norm, st.query_norm_b, .norm, -1);
 
     // The scaled dot product of the option key and the query.
-    const k: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(st.key.?, options); // [n_embd_h, n_options]
-    const q: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(st.query.?, query); // [n_embd_h, 1]
-    var bilinear: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sum_rows(ctx, llama.impl.llama_c.ggml_mul(ctx, k, q));
-    bilinear = llama.impl.llama_c.ggml_scale(ctx, bilinear, 1.0 / stdlib.libm.sqrtfInt(k.ne[0])); // [1, n_options]
+    const k: *ggml.types.ggml_tensor = b.buildLoraMm(st.key.?, options); // [n_embd_h, n_options]
+    const q: *ggml.types.ggml_tensor = b.buildLoraMm(st.query.?, query); // [n_embd_h, 1]
+    var bilinear: *ggml.types.ggml_tensor = ggml.ops.ggml_sum_rows(ctx, ggml.ops.ggml_mul(ctx, k, q));
+    bilinear = ggml.ops.ggml_scale(ctx, bilinear, 1.0 / stdlib.libm.sqrtfInt(k.ne[0])); // [1, n_options]
 
-    var mlp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(st.option_mlp.?, options), st.option_mlp_b);
-    mlp = llama.impl.llama_c.ggml_add(ctx, mlp, b.buildLoraMm(st.query_mlp.?, query));
-    mlp = llama.impl.llama_c.ggml_gelu_erf(ctx, mlp);
-    const nonlinear: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(st.scorer_out.?, mlp); // [1, n_options]
+    var mlp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, b.buildLoraMm(st.option_mlp.?, options), st.option_mlp_b.?);
+    mlp = ggml.ops.ggml_add(ctx, mlp, b.buildLoraMm(st.query_mlp.?, query));
+    mlp = ggml.ops.ggml_gelu_erf(ctx, mlp);
+    const nonlinear: *ggml.types.ggml_tensor = b.buildLoraMm(st.scorer_out.?, mlp); // [1, n_options]
 
-    const scores: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, bilinear, nonlinear);
+    const scores: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, bilinear, nonlinear);
     b.cb(scores, "decision_scores", -1);
     return scores;
 }

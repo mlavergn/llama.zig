@@ -34,6 +34,7 @@ const stdlib = @import("stdlib");
 const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 fn ggmlAssert(ok: bool, comptime line: c_int, comptime cond: [*:0]const u8) void {
     tools_common.ggml.ggmlAssert(ok, "server-context.cpp", line, cond);
@@ -860,7 +861,7 @@ pub const Routes = struct {
 
         var content: []const u8 = "";
         if (body.count("tokens") != 0) {
-            const toks = try (try body.at("tokens")).getSlice(a, llama.impl.llama_c.llama_token);
+            const toks = try (try body.at("tokens")).getSlice(a, llama.api.types.llama_token);
             content = try mod.common.tokensToStr(a, self.ctx_server.vocab, toks);
         }
 
@@ -1063,7 +1064,7 @@ pub const Routes = struct {
         const res = try self.createResponse(false);
         errdefer res.destroy();
         const a = res.alloc();
-        if (!self.params.embedding or self.params.pooling_type != llama.impl.llama_c.LLAMA_POOLING_TYPE_RANK) {
+        if (!self.params.embedding or self.params.pooling_type != llama.api.types.LLAMA_POOLING_TYPE_RANK) {
             try res.errMsg("This server does not support reranking. Start it with `--reranking`", .not_supported);
             return &res.base;
         }
@@ -1650,7 +1651,7 @@ pub const Routes = struct {
             return &res.base;
         }
 
-        if (res_type != .none and self.metaRef().pooling_type == llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE) {
+        if (res_type != .none and self.metaRef().pooling_type == llama.api.types.LLAMA_POOLING_TYPE_NONE) {
             try res.errMsg("Pooling type 'none' is not OAI compatible. Please use a different pooling type", .invalid_request);
             return &res.base;
         }
@@ -1726,7 +1727,7 @@ pub const Routes = struct {
         var embd_normalize = self.params.embd_normalize;
         if (body.count("embd_normalize") != 0) {
             embd_normalize = try (try body.at("embd_normalize")).get(c_int);
-            if (self.metaRef().pooling_type == llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE) {
+            if (self.metaRef().pooling_type == llama.api.types.LLAMA_POOLING_TYPE_NONE) {
                 mod.common.srv(.dbg, "handle_embeddings_impl", "embd_normalize is not supported by pooling type %d, ignoring it\n", .{@as(c_int, self.metaRef().pooling_type)});
             }
         }
@@ -2023,7 +2024,7 @@ pub const Routes = struct {
     /// (server-context.cpp:5299 @1579b0254): the prompt, written to a file
     /// named for the time.
     fn logPrompt(a: std.mem.Allocator, dir: []const u8, prompt: *const json.Value) !void {
-        const name = try std.fmt.allocPrint(a, "{d:0>12}.txt", .{llama.impl.llama_c.ggml_time_ms()});
+        const name = try std.fmt.allocPrint(a, "{d:0>12}.txt", .{ggml.runtime.ggml_time_ms()});
         const file_path = try std.fs.path.joinZ(a, &.{ dir, name });
         const text = if (prompt.isString()) prompt.string else try json.dump(a, prompt, 2);
         const io = stdlib.file.defaultIo();
@@ -2111,7 +2112,7 @@ pub const Routes = struct {
             pub fn shouldStop(s: @This()) bool {
                 if (s.res_this.shouldStop()) {
                     return true; // should_stop condition met
-                } else if (s.sse_ping_interval > 0 and llama.impl.llama_c.ggml_time_ms() - s.start_time > @as(i64, s.sse_ping_interval) * 1000) {
+                } else if (s.sse_ping_interval > 0 and ggml.runtime.ggml_time_ms() - s.start_time > @as(i64, s.sse_ping_interval) * 1000) {
                     s.timeout.* = true;
                     return true; // timeout
                 }
@@ -2119,7 +2120,7 @@ pub const Routes = struct {
             }
         };
         var timeout = false;
-        const result_opt = try rd.next(Stop{ .res_this = res_this, .timeout = &timeout, .start_time = llama.impl.llama_c.ggml_time_ms(), .sse_ping_interval = sse_ping_interval });
+        const result_opt = try rd.next(Stop{ .res_this = res_this, .timeout = &timeout, .start_time = ggml.runtime.ggml_time_ms(), .sse_ping_interval = sse_ping_interval });
 
         if (timeout) {
             if (result_opt) |r| r.destroy(std.heap.c_allocator);

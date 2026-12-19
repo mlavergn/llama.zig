@@ -12,6 +12,7 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `conv` (voxcpm2-spkenc.cpp:3 @1579b0254), a member of
 /// `mtmd_graph_voxcpm2_spkenc`: x `[T, IC]`, causal, `pad` zeros on the
@@ -20,23 +21,23 @@ fn conv(g: *const mtmd.graph.Graph, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd
     const ctx0 = g.ctx0;
     var x = x_in;
     if (pad > 0) {
-        x = llama.impl.llama_c.ggml_pad_ext(ctx0, x, pad, 0, 0, 0, 0, 0, 0, 0);
+        x = ggml.ops.ggml_pad_ext(ctx0.?, x.?, pad, 0, 0, 0, 0, 0, 0, 0);
     }
     var y: mtmd.graph.T = null;
     if (depthwise) {
-        const col = llama.impl.llama_c.ggml_im2col(ctx0, w, llama.impl.llama_c.ggml_reshape_4d(ctx0, x, mtmd.graph.ne(x, 0), 1, mtmd.graph.ne(x, 1), 1), stride, 0, 0, 0, dilation, 0, false, llama.impl.llama_c.GGML_TYPE_F32);
-        y = llama.impl.llama_c.ggml_mul_mat(ctx0, col, w); // [T, 1, C]
-        y = llama.impl.llama_c.ggml_reshape_2d(ctx0, y, mtmd.graph.ne(y, 0), mtmd.graph.ne(y, 2));
+        const col = ggml.ops.ggml_im2col(ctx0.?, w.?, ggml.ops.ggml_reshape_4d(ctx0.?, x.?, mtmd.graph.ne(x, 0), 1, mtmd.graph.ne(x, 1), 1), stride, 0, 0, 0, dilation, 0, false, ggml.types.GGML_TYPE_F32);
+        y = ggml.ops.ggml_mul_mat(ctx0.?, col, w.?); // [T, 1, C]
+        y = ggml.ops.ggml_reshape_2d(ctx0.?, y.?, mtmd.graph.ne(y, 0), mtmd.graph.ne(y, 2));
     } else {
-        const col = llama.impl.llama_c.ggml_im2col(ctx0, w, x, stride, 0, 0, 0, dilation, 0, false, llama.impl.llama_c.GGML_TYPE_F32); // [IC * K, T]
-        y = llama.impl.llama_c.ggml_mul_mat(
-            ctx0,
-            llama.impl.llama_c.ggml_reshape_2d(ctx0, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 1) * mtmd.graph.ne(col, 2)),
-            llama.impl.llama_c.ggml_reshape_2d(ctx0, w, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)),
+        const col = ggml.ops.ggml_im2col(ctx0.?, w.?, x.?, stride, 0, 0, 0, dilation, 0, false, ggml.types.GGML_TYPE_F32); // [IC * K, T]
+        y = ggml.ops.ggml_mul_mat(
+            ctx0.?,
+            ggml.ops.ggml_reshape_2d(ctx0.?, col, mtmd.graph.ne(col, 0), mtmd.graph.ne(col, 1) * mtmd.graph.ne(col, 2)),
+            ggml.ops.ggml_reshape_2d(ctx0.?, w.?, mtmd.graph.ne(w, 0) * mtmd.graph.ne(w, 1), mtmd.graph.ne(w, 2)),
         ); // [T, OC]
     }
     if (b != null) {
-        y = llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
+        y = ggml.ops.ggml_add(ctx0.?, y.?, ggml.ops.ggml_reshape_2d(ctx0.?, b.?, 1, mtmd.graph.ne(b, 0)));
     }
     return y;
 }
@@ -47,7 +48,7 @@ fn conv(g: *const mtmd.graph.Graph, x_in: mtmd.graph.T, w: mtmd.graph.T, b: mtmd
 ///
 /// Parameters: `g` the graph builder; `params` unused.
 /// Return: the graph.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const vg = mtmd.models.voxcpm2_gen;
     const ctx0 = g.ctx0;
@@ -58,9 +59,9 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 
     // the preprocessor hands over the waveform as a single-row "mel"
     const inp_raw = g.buildInpRaw(1);
-    var x = llama.impl.llama_c.ggml_reshape_2d(ctx0, inp_raw, mtmd.graph.ne(inp_raw, 0), 1); // [T, 1]
+    var x = ggml.ops.ggml_reshape_2d(ctx0.?, inp_raw.?, mtmd.graph.ne(inp_raw, 0), 1); // [T, 1]
 
-    x = conv(g, x, m.enc_conv_in_w, m.enc_conv_in_b, 1, 1, @intCast(mtmd.graph.ne(m.enc_conv_in_w, 0) - 1), false);
+    x = conv(g, x, m.enc_conv_in_w, m.enc_conv_in_b, 1, 1, @intCast(mtmd.graph.ne(m.enc_conv_in_w, 0) - 1), false).?;
     for (m.enc.items, 0..) |*blk, ib| {
         for (blk.res.items, 0..) |*ru, ir| {
             const dil = vg.res_dilations[ir];
@@ -68,19 +69,19 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
             h = conv(g, h, ru.conv1_w, ru.conv1_b, 1, dil, @as(c_int, @intCast(mtmd.graph.ne(ru.conv1_w, 0) - 1)) * dil, true);
             h = act.snake(h, ru.act2_alpha, ru.act2_beta);
             h = conv(g, h, ru.conv2_w, ru.conv2_b, 1, 1, 0, false);
-            x = llama.impl.llama_c.ggml_add(ctx0, x, h);
+            x = ggml.ops.ggml_add(ctx0.?, x, h.?);
         }
-        x = act.snake(x, blk.snake_alpha, blk.snake_beta);
+        x = act.snake(x, blk.snake_alpha, blk.snake_beta).?;
         // kernel 2 * stride, the causal padding is one stride
         const stride: c_int = @intCast(@divTrunc(mtmd.graph.ne(blk.conv_w, 0), 2));
-        x = conv(g, x, blk.conv_w, blk.conv_b, stride, 1, stride, false);
+        x = conv(g, x, blk.conv_w, blk.conv_b, stride, 1, stride, false).?;
         g.cb(x, "vae_enc_block", @intCast(ib));
     }
-    x = conv(g, x, m.enc_mu_w, m.enc_mu_b, 1, 1, @intCast(mtmd.graph.ne(m.enc_mu_w, 0) - 1), false); // [T / hop, n_latent]
+    x = conv(g, x, m.enc_mu_w, m.enc_mu_b, 1, 1, @intCast(mtmd.graph.ne(m.enc_mu_w, 0) - 1), false).?; // [T / hop, n_latent]
 
-    x = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x));
-    x = llama.impl.llama_c.ggml_reshape_2d(ctx0, x, vg.n_latent * vg.n_patch, @divTrunc(mtmd.graph.ne(x, 1), vg.n_patch));
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, x);
+    x = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, x));
+    x = ggml.ops.ggml_reshape_2d(ctx0.?, x, vg.n_latent * vg.n_patch, @divTrunc(mtmd.graph.ne(x, 1), vg.n_patch));
+    ggml.graph.ggml_build_forward_expand(g.gf.?, x);
     return g.gf;
 }
 

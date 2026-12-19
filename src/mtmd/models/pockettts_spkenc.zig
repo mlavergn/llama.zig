@@ -12,6 +12,7 @@ const std = @import("std");
 const llama = @import("llama");
 const stdlib = @import("stdlib");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `mtmd_graph_pockettts_spkenc` (mtmd/models/models.h:584
 /// @1579b0254): the mimi encoder and `speaker_proj`, reference waveform to
@@ -22,7 +23,7 @@ pub const Spkenc = struct {
     tfm_n_head: c_int,
     tfm_eps: f32,
     tfm_rope_theta: f32,
-    tfm_rope_type: c_int = llama.impl.llama_c.GGML_ROPE_TYPE_NORMAL,
+    tfm_rope_type: c_int = ggml.types.GGML_ROPE_TYPE_NORMAL,
     tfm_ffn_type: mtmd.model.FfnOpType = .gelu,
 
     /// The constructor's member defaults: the transformer options of the
@@ -48,22 +49,22 @@ pub const Spkenc = struct {
         var Kcur = g.buildMm(layer.k_w, cur);
         var Vcur = g.buildMm(layer.v_w, cur);
 
-        Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx0, Qcur, tfm_d_head, self.tfm_n_head, n_pos);
-        Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx0, Kcur, tfm_d_head, self.tfm_n_head, n_pos);
-        Vcur = llama.impl.llama_c.ggml_reshape_3d(ctx0, Vcur, tfm_d_head, self.tfm_n_head, n_pos);
+        Qcur = ggml.ops.ggml_reshape_3d(ctx0.?, Qcur.?, tfm_d_head, self.tfm_n_head, n_pos);
+        Kcur = ggml.ops.ggml_reshape_3d(ctx0.?, Kcur.?, tfm_d_head, self.tfm_n_head, n_pos);
+        Vcur = ggml.ops.ggml_reshape_3d(ctx0.?, Vcur.?, tfm_d_head, self.tfm_n_head, n_pos);
 
-        Qcur = llama.impl.llama_c.ggml_rope_ext(ctx0, Qcur, inp_pos, null, tfm_d_head, self.tfm_rope_type, 0, self.tfm_rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
-        Kcur = llama.impl.llama_c.ggml_rope_ext(ctx0, Kcur, inp_pos, null, tfm_d_head, self.tfm_rope_type, 0, self.tfm_rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
+        Qcur = ggml.ops.ggml_rope_ext(ctx0.?, Qcur.?, inp_pos.?, null, tfm_d_head, self.tfm_rope_type, 0, self.tfm_rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
+        Kcur = ggml.ops.ggml_rope_ext(ctx0.?, Kcur.?, inp_pos.?, null, tfm_d_head, self.tfm_rope_type, 0, self.tfm_rope_theta, 1.0, 0.0, 1.0, 0.0, 0.0);
 
         cur = g.buildAttn(layer.o_w, null, Qcur, Kcur, Vcur, kq_mask, 1.0 / stdlib.libm.sqrtfInt(tfm_d_head), il, null);
-        cur = llama.impl.llama_c.ggml_mul(ctx0, cur, layer.ls_1_w);
-        cur = llama.impl.llama_c.ggml_add(ctx0, cur, inp);
+        cur = ggml.ops.ggml_mul(ctx0.?, cur.?, layer.ls_1_w.?);
+        cur = ggml.ops.ggml_add(ctx0.?, cur.?, inp.?);
 
         inp = cur;
         cur = g.buildNorm(cur, layer.ln_2_w, layer.ln_2_b, .normal, self.tfm_eps, il);
         cur = g.buildFfn(cur, layer.ff_up_w, null, null, null, layer.ff_down_w, null, self.tfm_ffn_type, il);
-        cur = llama.impl.llama_c.ggml_mul(ctx0, cur, layer.ls_2_w);
-        cur = llama.impl.llama_c.ggml_add(ctx0, cur, inp);
+        cur = ggml.ops.ggml_mul(ctx0.?, cur.?, layer.ls_2_w.?);
+        cur = ggml.ops.ggml_add(ctx0.?, cur.?, inp.?);
 
         return cur;
     }
@@ -85,11 +86,11 @@ pub const Spkenc = struct {
         g.cb(cur, "mimi_enc", -1);
 
         // [T, 512] -> transformer works on [512, T]
-        cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
+        cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur.?));
 
-        const inp_pos = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, mtmd.graph.ne(cur, 1));
-        _ = llama.impl.llama_c.ggml_set_name(inp_pos, "inp_pos");
-        llama.impl.llama_c.ggml_set_input(inp_pos);
+        const inp_pos = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, mtmd.graph.ne(cur, 1));
+        _ = ggml.context.ggml_set_name(inp_pos, "inp_pos");
+        ggml.ops.ggml_set_input(inp_pos);
 
         // the mimi transformer is causal with a sliding window, see _build_attention_mask()
         const kq_mask = g.buildInpAttnMask(mtmd.graph.ne(cur, 1), mtmd.graph.ne(cur, 1), 0);
@@ -100,7 +101,7 @@ pub const Spkenc = struct {
         g.cb(cur, "mimi_enc_tfm", -1);
 
         // downsample to the model frame rate, [512, T] -> [T, 512] -> [T / mimi_downsample, C]
-        cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
+        cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur.?));
         cur = seanet.conv1d(cur, g.model.downsample_w, null, g.hparams.mimi_downsample, 1, true, "");
         g.cb(cur, "mimi_downsample", -1);
 
@@ -110,7 +111,7 @@ pub const Spkenc = struct {
 
 /// Ports `build` (pockettts-spkenc.cpp:68 @1579b0254), a member of
 /// `mtmd_graph_pockettts_spkenc`.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
@@ -120,18 +121,18 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 
     // the preprocessor hands over the waveform as a single-row "mel", already [n_samples, 1]
     const inp_raw = g.buildInpRaw(1);
-    var cur = llama.impl.llama_c.ggml_reshape_2d(ctx0, inp_raw, mtmd.graph.ne(inp_raw, 0), mtmd.graph.ne(inp_raw, 1));
+    var cur = ggml.ops.ggml_reshape_2d(ctx0.?, inp_raw.?, mtmd.graph.ne(inp_raw, 0), mtmd.graph.ne(inp_raw, 1));
 
     var seanet: mtmd.models.pockettts_seanet.Seanet = .init(g, arena_state.allocator());
     const self: Spkenc = .init(g);
-    cur = self.encode(&seanet, cur, model.layers.items);
+    cur = self.encode(&seanet, cur, model.layers.items).?;
 
     // voice latent -> backbone embd
-    cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
-    cur = g.buildMm(model.spk_proj_w, cur);
+    cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur));
+    cur = g.buildMm(model.spk_proj_w, cur).?;
     g.cb(cur, "spk_proj", -1);
 
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, cur);
     return g.gf;
 }
 

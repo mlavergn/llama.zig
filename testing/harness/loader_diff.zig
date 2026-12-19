@@ -31,40 +31,48 @@
 
 const std = @import("std");
 const llama = @import("llama");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+const stdlib = @import("stdlib");
 
-extern fn ref_load_metadata(path: [*:0]const u8, split_paths: [*]const [*:0]const u8, n_split_paths: c_int, overrides: ?[*]const llama.impl.llama_c.llama_model_kv_override, vocab_only: c_int, what: [*]u8, n: usize) ?*llama.impl.llama_c.llama_model;
-extern fn ref_free(model: *llama.impl.llama_c.llama_model) void;
-extern fn ref_hparams(model: *const llama.impl.llama_c.llama_model) *const anyopaque;
-extern fn ref_type(model: *const llama.impl.llama_c.llama_model) c_int;
-extern fn ref_arch(model: *const llama.impl.llama_c.llama_model) c_int;
-extern fn ref_name(model: *const llama.impl.llama_c.llama_model) [*:0]const u8;
-extern fn ref_desc(model: *const llama.impl.llama_c.llama_model, buf: [*]u8, n: usize) void;
-extern fn ref_n_elements(model: *const llama.impl.llama_c.llama_model) u64;
-extern fn ref_n_bytes(model: *const llama.impl.llama_c.llama_model) usize;
-extern fn ref_ftype(model: *const llama.impl.llama_c.llama_model) c_int;
-extern fn ref_n_labels(model: *const llama.impl.llama_c.llama_model) usize;
-extern fn ref_label(model: *const llama.impl.llama_c.llama_model, i: usize) [*:0]const u8;
-extern fn ref_decision_label(model: *const llama.impl.llama_c.llama_model, i: u32) ?[*:0]const u8;
-extern fn ref_n_decision_labels(model: *const llama.impl.llama_c.llama_model) usize;
-extern fn ref_n_kv(model: *const llama.impl.llama_c.llama_model) usize;
-extern fn ref_kv(model: *const llama.impl.llama_c.llama_model, i: usize, key: *[*:0]const u8, value: *[*:0]const u8) c_int;
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
+extern fn ref_load_metadata(path: [*:0]const u8, split_paths: [*]const [*:0]const u8, n_split_paths: c_int, overrides: ?[*]const llama.api.types.llama_model_kv_override, vocab_only: c_int, what: [*]u8, n: usize) ?*llama.api.types.llama_model;
+extern fn ref_free(model: *llama.api.types.llama_model) void;
+extern fn ref_hparams(model: *const llama.api.types.llama_model) *const anyopaque;
+extern fn ref_type(model: *const llama.api.types.llama_model) c_int;
+extern fn ref_arch(model: *const llama.api.types.llama_model) c_int;
+extern fn ref_name(model: *const llama.api.types.llama_model) [*:0]const u8;
+extern fn ref_desc(model: *const llama.api.types.llama_model, buf: [*]u8, n: usize) void;
+extern fn ref_n_elements(model: *const llama.api.types.llama_model) u64;
+extern fn ref_n_bytes(model: *const llama.api.types.llama_model) usize;
+extern fn ref_ftype(model: *const llama.api.types.llama_model) c_int;
+extern fn ref_n_labels(model: *const llama.api.types.llama_model) usize;
+extern fn ref_label(model: *const llama.api.types.llama_model, i: usize) [*:0]const u8;
+extern fn ref_decision_label(model: *const llama.api.types.llama_model, i: u32) ?[*:0]const u8;
+extern fn ref_n_decision_labels(model: *const llama.api.types.llama_model) usize;
+extern fn ref_n_kv(model: *const llama.api.types.llama_model) usize;
+extern fn ref_kv(model: *const llama.api.types.llama_model, i: usize, key: *[*:0]const u8, value: *[*:0]const u8) c_int;
 extern fn ref_hparams_sizeof() usize;
 extern fn ref_hparams_alignof() usize;
 extern fn ref_hparams_nfields() usize;
 extern fn ref_hparams_field(i: usize, offset: *usize, size: *usize) [*:0]const u8;
 extern "c" fn truncate(path: [*:0]const u8, length: i64) c_int;
-extern fn ref_layer_tensor(model: *const llama.impl.llama_c.llama_model, il: c_int, field: [*:0]const u8) ?[*:0]const u8;
-extern fn ref_model_tensor(model: *const llama.impl.llama_c.llama_model, field: [*:0]const u8) ?[*:0]const u8;
-extern fn ref_n_layers(model: *const llama.impl.llama_c.llama_model) usize;
-extern fn ref_n_tensors(model: *const llama.impl.llama_c.llama_model) usize;
-extern fn ref_tensor_at(model: *const llama.impl.llama_c.llama_model, i: usize, name: *[*:0]const u8) *llama.impl.llama_c.ggml_tensor;
-extern fn ref_w_scale(model: *const llama.impl.llama_c.llama_model, i: usize, kind: c_int) ?[*:0]const u8;
-extern fn ref_n_devices(model: *const llama.impl.llama_c.llama_model) usize;
-extern fn ref_device(model: *const llama.impl.llama_c.llama_model, i: usize) llama.impl.llama_c.ggml_backend_dev_t;
-extern fn ref_dev_layer(model: *const llama.impl.llama_c.llama_model, il: c_int) llama.impl.llama_c.ggml_backend_dev_t;
-extern fn ref_dev_output(model: *const llama.impl.llama_c.llama_model) llama.impl.llama_c.ggml_backend_dev_t;
-extern fn ref_memory_breakdown(model: *const llama.impl.llama_c.llama_model, i: usize, buft: *llama.impl.llama_c.ggml_backend_buffer_type_t) usize;
-extern fn ref_hash_tensor(t: *const llama.impl.llama_c.ggml_tensor) u64;
+extern fn ref_layer_tensor(model: *const llama.api.types.llama_model, il: c_int, field: [*:0]const u8) ?[*:0]const u8;
+extern fn ref_model_tensor(model: *const llama.api.types.llama_model, field: [*:0]const u8) ?[*:0]const u8;
+extern fn ref_n_layers(model: *const llama.api.types.llama_model) usize;
+extern fn ref_n_tensors(model: *const llama.api.types.llama_model) usize;
+extern fn ref_tensor_at(model: *const llama.api.types.llama_model, i: usize, name: *[*:0]const u8) *ggml.types.ggml_tensor;
+extern fn ref_w_scale(model: *const llama.api.types.llama_model, i: usize, kind: c_int) ?[*:0]const u8;
+extern fn ref_n_devices(model: *const llama.api.types.llama_model) usize;
+extern fn ref_device(model: *const llama.api.types.llama_model, i: usize) ggml.backend.ggml_backend_dev_t;
+extern fn ref_dev_layer(model: *const llama.api.types.llama_model, il: c_int) ggml.backend.ggml_backend_dev_t;
+extern fn ref_dev_output(model: *const llama.api.types.llama_model) ggml.backend.ggml_backend_dev_t;
+extern fn ref_memory_breakdown(model: *const llama.api.types.llama_model, i: usize, buft: *ggml.backend.ggml_backend_buffer_type_t) usize;
+extern fn ref_hash_tensor(t: *const ggml.types.ggml_tensor) u64;
 
 var checks: usize = 0;
 /// Weight and input scales seen mapped, across every model loaded.
@@ -93,7 +101,7 @@ fn expectInt(what: []const u8, ref: i128, port: i128) void {
 
 var log_target: ?*std.ArrayList(u8) = null;
 
-fn logCb(_: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(_: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     const t = log_target orelse return;
     t.appendSlice(std.heap.c_allocator, std.mem.span(@as([*:0]const u8, @ptrCast(text)))) catch unreachable;
 }
@@ -162,7 +170,7 @@ const Case = struct {
     name: []const u8,
     path: [:0]const u8,
     vocab_only: bool,
-    overrides: []const llama.impl.llama_c.llama_model_kv_override = &.{},
+    overrides: []const llama.api.types.llama_model_kv_override = &.{},
     /// The paths `llama_model_load_from_splits` would be given, `path`
     /// first; empty for `llama_model_load_from_file`.
     splits: []const [:0]const u8 = &.{},
@@ -179,13 +187,13 @@ fn runCase(cs: Case) void {
     case_failures = 0;
     const before = checks;
 
-    var ovr: std.ArrayList(llama.impl.llama_c.llama_model_kv_override) = .empty;
+    var ovr: std.ArrayList(llama.api.types.llama_model_kv_override) = .empty;
     defer ovr.deinit(std.heap.c_allocator);
     if (cs.overrides.len != 0) {
         ovr.appendSlice(std.heap.c_allocator, cs.overrides) catch unreachable;
-        ovr.append(std.heap.c_allocator, std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override)) catch unreachable;
+        ovr.append(std.heap.c_allocator, std.mem.zeroes(llama.api.types.llama_model_kv_override)) catch unreachable;
     }
-    const ovr_ptr: ?[*]const llama.impl.llama_c.llama_model_kv_override = if (cs.overrides.len != 0) ovr.items.ptr else null;
+    const ovr_ptr: ?[*]const llama.api.types.llama_model_kv_override = if (cs.overrides.len != 0) ovr.items.ptr else null;
 
     var ref_log: std.ArrayList(u8) = .empty;
     defer ref_log.deinit(std.heap.c_allocator);
@@ -304,7 +312,7 @@ fn runCase(cs: Case) void {
 const FullCase = struct {
     name: []const u8,
     path: [:0]const u8,
-    edit: *const fn (*llama.impl.llama_c.llama_model_params) void,
+    edit: *const fn (*llama.api.types.llama_model_params) void,
 };
 
 /// A log line's free-memory figure moves with what the process has
@@ -350,11 +358,11 @@ fn cancelHalfway(progress: f32, _: ?*anyopaque) callconv(.c) bool {
     return progress < 0.5;
 }
 
-fn devName(dev: llama.impl.llama_c.ggml_backend_dev_t) []const u8 {
-    return if (dev == null) "(null)" else std.mem.span(llama.impl.llama_c.ggml_backend_dev_name(dev));
+fn devName(dev: ggml.backend.ggml_backend_dev_t) []const u8 {
+    return if (dev == null) "(null)" else std.mem.span(reference.c("ggml_backend_dev_name")(dev));
 }
 
-fn compareTensor(what: []const u8, ref: *const llama.impl.llama_c.ggml_tensor, port: *const llama.impl.llama_c.ggml_tensor, hash: bool) void {
+fn compareTensor(what: []const u8, ref: *const ggml.types.ggml_tensor, port: *const ggml.types.ggml_tensor, hash: bool) void {
     expectStr(what, std.mem.sliceTo(&ref.name, 0), std.mem.sliceTo(&port.name, 0));
     expectInt("type", ref.type, port.type);
     for (0..4) |d| {
@@ -367,10 +375,10 @@ fn compareTensor(what: []const u8, ref: *const llama.impl.llama_c.ggml_tensor, p
         return;
     }
     if (ref.buffer == null) return;
-    expectStr("buffer", std.mem.span(llama.impl.llama_c.ggml_backend_buffer_name(ref.buffer)), std.mem.span(llama.impl.llama_c.ggml_backend_buffer_name(port.buffer)));
-    expectInt("usage", llama.impl.llama_c.ggml_backend_buffer_get_usage(ref.buffer), llama.impl.llama_c.ggml_backend_buffer_get_usage(port.buffer));
-    const rb = llama.impl.llama_c.ggml_backend_buffer_get_base(ref.buffer);
-    const pb = llama.impl.llama_c.ggml_backend_buffer_get_base(port.buffer);
+    expectStr("buffer", std.mem.span(reference.c("ggml_backend_buffer_name")(ref.buffer)), std.mem.span(reference.c("ggml_backend_buffer_name")(port.buffer)));
+    expectInt("usage", reference.c("ggml_backend_buffer_get_usage")(ref.buffer), reference.c("ggml_backend_buffer_get_usage")(port.buffer));
+    const rb = reference.c("ggml_backend_buffer_get_base")(ref.buffer);
+    const pb = reference.c("ggml_backend_buffer_get_base")(port.buffer);
     if (rb != null and pb != null and ref.data != null and port.data != null) {
         expectInt("offset in buffer", @as(i128, @intFromPtr(ref.data)) - @intFromPtr(rb), @as(i128, @intFromPtr(port.data)) - @intFromPtr(pb));
     }
@@ -383,7 +391,7 @@ fn runFullCase(fc: FullCase) void {
     case_failures = 0;
     const before = checks;
 
-    var params = llama.impl.llama_c.llama_model_default_params();
+    var params = reference.c("llama_model_default_params")();
     fc.edit(&params);
     var port_params = llama.model.defaultParams();
     fc.edit(&port_params);
@@ -391,9 +399,9 @@ fn runFullCase(fc: FullCase) void {
     // The first load in the process initializes the backends, which log.
     if (!warmed_up) {
         warmed_up = true;
-        var warm = llama.impl.llama_c.llama_model_default_params();
+        var warm = reference.c("llama_model_default_params")();
         warm.vocab_only = true;
-        if (llama.impl.llama_c.llama_model_load_from_file(fc.path.ptr, warm)) |m| llama.impl.llama_c.llama_model_free(m);
+        if (reference.c("llama_model_load_from_file")(fc.path.ptr, warm)) |m| reference.c("llama_model_free")(m);
     }
 
     var ref_log: std.ArrayList(u8) = .empty;
@@ -402,8 +410,8 @@ fn runFullCase(fc: FullCase) void {
     defer port_log.deinit(std.heap.c_allocator);
 
     log_target = &ref_log;
-    const rm = llama.impl.llama_c.llama_model_load_from_file(fc.path.ptr, params);
-    defer if (rm) |m| llama.impl.llama_c.llama_model_free(m);
+    const rm = reference.c("llama_model_load_from_file")(fc.path.ptr, params);
+    defer if (rm) |m| reference.c("llama_model_free")(m);
 
     log_target = &port_log;
     var splits: std.ArrayList([:0]const u8) = .empty;
@@ -459,7 +467,7 @@ fn runFullCase(fc: FullCase) void {
             @setEvalBranchQuota(200_000);
             const minfo = @typeInfo(llama.model.Model).@"struct";
             inline for (minfo.field_names, minfo.field_types) |f, F| {
-                if (F != ?*llama.impl.llama_c.ggml_tensor) continue;
+                if (F != ?*ggml.types.ggml_tensor) continue;
                 const rt = ref_model_tensor(r, f);
                 const pt = @field(m.*, f);
                 expectStr("model." ++ f, if (rt) |p| std.mem.span(p) else "(null)", if (pt) |p| std.mem.sliceTo(&p.name, 0) else "(null)");
@@ -484,12 +492,12 @@ fn runFullCase(fc: FullCase) void {
         const mb = m.memoryBreakdown();
         defer std.heap.c_allocator.free(mb);
         for (mb, 0..) |e, i| {
-            var buft: llama.impl.llama_c.ggml_backend_buffer_type_t = null;
+            var buft: ggml.backend.ggml_backend_buffer_type_t = null;
             const size = ref_memory_breakdown(r, i, &buft);
-            expectStr("memory_breakdown buft", if (buft == null) "(none)" else std.mem.span(llama.impl.llama_c.ggml_backend_buft_name(buft)), std.mem.span(llama.impl.llama_c.ggml_backend_buft_name(e.buft)));
+            expectStr("memory_breakdown buft", if (buft == null) "(none)" else std.mem.span(reference.c("ggml_backend_buft_name")(buft)), std.mem.span(reference.c("ggml_backend_buft_name")(e.buft)));
             expectInt("memory_breakdown size", size, e.size);
         }
-        var extra: llama.impl.llama_c.ggml_backend_buffer_type_t = null;
+        var extra: ggml.backend.ggml_backend_buffer_type_t = null;
         _ = ref_memory_breakdown(r, mb.len, &extra);
         checks += 1;
         if (extra != null) fail("memory_breakdown: the C++ has more entries", .{});
@@ -498,142 +506,142 @@ fn runFullCase(fc: FullCase) void {
 }
 
 const Edit = struct {
-    fn none(_: *llama.impl.llama_c.llama_model_params) void {}
-    fn cpuOnly(p: *llama.impl.llama_c.llama_model_params) void {
+    fn none(_: *llama.api.types.llama_model_params) void {}
+    fn cpuOnly(p: *llama.api.types.llama_model_params) void {
         p.n_gpu_layers = 0;
     }
-    fn partial(p: *llama.impl.llama_c.llama_model_params) void {
+    fn partial(p: *llama.api.types.llama_model_params) void {
         p.n_gpu_layers = 10;
     }
-    fn noMmap(p: *llama.impl.llama_c.llama_model_params) void {
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+    fn noMmap(p: *llama.api.types.llama_model_params) void {
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_NONE;
     }
-    fn noMmapCpu(p: *llama.impl.llama_c.llama_model_params) void {
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+    fn noMmapCpu(p: *llama.api.types.llama_model_params) void {
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_NONE;
         p.n_gpu_layers = 0;
     }
-    fn mmapExplicit(p: *llama.impl.llama_c.llama_model_params) void {
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_MMAP;
+    fn mmapExplicit(p: *llama.api.types.llama_model_params) void {
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_MMAP;
     }
     /// Direct I/O: `O_DIRECT` reads through the bounded, aligned staging
     /// buffer on Linux (`readAlignedChunk`); macOS reports alignment 1
     /// and reads as without it.
-    fn directIo(p: *llama.impl.llama_c.llama_model_params) void {
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_DIRECT_IO;
+    fn directIo(p: *llama.api.types.llama_model_params) void {
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_DIRECT_IO;
     }
-    fn directIoCpu(p: *llama.impl.llama_c.llama_model_params) void {
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_DIRECT_IO;
+    fn directIoCpu(p: *llama.api.types.llama_model_params) void {
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_DIRECT_IO;
         p.n_gpu_layers = 0;
     }
-    fn noExtraBufts(p: *llama.impl.llama_c.llama_model_params) void {
+    fn noExtraBufts(p: *llama.api.types.llama_model_params) void {
         p.use_extra_bufts = false;
         p.n_gpu_layers = 0;
     }
-    fn noHost(p: *llama.impl.llama_c.llama_model_params) void {
+    fn noHost(p: *llama.api.types.llama_model_params) void {
         p.no_host = true;
         p.n_gpu_layers = 0;
     }
-    fn checkTensors(p: *llama.impl.llama_c.llama_model_params) void {
+    fn checkTensors(p: *llama.api.types.llama_model_params) void {
         p.check_tensors = true;
     }
     /// `no_alloc` with mmap trips `GGML_ASSERT(!ml.no_alloc)` in the C++
     /// itself (llama-model.cpp:1701), so it is only ever used without.
-    fn noAlloc(p: *llama.impl.llama_c.llama_model_params) void {
+    fn noAlloc(p: *llama.api.types.llama_model_params) void {
         p.no_alloc = true;
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_NONE;
     }
-    fn noAllocCpu(p: *llama.impl.llama_c.llama_model_params) void {
+    fn noAllocCpu(p: *llama.api.types.llama_model_params) void {
         p.no_alloc = true;
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_NONE;
         p.n_gpu_layers = 0;
     }
-    fn vocabOnly(p: *llama.impl.llama_c.llama_model_params) void {
+    fn vocabOnly(p: *llama.api.types.llama_model_params) void {
         p.vocab_only = true;
     }
-    fn loadMtp(p: *llama.impl.llama_c.llama_model_params) void {
+    fn loadMtp(p: *llama.api.types.llama_model_params) void {
         p.load_mtp = true;
     }
-    fn splitNoneNoGpu(p: *llama.impl.llama_c.llama_model_params) void {
-        p.split_mode = llama.impl.llama_c.LLAMA_SPLIT_MODE_NONE;
+    fn splitNoneNoGpu(p: *llama.api.types.llama_model_params) void {
+        p.split_mode = llama.api.types.LLAMA_SPLIT_MODE_NONE;
         p.main_gpu = -1;
     }
-    fn splitNone(p: *llama.impl.llama_c.llama_model_params) void {
-        p.split_mode = llama.impl.llama_c.LLAMA_SPLIT_MODE_NONE;
+    fn splitNone(p: *llama.api.types.llama_model_params) void {
+        p.split_mode = llama.api.types.LLAMA_SPLIT_MODE_NONE;
     }
-    fn badMainGpu(p: *llama.impl.llama_c.llama_model_params) void {
-        p.split_mode = llama.impl.llama_c.LLAMA_SPLIT_MODE_NONE;
+    fn badMainGpu(p: *llama.api.types.llama_model_params) void {
+        p.split_mode = llama.api.types.LLAMA_SPLIT_MODE_NONE;
         p.main_gpu = 5;
     }
-    fn tensorSplit(p: *llama.impl.llama_c.llama_model_params) void {
+    fn tensorSplit(p: *llama.api.types.llama_model_params) void {
         const S = struct {
             var split: [16]f32 = .{ 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
         };
         p.tensor_split = &S.split;
     }
-    fn cancel(p: *llama.impl.llama_c.llama_model_params) void {
+    fn cancel(p: *llama.api.types.llama_model_params) void {
         p.progress_callback = cancelHalfway;
     }
-    fn overrideFfnCpu(p: *llama.impl.llama_c.llama_model_params) void {
+    fn overrideFfnCpu(p: *llama.api.types.llama_model_params) void {
         const S = struct {
-            var o: [2]llama.impl.llama_c.llama_model_tensor_buft_override = undefined;
+            var o: [2]llama.api.types.llama_model_tensor_buft_override = undefined;
         };
-        S.o = .{ .{ .pattern = "ffn_(up|down)", .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() }, .{ .pattern = null, .buft = null } };
+        S.o = .{ .{ .pattern = "ffn_(up|down)", .buft = reference.c("ggml_backend_cpu_buffer_type")() }, .{ .pattern = null, .buft = null } };
         p.tensor_buft_overrides = &S.o;
     }
-    fn overrideBadRegex(p: *llama.impl.llama_c.llama_model_params) void {
+    fn overrideBadRegex(p: *llama.api.types.llama_model_params) void {
         const S = struct {
-            var o: [2]llama.impl.llama_c.llama_model_tensor_buft_override = undefined;
+            var o: [2]llama.api.types.llama_model_tensor_buft_override = undefined;
         };
-        S.o = .{ .{ .pattern = "blk.(", .buft = llama.impl.llama_c.ggml_backend_cpu_buffer_type() }, .{ .pattern = null, .buft = null } };
+        S.o = .{ .{ .pattern = "blk.(", .buft = reference.c("ggml_backend_cpu_buffer_type")() }, .{ .pattern = null, .buft = null } };
         p.tensor_buft_overrides = &S.o;
     }
     // `TENSOR_READ_LAZY`: the architectures that mark a tensor lazy are
     // gemma4 and qwen4exp. A fixture's tensors are far below the 4 GiB
     // `LLAMA_LAZY_MODE_AUTO` wants, so only `ON` reaches the lazy path.
-    fn lazyOn(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_ON;
+    fn lazyOn(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_ON;
     }
-    fn lazyOff(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_OFF;
+    fn lazyOff(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_OFF;
     }
-    fn lazyOnCpu(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_ON;
+    fn lazyOnCpu(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_ON;
         p.n_gpu_layers = 0;
     }
     /// Lazy without mmap: the files are mapped for the lazy tensors alone,
     /// not prefetched, and the rest are read biggest-staged-first.
-    fn lazyOnNoMmap(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_ON;
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+    fn lazyOnNoMmap(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_ON;
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_NONE;
     }
-    fn lazyOnNoMmapCpu(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_ON;
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+    fn lazyOnNoMmapCpu(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_ON;
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_NONE;
         p.n_gpu_layers = 0;
     }
     /// `no_alloc` asks without recording: the tensor still goes in the lazy
     /// context, and nothing is mapped for it.
-    fn lazyOnNoAlloc(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_ON;
+    fn lazyOnNoAlloc(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_ON;
         p.no_alloc = true;
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_NONE;
     }
     /// mlock skips the lazy tensors.
-    fn lazyOnMlock(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_ON;
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_MMAP_MLOCK;
+    fn lazyOnMlock(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_ON;
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_MMAP_MLOCK;
     }
-    fn lazyOnDirectIo(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_ON;
-        p.load_mode = llama.impl.llama_c.LLAMA_LOAD_MODE_DIRECT_IO;
+    fn lazyOnDirectIo(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_ON;
+        p.load_mode = llama.api.types.LLAMA_LOAD_MODE_DIRECT_IO;
     }
-    fn lazyOnCheck(p: *llama.impl.llama_c.llama_model_params) void {
-        p.lazy_mode = llama.impl.llama_c.LLAMA_LAZY_MODE_ON;
+    fn lazyOnCheck(p: *llama.api.types.llama_model_params) void {
+        p.lazy_mode = llama.api.types.LLAMA_LAZY_MODE_ON;
         p.check_tensors = true;
     }
-    fn overrideEmpty(p: *llama.impl.llama_c.llama_model_params) void {
+    fn overrideEmpty(p: *llama.api.types.llama_model_params) void {
         const S = struct {
-            var o: [1]llama.impl.llama_c.llama_model_tensor_buft_override = .{.{ .pattern = null, .buft = null }};
+            var o: [1]llama.api.types.llama_model_tensor_buft_override = .{.{ .pattern = null, .buft = null }};
         };
         p.tensor_buft_overrides = &S.o;
     }
@@ -642,33 +650,33 @@ const Edit = struct {
 // -----------------------------------------------------------------------------
 // Synthetic files
 
-fn kvInt(key: []const u8, v: i64) llama.impl.llama_c.llama_model_kv_override {
-    var o = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
-    o.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
+fn kvInt(key: []const u8, v: i64) llama.api.types.llama_model_kv_override {
+    var o = std.mem.zeroes(llama.api.types.llama_model_kv_override);
+    o.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_INT;
     @memcpy(o.key[0..key.len], key);
     o.unnamed_0.val_i64 = v;
     return o;
 }
 
-fn kvFloat(key: []const u8, v: f64) llama.impl.llama_c.llama_model_kv_override {
-    var o = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
-    o.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_FLOAT;
+fn kvFloat(key: []const u8, v: f64) llama.api.types.llama_model_kv_override {
+    var o = std.mem.zeroes(llama.api.types.llama_model_kv_override);
+    o.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_FLOAT;
     @memcpy(o.key[0..key.len], key);
     o.unnamed_0.val_f64 = v;
     return o;
 }
 
-fn kvBool(key: []const u8, v: bool) llama.impl.llama_c.llama_model_kv_override {
-    var o = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
-    o.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_BOOL;
+fn kvBool(key: []const u8, v: bool) llama.api.types.llama_model_kv_override {
+    var o = std.mem.zeroes(llama.api.types.llama_model_kv_override);
+    o.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_BOOL;
     @memcpy(o.key[0..key.len], key);
     o.unnamed_0.val_bool = v;
     return o;
 }
 
-fn kvStr(key: []const u8, v: []const u8) llama.impl.llama_c.llama_model_kv_override {
-    var o = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
-    o.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_STR;
+fn kvStr(key: []const u8, v: []const u8) llama.api.types.llama_model_kv_override {
+    var o = std.mem.zeroes(llama.api.types.llama_model_kv_override);
+    o.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_STR;
     @memcpy(o.key[0..key.len], key);
     @memcpy(o.unnamed_0.val_str[0..v.len], v);
     return o;
@@ -676,31 +684,31 @@ fn kvStr(key: []const u8, v: []const u8) llama.impl.llama_c.llama_model_kv_overr
 
 /// The edits on fixtures' metadata.
 const Fixture = struct {
-    fn hrmPrefix(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "hrm_text.hrm.prefix_lm", true);
+    fn hrmPrefix(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_bool")(ctx, "hrm_text.hrm.prefix_lm", true);
     }
-    fn hrmNoL(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "hrm_text.hrm.l_cycles");
+    fn hrmNoL(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "hrm_text.hrm.l_cycles");
     }
-    fn hrmHFloat(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_f32(ctx, "hrm_text.hrm.h_cycles", 2.0);
+    fn hrmHFloat(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_f32")(ctx, "hrm_text.hrm.h_cycles", 2.0);
     }
-    fn hrmScale(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_f32(ctx, "hrm_text.embedding_scale", 39.19);
+    fn hrmScale(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_f32")(ctx, "hrm_text.embedding_scale", 39.19);
     }
-    fn nemotronNoRms(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "nemotron_h.attention.layer_norm_rms_epsilon");
-        llama.impl.llama_c.gguf_set_val_f32(ctx, "nemotron_h.attention.layer_norm_epsilon", 3.0e-5);
+    fn nemotronNoRms(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "nemotron_h.attention.layer_norm_rms_epsilon");
+        reference.c("gguf_set_val_f32")(ctx, "nemotron_h.attention.layer_norm_epsilon", 3.0e-5);
     }
-    fn nemotronNoEps(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "nemotron_h.attention.layer_norm_epsilon");
+    fn nemotronNoEps(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "nemotron_h.attention.layer_norm_epsilon");
     }
     /// A section order needs M-RoPE, which nemotron_h has not.
-    fn nemotronSectionOrder(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "nemotron_h.rope.section_order", "zyxt");
+    fn nemotronSectionOrder(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "nemotron_h.rope.section_order", "zyxt");
     }
     /// prism.hadamard on an architecture not verified to apply it.
-    fn nemotronHadamard(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn nemotronHadamard(ctx: *ggml.gguf.gguf_context) void {
         Hadamard.base(ctx, 1, false);
     }
 };
@@ -709,113 +717,113 @@ const Fixture = struct {
 /// on Qwen3.5: a valid base, then one fault at a time, each a throw of
 /// `load_hparams_hadamard`'s.
 const Hadamard = struct {
-    fn base(ctx: *llama.impl.llama_c.gguf_context, version: u32, tied: bool) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "prism.hadamard.version", version);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "prism.hadamard.tied_output", tied);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "prism.hadamard.block_size", 64);
-        llama.impl.llama_c.gguf_set_val_str(ctx, "prism.hadamard.transform", "normalized-sylvester-walsh-hadamard");
-        llama.impl.llama_c.gguf_set_val_str(ctx, "prism.hadamard.axis", "input-last-dimension");
-        llama.impl.llama_c.gguf_set_val_str(ctx, "prism.hadamard.sign_mode", "identity");
+    fn base(ctx: *ggml.gguf.gguf_context, version: u32, tied: bool) void {
+        reference.c("gguf_set_val_u32")(ctx, "prism.hadamard.version", version);
+        reference.c("gguf_set_val_bool")(ctx, "prism.hadamard.tied_output", tied);
+        reference.c("gguf_set_val_u32")(ctx, "prism.hadamard.block_size", 64);
+        reference.c("gguf_set_val_str")(ctx, "prism.hadamard.transform", "normalized-sylvester-walsh-hadamard");
+        reference.c("gguf_set_val_str")(ctx, "prism.hadamard.axis", "input-last-dimension");
+        reference.c("gguf_set_val_str")(ctx, "prism.hadamard.sign_mode", "identity");
         setStrs(ctx, "prism.hadamard.weight_names", &.{ "blk.0.attn_qkv.weight", "blk.0.ffn_up.weight", "blk.3.attn_output.weight", "blk.0.ssm_out.weight" });
     }
-    fn identity(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn identity(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
     }
-    fn tiedLatent(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn tiedLatent(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 2, true);
         setStrs(ctx, "prism.hadamard.inverse_weight_names", &.{"token_embd.weight"});
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "prism.hadamard.gdn_v_grouped", true);
+        reference.c("gguf_set_val_bool")(ctx, "prism.hadamard.gdn_v_grouped", true);
     }
-    fn explicit(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn explicit(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
-        llama.impl.llama_c.gguf_set_val_str(ctx, "prism.hadamard.sign_mode", "explicit");
+        reference.c("gguf_set_val_str")(ctx, "prism.hadamard.sign_mode", "explicit");
         setI32s(ctx, "prism.hadamard.sign_widths", &.{ 64, 128 });
         var v: [192]i32 = undefined;
         for (&v, 0..) |*x, i| x.* = if (i % 3 == 0) -1 else 1;
         setI32s(ctx, "prism.hadamard.sign_values", &v);
     }
-    fn badVersion(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn badVersion(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 3, false);
     }
-    fn v2Untied(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn v2Untied(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 2, false);
     }
-    fn v1Tied(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn v1Tied(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, true);
     }
-    fn tiedNoVersion(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "prism.hadamard.tied_output", true);
+    fn tiedNoVersion(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_bool")(ctx, "prism.hadamard.tied_output", true);
     }
-    fn tiedNoLatent(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn tiedNoLatent(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 2, true);
     }
-    fn latentUntied(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn latentUntied(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
         setStrs(ctx, "prism.hadamard.inverse_weight_names", &.{"token_embd.weight"});
     }
-    fn blockNotPow2(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn blockNotPow2(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "prism.hadamard.block_size", 48);
+        reference.c("gguf_set_val_u32")(ctx, "prism.hadamard.block_size", 48);
     }
-    fn noBlock(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn noBlock(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "prism.hadamard.block_size");
+        _ = reference.c("gguf_remove_key")(ctx, "prism.hadamard.block_size");
     }
-    fn badTransform(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn badTransform(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
-        llama.impl.llama_c.gguf_set_val_str(ctx, "prism.hadamard.transform", "walsh");
+        reference.c("gguf_set_val_str")(ctx, "prism.hadamard.transform", "walsh");
     }
-    fn badAxis(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn badAxis(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
-        llama.impl.llama_c.gguf_set_val_str(ctx, "prism.hadamard.axis", "output");
+        reference.c("gguf_set_val_str")(ctx, "prism.hadamard.axis", "output");
     }
-    fn badSignMode(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn badSignMode(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
-        llama.impl.llama_c.gguf_set_val_str(ctx, "prism.hadamard.sign_mode", "random");
+        reference.c("gguf_set_val_str")(ctx, "prism.hadamard.sign_mode", "random");
     }
-    fn noWeights(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn noWeights(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
         setStrs(ctx, "prism.hadamard.weight_names", &.{});
     }
-    fn explicitNoWidths(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn explicitNoWidths(ctx: *ggml.gguf.gguf_context) void {
         explicit(ctx);
         setI32s(ctx, "prism.hadamard.sign_widths", &.{});
     }
-    fn explicitBadWidth(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn explicitBadWidth(ctx: *ggml.gguf.gguf_context) void {
         explicit(ctx);
         setI32s(ctx, "prism.hadamard.sign_widths", &.{ 64, 96 });
     }
-    fn explicitDupWidth(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn explicitDupWidth(ctx: *ggml.gguf.gguf_context) void {
         explicit(ctx);
         setI32s(ctx, "prism.hadamard.sign_widths", &.{ 64, 64 });
     }
-    fn explicitBadValue(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn explicitBadValue(ctx: *ggml.gguf.gguf_context) void {
         explicit(ctx);
         var v: [192]i32 = @splat(1);
         v[70] = 2;
         setI32s(ctx, "prism.hadamard.sign_values", &v);
     }
-    fn explicitShort(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn explicitShort(ctx: *ggml.gguf.gguf_context) void {
         explicit(ctx);
         setI32s(ctx, "prism.hadamard.sign_widths", &.{64});
     }
-    fn notFoldable(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn notFoldable(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
         setStrs(ctx, "prism.hadamard.weight_names", &.{ "blk.0.attn_qkv.weight", "blk.0.ssm_alpha.weight" });
     }
-    fn badBlockName(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn badBlockName(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
         setStrs(ctx, "prism.hadamard.weight_names", &.{"blk..attn_q.weight"});
     }
-    fn duplicateWeight(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn duplicateWeight(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 1, false);
         setStrs(ctx, "prism.hadamard.weight_names", &.{ "output.weight", "blk.2.ffn_down.weight", "output.weight" });
     }
-    fn badInverse(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn badInverse(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 2, true);
         setStrs(ctx, "prism.hadamard.inverse_weight_names", &.{"output.weight"});
     }
-    fn duplicateInverse(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn duplicateInverse(ctx: *ggml.gguf.gguf_context) void {
         base(ctx, 2, true);
         setStrs(ctx, "prism.hadamard.inverse_weight_names", &.{ "token_embd.weight", "token_embd.weight" });
     }
@@ -823,162 +831,162 @@ const Hadamard = struct {
 
 /// A tensor-less copy of `base`'s metadata with `edit` applied, written to
 /// `dir/name.gguf`.
-fn derive(dir: []const u8, base: [:0]const u8, name: []const u8, comptime edit: fn (*llama.impl.llama_c.gguf_context) void) [:0]const u8 {
-    const src = llama.impl.llama_c.gguf_init_from_file(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
-    defer llama.impl.llama_c.gguf_free(src);
-    const ctx = llama.impl.llama_c.gguf_init_empty().?;
-    defer llama.impl.llama_c.gguf_free(ctx);
-    llama.impl.llama_c.gguf_set_kv(ctx, src);
+fn derive(dir: []const u8, base: [:0]const u8, name: []const u8, comptime edit: fn (*ggml.gguf.gguf_context) void) [:0]const u8 {
+    const src = reference.c("gguf_init_from_file")(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
+    defer reference.c("gguf_free")(src);
+    const ctx = reference.c("gguf_init_empty")().?;
+    defer reference.c("gguf_free")(ctx);
+    reference.c("gguf_set_kv")(ctx, src);
     edit(ctx);
     const path = std.heap.c_allocator.printSentinel("{s}/{s}.gguf", .{ dir, name }, 0) catch unreachable;
-    if (!llama.impl.llama_c.gguf_write_to_file(ctx, path.ptr, true)) @panic("cannot write a synthetic file");
+    if (!reference.c("gguf_write_to_file")(ctx, path.ptr, true)) @panic("cannot write a synthetic file");
     return path;
 }
 
-fn setI32s(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, v: []const i32) void {
-    llama.impl.llama_c.gguf_set_arr_data(ctx, key.ptr, llama.impl.llama_c.GGUF_TYPE_INT32, v.ptr, v.len);
+fn setI32s(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, v: []const i32) void {
+    reference.c("gguf_set_arr_data")(ctx, key.ptr, ggml.gguf.GGUF_TYPE_INT32, v.ptr, v.len);
 }
 
-fn setU32s(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, v: []const u32) void {
-    llama.impl.llama_c.gguf_set_arr_data(ctx, key.ptr, llama.impl.llama_c.GGUF_TYPE_UINT32, v.ptr, v.len);
+fn setU32s(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, v: []const u32) void {
+    reference.c("gguf_set_arr_data")(ctx, key.ptr, ggml.gguf.GGUF_TYPE_UINT32, v.ptr, v.len);
 }
 
 /// `n` copies of `pattern`, cycled, as a `uint32` array.
-fn setCycle(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, pattern: []const u32, n: usize) void {
+fn setCycle(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, pattern: []const u32, n: usize) void {
     var v: [512]u32 = undefined;
     for (v[0..n], 0..) |*x, i| x.* = pattern[i % pattern.len];
     setU32s(ctx, key, v[0..n]);
 }
 
-fn setStrs(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, strs: []const [*:0]const u8) void {
-    llama.impl.llama_c.gguf_set_arr_str(ctx, key.ptr, @ptrCast(@constCast(strs.ptr)), strs.len);
+fn setStrs(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, strs: []const [*:0]const u8) void {
+    reference.c("gguf_set_arr_str")(ctx, key.ptr, @ptrCast(@constCast(strs.ptr)), strs.len);
 }
 
 /// Edits of Qwen3.5's metadata, one key or one family at a time.
 const Qwen = struct {
-    fn asIs(_: *llama.impl.llama_c.gguf_context) void {}
+    fn asIs(_: *ggml.gguf.gguf_context) void {}
 
-    fn noContext(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "qwen35.context_length");
+    fn noContext(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "qwen35.context_length");
     }
 
-    fn contextAsString(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "qwen35.context_length", "262144");
+    fn contextAsString(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "qwen35.context_length", "262144");
     }
 
-    fn headsPerLayer(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn headsPerLayer(ctx: *ggml.gguf.gguf_context) void {
         setCycle(ctx, "qwen35.attention.head_count", &.{ 8, 16, 8, 4 }, 24);
         setCycle(ctx, "qwen35.attention.head_count_kv", &.{ 2, 4 }, 24);
         setCycle(ctx, "qwen35.feed_forward_length", &.{ 6144, 3072 }, 24);
     }
 
-    fn headsWrongLength(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn headsWrongLength(ctx: *ggml.gguf.gguf_context) void {
         setCycle(ctx, "qwen35.attention.head_count", &.{8}, 23);
     }
 
-    fn headsHuge(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn headsHuge(ctx: *ggml.gguf.gguf_context) void {
         // Past INT32_MAX: print_info's lambda returns int32_t.
         setCycle(ctx, "qwen35.attention.head_count_kv", &.{ 0x80000001, 2 }, 24);
     }
 
-    fn sectionsScalar(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_i32(ctx, "qwen35.rope.dimension_sections", 11);
+    fn sectionsScalar(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_i32")(ctx, "qwen35.rope.dimension_sections", 11);
     }
 
-    fn sectionsShort(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn sectionsShort(ctx: *ggml.gguf.gguf_context) void {
         setI32s(ctx, "qwen35.rope.dimension_sections", &.{ 11, 11, 10 });
     }
 
-    fn sectionsU32(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn sectionsU32(ctx: *ggml.gguf.gguf_context) void {
         setU32s(ctx, "qwen35.rope.dimension_sections", &.{ 7, 0, 3, 1 });
     }
 
-    fn sectionsFloat(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn sectionsFloat(ctx: *ggml.gguf.gguf_context) void {
         const v = [_]f32{ 1, 2, 3, 4 };
-        llama.impl.llama_c.gguf_set_arr_data(ctx, "qwen35.rope.dimension_sections", llama.impl.llama_c.GGUF_TYPE_FLOAT32, &v, v.len);
+        reference.c("gguf_set_arr_data")(ctx, "qwen35.rope.dimension_sections", ggml.gguf.GGUF_TYPE_FLOAT32, &v, v.len);
     }
 
-    fn noSections(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "qwen35.rope.dimension_sections");
+    fn noSections(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "qwen35.rope.dimension_sections");
     }
 
-    fn yarn(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "qwen35.rope.scaling.type", "yarn");
-        llama.impl.llama_c.gguf_set_val_f32(ctx, "qwen35.rope.scaling.factor", 4.0);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.rope.scaling.original_context_length", 32768);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "qwen35.rope.scaling.finetuned", true);
-        llama.impl.llama_c.gguf_set_val_f32(ctx, "qwen35.rope.scaling.attn_factor", 0.5);
+    fn yarn(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "qwen35.rope.scaling.type", "yarn");
+        reference.c("gguf_set_val_f32")(ctx, "qwen35.rope.scaling.factor", 4.0);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.rope.scaling.original_context_length", 32768);
+        reference.c("gguf_set_val_bool")(ctx, "qwen35.rope.scaling.finetuned", true);
+        reference.c("gguf_set_val_f32")(ctx, "qwen35.rope.scaling.attn_factor", 0.5);
     }
 
-    fn scaleLinear(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_f32(ctx, "qwen35.rope.scale_linear", 3.0);
+    fn scaleLinear(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_f32")(ctx, "qwen35.rope.scale_linear", 3.0);
     }
 
-    fn interval0(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.full_attention_interval", 0);
+    fn interval0(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.full_attention_interval", 0);
     }
 
-    fn interval3(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.full_attention_interval", 3);
+    fn interval3(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.full_attention_interval", 3);
     }
 
-    fn recurrentArray(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn recurrentArray(ctx: *ggml.gguf.gguf_context) void {
         setCycle(ctx, "qwen35.attention.recurrent_layers", &.{ 1, 0, 0 }, 24);
     }
 
-    fn recurrentBools(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn recurrentBools(ctx: *ggml.gguf.gguf_context) void {
         var v: [24]bool = undefined;
         for (&v, 0..) |*x, i| x.* = i % 5 == 0;
-        llama.impl.llama_c.gguf_set_arr_data(ctx, "qwen35.attention.recurrent_layers", llama.impl.llama_c.GGUF_TYPE_BOOL, &v, v.len);
+        reference.c("gguf_set_arr_data")(ctx, "qwen35.attention.recurrent_layers", ggml.gguf.GGUF_TYPE_BOOL, &v, v.len);
     }
 
-    fn nextn(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.nextn_predict_layers", 2);
+    fn nextn(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.nextn_predict_layers", 2);
     }
 
-    fn size4b(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.block_count", 32);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.embedding_length", 2560);
+    fn size4b(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.block_count", 32);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.embedding_length", 2560);
     }
 
-    fn size9b(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.block_count", 32);
+    fn size9b(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.block_count", 32);
     }
 
-    fn size27b(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.block_count", 64);
+    fn size27b(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.block_count", 64);
     }
 
-    fn sizeOdd(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.block_count", 7);
+    fn sizeOdd(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.block_count", 7);
     }
 
-    fn size0_8b(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.embedding_length", 1024);
+    fn size0_8b(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.embedding_length", 1024);
     }
 
-    fn fileType(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "general.file_type", llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M);
+    fn fileType(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "general.file_type", llama.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M);
     }
 
-    fn fileTypeF8(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "general.file_type", llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_F8_E4M3);
+    fn fileTypeF8(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "general.file_type", llama.api.types.LLAMA_FTYPE_MOSTLY_F8_E4M3);
     }
 
-    fn noFileType(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "general.file_type");
+    fn noFileType(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "general.file_type");
     }
 
-    fn noName(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "general.name");
+    fn noName(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "general.name");
     }
 
-    fn labels(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn labels(ctx: *ggml.gguf.gguf_context) void {
         setStrs(ctx, "qwen35.classifier.output_labels", &.{ "negative", "neutral", "positive \"quoted\"" });
     }
 
     /// The `<arch>.decision.labels`.
-    fn decisionLabels(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn decisionLabels(ctx: *ggml.gguf.gguf_context) void {
         setStrs(ctx, "qwen35.decision.labels", &.{ "yes", "no", "maybe \"so\"" });
     }
 
@@ -986,7 +994,7 @@ const Qwen = struct {
     /// past 40 bytes, so the dump must show the same around that edge: one
     /// short of it, at it, one past it, a last element that crosses it, and
     /// an element that ends in an escape exactly there.
-    fn arrayEdges(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn arrayEdges(ctx: *ggml.gguf.gguf_context) void {
         const fits = "12345678901234567890123456789012345";
         setStrs(ctx, "general.arr_38", &.{fits});
         setStrs(ctx, "general.arr_39", &.{fits ++ "6"});
@@ -998,112 +1006,112 @@ const Qwen = struct {
         setStrs(ctx, "general.arr_bs", &.{ "a\\b", "c\"d" });
         setStrs(ctx, "general.arr_empty", &.{});
         const ints = [_]u32{ 100000, 200000, 300000, 400000, 500000, 600000, 700000, 800000 };
-        llama.impl.llama_c.gguf_set_arr_data(ctx, "general.ints_8", llama.impl.llama_c.GGUF_TYPE_UINT32, &ints, ints.len);
-        llama.impl.llama_c.gguf_set_arr_data(ctx, "general.ints_5", llama.impl.llama_c.GGUF_TYPE_UINT32, &ints, 5);
-        llama.impl.llama_c.gguf_set_arr_data(ctx, "general.ints_4", llama.impl.llama_c.GGUF_TYPE_UINT32, &ints, 4);
+        reference.c("gguf_set_arr_data")(ctx, "general.ints_8", ggml.gguf.GGUF_TYPE_UINT32, &ints, ints.len);
+        reference.c("gguf_set_arr_data")(ctx, "general.ints_5", ggml.gguf.GGUF_TYPE_UINT32, &ints, 5);
+        reference.c("gguf_set_arr_data")(ctx, "general.ints_4", ggml.gguf.GGUF_TYPE_UINT32, &ints, 4);
     }
 
-    fn headSizes(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.attention.key_length", 96);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.attention.value_length", 80);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.rope.dimension_count", 48);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.attention.key_length_swa", 32);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.rope.dimension_count_swa", 16);
+    fn headSizes(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.attention.key_length", 96);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.attention.value_length", 80);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.rope.dimension_count", 48);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.attention.key_length_swa", 32);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.rope.dimension_count_swa", 16);
     }
 
-    fn noHeads(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.attention.head_count", 0);
+    fn noHeads(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.attention.head_count", 0);
     }
 
-    fn pooling(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.pooling_type", 2);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "qwen35.attention.causal", false);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.embedding_length_out", 512);
+    fn pooling(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.pooling_type", 2);
+        reference.c("gguf_set_val_bool")(ctx, "qwen35.attention.causal", false);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.embedding_length_out", 512);
     }
 
     /// The `pooling_type_cls`, the pooling before a RANK classifier
     /// head (ModernBERT's "mean").
-    fn classifierPooling(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.classifier.pooling_type", 1);
+    fn classifierPooling(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.classifier.pooling_type", 1);
     }
 
-    fn moe(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.expert_count", 8);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.expert_used_count", 2);
+    fn moe(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.expert_count", 8);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.expert_used_count", 2);
     }
 
-    fn noSsm(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "qwen35.ssm.state_size");
+    fn noSsm(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "qwen35.ssm.state_size");
     }
 
-    fn rmsEpsAsDouble(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_f64(ctx, "qwen35.attention.layer_norm_rms_epsilon", 1e-6);
+    fn rmsEpsAsDouble(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_f64")(ctx, "qwen35.attention.layer_norm_rms_epsilon", 1e-6);
     }
 
-    fn freqBase(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_f32(ctx, "qwen35.rope.freq_base", 1234567.875);
+    fn freqBase(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_f32")(ctx, "qwen35.rope.freq_base", 1234567.875);
     }
 
-    fn unknownArch(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "general.architecture", "no-such-arch");
+    fn unknownArch(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "general.architecture", "no-such-arch");
     }
 
-    fn noArch(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "general.architecture");
+    fn noArch(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "general.architecture");
     }
 
-    fn gptj(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "general.architecture", "gptj");
+    fn gptj(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "general.architecture", "gptj");
     }
 
     /// The `<arch>.classifier.activation`.
-    fn clsActGelu(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "qwen35.classifier.activation", "gelu");
+    fn clsActGelu(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "qwen35.classifier.activation", "gelu");
     }
-    fn clsActSilu(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "qwen35.classifier.activation", "silu");
+    fn clsActSilu(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "qwen35.classifier.activation", "silu");
     }
     /// The `<arch>.classifier_free_guidance` (b1c902f02), read for
     /// every architecture.
-    fn cfgOn(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "qwen35.classifier_free_guidance", true);
+    fn cfgOn(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_bool")(ctx, "qwen35.classifier_free_guidance", true);
     }
-    fn cfgAsU32(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.classifier_free_guidance", 1);
+    fn cfgAsU32(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.classifier_free_guidance", 1);
     }
     /// The `<arch>.rope.section_order`, which Qwen3.5's M-RoPE takes.
-    fn sectionOrderZyxt(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "qwen35.rope.section_order", "zyxt");
+    fn sectionOrderZyxt(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "qwen35.rope.section_order", "zyxt");
     }
-    fn sectionOrderTyxz(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "qwen35.rope.section_order", "tyxz");
+    fn sectionOrderTyxz(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "qwen35.rope.section_order", "tyxz");
     }
-    fn sectionOrderBad(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "qwen35.rope.section_order", "txyz");
+    fn sectionOrderBad(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "qwen35.rope.section_order", "txyz");
     }
-    fn sectionOrderU32(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.rope.section_order", 1);
+    fn sectionOrderU32(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.rope.section_order", 1);
     }
     /// The MoVA counts (K2 Horizon), which only that architecture
     /// reads: present here they change nothing but the metadata log.
-    fn valueExperts(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.attention.value_expert_count", 8);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "qwen35.attention.value_expert_used_count", 2);
+    fn valueExperts(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.attention.value_expert_count", 8);
+        reference.c("gguf_set_val_u32")(ctx, "qwen35.attention.value_expert_used_count", 2);
     }
 
-    fn longValues(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "general.description", "line one\nline two, which is long enough to be cut off at forty bytes");
-        llama.impl.llama_c.gguf_set_val_str(ctx, "general.short", "a\nb");
-        llama.impl.llama_c.gguf_set_val_f64(ctx, "general.f64", 3.14159265358979);
-        llama.impl.llama_c.gguf_set_val_i8(ctx, "general.i8", -5);
-        llama.impl.llama_c.gguf_set_val_u64(ctx, "general.u64", 18446744073709551615);
-        llama.impl.llama_c.gguf_set_val_i64(ctx, "general.i64", -9223372036854775807);
-        llama.impl.llama_c.gguf_set_val_i16(ctx, "general.i16", -300);
-        llama.impl.llama_c.gguf_set_val_u16(ctx, "general.u16", 65535);
+    fn longValues(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "general.description", "line one\nline two, which is long enough to be cut off at forty bytes");
+        reference.c("gguf_set_val_str")(ctx, "general.short", "a\nb");
+        reference.c("gguf_set_val_f64")(ctx, "general.f64", 3.14159265358979);
+        reference.c("gguf_set_val_i8")(ctx, "general.i8", -5);
+        reference.c("gguf_set_val_u64")(ctx, "general.u64", 18446744073709551615);
+        reference.c("gguf_set_val_i64")(ctx, "general.i64", -9223372036854775807);
+        reference.c("gguf_set_val_i16")(ctx, "general.i16", -300);
+        reference.c("gguf_set_val_u16")(ctx, "general.u16", 65535);
         const v = [_]f32{ 0.1, -2.5e10, 7 };
-        llama.impl.llama_c.gguf_set_arr_data(ctx, "general.f32s", llama.impl.llama_c.GGUF_TYPE_FLOAT32, &v, v.len);
+        reference.c("gguf_set_arr_data")(ctx, "general.f32s", ggml.gguf.GGUF_TYPE_FLOAT32, &v, v.len);
         const b = [_]bool{ true, false };
-        llama.impl.llama_c.gguf_set_arr_data(ctx, "general.bools", llama.impl.llama_c.GGUF_TYPE_BOOL, &b, b.len);
+        reference.c("gguf_set_arr_data")(ctx, "general.bools", ggml.gguf.GGUF_TYPE_BOOL, &b, b.len);
     }
 };
 
@@ -1111,71 +1119,71 @@ const Qwen = struct {
 /// check. `blk.2.*` is Q6_K and `blk.10.*` Q4_K, two each: in
 /// `weight_name_comparer` order Q6_K reaches two first and wins the tie,
 /// where a plain name sort would put `blk.10` first and pick Q4_K.
-fn tensorFile(dir: []const u8, base: [:0]const u8, name: []const u8, comptime edit: fn (*llama.impl.llama_c.gguf_context, *llama.impl.llama_c.ggml_context) void, truncate_by: usize) [:0]const u8 {
-    const src = llama.impl.llama_c.gguf_init_from_file(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
-    defer llama.impl.llama_c.gguf_free(src);
-    const gctx = llama.impl.llama_c.gguf_init_empty().?;
-    defer llama.impl.llama_c.gguf_free(gctx);
-    llama.impl.llama_c.gguf_set_kv(gctx, src);
+fn tensorFile(dir: []const u8, base: [:0]const u8, name: []const u8, comptime edit: fn (*ggml.gguf.gguf_context, *ggml.types.ggml_context) void, truncate_by: usize) [:0]const u8 {
+    const src = reference.c("gguf_init_from_file")(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
+    defer reference.c("gguf_free")(src);
+    const gctx = reference.c("gguf_init_empty")().?;
+    defer reference.c("gguf_free")(gctx);
+    reference.c("gguf_set_kv")(gctx, src);
 
-    const ctx = llama.impl.llama_c.ggml_init(.{ .mem_size = 1 << 22, .mem_buffer = null, .no_alloc = false }).?;
-    defer llama.impl.llama_c.ggml_free(ctx);
+    const ctx = reference.c("ggml_init")(.{ .mem_size = 1 << 22, .mem_buffer = null, .no_alloc = false }).?;
+    defer reference.c("ggml_free")(ctx);
     edit(gctx, ctx);
 
     const path = std.heap.c_allocator.printSentinel("{s}/{s}.gguf", .{ dir, name }, 0) catch unreachable;
-    if (!llama.impl.llama_c.gguf_write_to_file(gctx, path.ptr, false)) @panic("cannot write a synthetic file");
+    if (!reference.c("gguf_write_to_file")(gctx, path.ptr, false)) @panic("cannot write a synthetic file");
     if (truncate_by != 0) {
-        const f = llama.impl.llama_c.fopen(path.ptr, "rb+").?;
-        _ = llama.impl.llama_c.fseeko(f, 0, llama.impl.llama_c.SEEK_END);
-        const size = llama.impl.llama_c.ftello(f);
-        _ = llama.impl.llama_c.fclose(f);
+        const f = stdlib.libc.fopen(path.ptr, "rb+").?;
+        _ = stdlib.libc.fseeko(f, 0, std.c.SEEK.END);
+        const size = stdlib.libc.ftello(f);
+        _ = stdlib.libc.fclose(f);
         if (truncate(path.ptr, size - @as(i64, @intCast(truncate_by))) != 0) @panic("truncate");
     }
     return path;
 }
 
-fn addTensor(gctx: *llama.impl.llama_c.gguf_context, ctx: *llama.impl.llama_c.ggml_context, name: [:0]const u8, ty: llama.impl.llama_c.enum_ggml_type, n: i64) void {
-    const t = llama.impl.llama_c.ggml_new_tensor_1d(ctx, ty, n);
-    _ = llama.impl.llama_c.ggml_set_name(t, name.ptr);
-    @memset(@as([*]u8, @ptrCast(t.*.data))[0..llama.impl.llama_c.ggml_nbytes(t)], 0);
-    llama.impl.llama_c.gguf_add_tensor(gctx, t);
+fn addTensor(gctx: *ggml.gguf.gguf_context, ctx: *ggml.types.ggml_context, name: [:0]const u8, ty: ggml.types.ggml_type, n: i64) void {
+    const t = reference.c("ggml_new_tensor_1d")(ctx, ty, n);
+    _ = reference.c("ggml_set_name")(t, name.ptr);
+    @memset(@as([*]u8, @ptrCast(t.*.data))[0..reference.c("ggml_nbytes")(t)], 0);
+    reference.c("gguf_add_tensor")(gctx, t);
 }
 
 const Tensors = struct {
-    fn tie(g: *llama.impl.llama_c.gguf_context, ctx: *llama.impl.llama_c.ggml_context) void {
-        addTensor(g, ctx, "output.weight", llama.impl.llama_c.GGML_TYPE_F32, 64);
-        addTensor(g, ctx, "blk.10.a.weight", llama.impl.llama_c.GGML_TYPE_Q4_K, 256);
-        addTensor(g, ctx, "blk.10.b.weight", llama.impl.llama_c.GGML_TYPE_Q4_K, 256);
-        addTensor(g, ctx, "blk.2.b.weight", llama.impl.llama_c.GGML_TYPE_Q6_K, 256);
-        addTensor(g, ctx, "blk.2.a.weight", llama.impl.llama_c.GGML_TYPE_Q6_K, 256);
-        _ = llama.impl.llama_c.gguf_remove_key(g, "general.file_type");
+    fn tie(g: *ggml.gguf.gguf_context, ctx: *ggml.types.ggml_context) void {
+        addTensor(g, ctx, "output.weight", ggml.types.GGML_TYPE_F32, 64);
+        addTensor(g, ctx, "blk.10.a.weight", ggml.types.GGML_TYPE_Q4_K, 256);
+        addTensor(g, ctx, "blk.10.b.weight", ggml.types.GGML_TYPE_Q4_K, 256);
+        addTensor(g, ctx, "blk.2.b.weight", ggml.types.GGML_TYPE_Q6_K, 256);
+        addTensor(g, ctx, "blk.2.a.weight", ggml.types.GGML_TYPE_Q6_K, 256);
+        _ = reference.c("gguf_remove_key")(g, "general.file_type");
     }
 
-    fn integers(g: *llama.impl.llama_c.gguf_context, ctx: *llama.impl.llama_c.ggml_context) void {
-        addTensor(g, ctx, "blk.0.x", llama.impl.llama_c.GGML_TYPE_I32, 16);
-        addTensor(g, ctx, "blk.0.y", llama.impl.llama_c.GGML_TYPE_I32, 16);
-        addTensor(g, ctx, "blk.-1.z", llama.impl.llama_c.GGML_TYPE_F16, 16);
-        _ = llama.impl.llama_c.gguf_remove_key(g, "general.file_type");
+    fn integers(g: *ggml.gguf.gguf_context, ctx: *ggml.types.ggml_context) void {
+        addTensor(g, ctx, "blk.0.x", ggml.types.GGML_TYPE_I32, 16);
+        addTensor(g, ctx, "blk.0.y", ggml.types.GGML_TYPE_I32, 16);
+        addTensor(g, ctx, "blk.-1.z", ggml.types.GGML_TYPE_F16, 16);
+        _ = reference.c("gguf_remove_key")(g, "general.file_type");
     }
 
     /// `tie` with a per-layer embedding table of its own, for an external
     /// one to replace (5f490d7bf).
-    fn withPle(g: *llama.impl.llama_c.gguf_context, ctx: *llama.impl.llama_c.ggml_context) void {
+    fn withPle(g: *ggml.gguf.gguf_context, ctx: *ggml.types.ggml_context) void {
         tie(g, ctx);
-        addTensor(g, ctx, "per_layer_token_embd.weight", llama.impl.llama_c.GGML_TYPE_F16, 64);
+        addTensor(g, ctx, "per_layer_token_embd.weight", ggml.types.GGML_TYPE_F16, 64);
     }
 
     /// F8_E4M3: the guessed type and its file-type name.
-    fn f8(g: *llama.impl.llama_c.gguf_context, ctx: *llama.impl.llama_c.ggml_context) void {
-        addTensor(g, ctx, "output.weight", llama.impl.llama_c.GGML_TYPE_F32, 64);
-        addTensor(g, ctx, "blk.0.a.weight", llama.impl.llama_c.GGML_TYPE_F8_E4M3, 256);
-        addTensor(g, ctx, "blk.0.b.weight", llama.impl.llama_c.GGML_TYPE_F8_E4M3, 256);
-        addTensor(g, ctx, "blk.1.a.weight", llama.impl.llama_c.GGML_TYPE_Q8_0, 256);
-        _ = llama.impl.llama_c.gguf_remove_key(g, "general.file_type");
+    fn f8(g: *ggml.gguf.gguf_context, ctx: *ggml.types.ggml_context) void {
+        addTensor(g, ctx, "output.weight", ggml.types.GGML_TYPE_F32, 64);
+        addTensor(g, ctx, "blk.0.a.weight", ggml.types.GGML_TYPE_F8_E4M3, 256);
+        addTensor(g, ctx, "blk.0.b.weight", ggml.types.GGML_TYPE_F8_E4M3, 256);
+        addTensor(g, ctx, "blk.1.a.weight", ggml.types.GGML_TYPE_Q8_0, 256);
+        _ = reference.c("gguf_remove_key")(g, "general.file_type");
     }
 
-    fn many(g: *llama.impl.llama_c.gguf_context, ctx: *llama.impl.llama_c.ggml_context) void {
-        const types = [_]llama.impl.llama_c.enum_ggml_type{ llama.impl.llama_c.GGML_TYPE_Q8_0, llama.impl.llama_c.GGML_TYPE_BF16, llama.impl.llama_c.GGML_TYPE_IQ4_NL, llama.impl.llama_c.GGML_TYPE_Q5_1, llama.impl.llama_c.GGML_TYPE_Q8_0 };
+    fn many(g: *ggml.gguf.gguf_context, ctx: *ggml.types.ggml_context) void {
+        const types = [_]ggml.types.ggml_type{ ggml.types.GGML_TYPE_Q8_0, ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_IQ4_NL, ggml.types.GGML_TYPE_Q5_1, ggml.types.GGML_TYPE_Q8_0 };
         for (types, 0..) |ty, i| {
             var buf: [32]u8 = undefined;
             const n = std.fmt.bufPrintSentinel(&buf, "blk.{d}.w", .{i % 3}, 0) catch unreachable;
@@ -1189,8 +1197,8 @@ const Tensors = struct {
 /// A split set derived from `base`: the first file holds the metadata and
 /// one tensor, the second another tensor; `kind` breaks it in one place.
 fn splitSet(dir: []const u8, base: [:0]const u8, name: []const u8, kind: enum { ok, wrong_idx, first_not_zero, bad_count, missing_second, duplicate, bad_name, ple_second, missing_bad_count }) [:0]const u8 {
-    const src = llama.impl.llama_c.gguf_init_from_file(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
-    defer llama.impl.llama_c.gguf_free(src);
+    const src = reference.c("gguf_init_from_file")(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
+    defer reference.c("gguf_free")(src);
 
     var paths: [2][:0]const u8 = undefined;
     for (0..2) |i| {
@@ -1201,23 +1209,23 @@ fn splitSet(dir: []const u8, base: [:0]const u8, name: []const u8, kind: enum { 
     }
     for (0..2) |i| {
         if ((kind == .missing_second or kind == .missing_bad_count) and i == 1) continue;
-        const g = llama.impl.llama_c.gguf_init_empty().?;
-        defer llama.impl.llama_c.gguf_free(g);
-        if (i == 0) llama.impl.llama_c.gguf_set_kv(g, src);
-        _ = llama.impl.llama_c.gguf_remove_key(g, "general.file_type");
+        const g = reference.c("gguf_init_empty")().?;
+        defer reference.c("gguf_free")(g);
+        if (i == 0) reference.c("gguf_set_kv")(g, src);
+        _ = reference.c("gguf_remove_key")(g, "general.file_type");
         const no: u16 = switch (kind) {
             .wrong_idx => if (i == 1) 5 else 0,
             .first_not_zero => if (i == 0) 1 else 1,
             else => @intCast(i),
         };
-        llama.impl.llama_c.gguf_set_val_u16(g, "split.no", no);
-        llama.impl.llama_c.gguf_set_val_u16(g, "split.count", 2);
-        llama.impl.llama_c.gguf_set_val_i32(g, "split.tensors.count", if (kind == .bad_count or kind == .missing_bad_count) 3 else 2);
-        const ctx = llama.impl.llama_c.ggml_init(.{ .mem_size = 1 << 20, .mem_buffer = null, .no_alloc = false }).?;
-        defer llama.impl.llama_c.ggml_free(ctx);
+        reference.c("gguf_set_val_u16")(g, "split.no", no);
+        reference.c("gguf_set_val_u16")(g, "split.count", 2);
+        reference.c("gguf_set_val_i32")(g, "split.tensors.count", if (kind == .bad_count or kind == .missing_bad_count) 3 else 2);
+        const ctx = reference.c("ggml_init")(.{ .mem_size = 1 << 20, .mem_buffer = null, .no_alloc = false }).?;
+        defer reference.c("ggml_free")(ctx);
         const tname: [:0]const u8 = if (kind == .duplicate) "blk.0.dup" else if (i == 0) "blk.0.a" else if (kind == .ple_second) "per_layer_token_embd.weight" else "blk.1.b";
-        addTensor(g, ctx, tname, if (i == 0) llama.impl.llama_c.GGML_TYPE_F16 else llama.impl.llama_c.GGML_TYPE_Q8_0, 64);
-        if (!llama.impl.llama_c.gguf_write_to_file(g, paths[i].ptr, false)) @panic("cannot write a split");
+        addTensor(g, ctx, tname, if (i == 0) ggml.types.GGML_TYPE_F16 else ggml.types.GGML_TYPE_Q8_0, 64);
+        if (!reference.c("gguf_write_to_file")(g, paths[i].ptr, false)) @panic("cannot write a split");
     }
     return paths[0];
 }
@@ -1231,19 +1239,19 @@ fn splitSecond(dir: []const u8, name: []const u8) [:0]const u8 {
 /// no other metadata -- with `numbered`, the split keys too, which the
 /// loader ignores on an extra. One tensor named `per_layer_token_embd.weight`
 /// makes it an external per-layer embedding table.
-fn shardFile(dir: []const u8, name: []const u8, tensors: []const [:0]const u8, ty: llama.impl.llama_c.enum_ggml_type, numbered: bool) [:0]const u8 {
-    const g = llama.impl.llama_c.gguf_init_empty().?;
-    defer llama.impl.llama_c.gguf_free(g);
+fn shardFile(dir: []const u8, name: []const u8, tensors: []const [:0]const u8, ty: ggml.types.ggml_type, numbered: bool) [:0]const u8 {
+    const g = reference.c("gguf_init_empty")().?;
+    defer reference.c("gguf_free")(g);
     if (numbered) {
-        llama.impl.llama_c.gguf_set_val_u16(g, "split.no", 0);
-        llama.impl.llama_c.gguf_set_val_u16(g, "split.count", 1);
-        llama.impl.llama_c.gguf_set_val_i32(g, "split.tensors.count", @intCast(tensors.len));
+        reference.c("gguf_set_val_u16")(g, "split.no", 0);
+        reference.c("gguf_set_val_u16")(g, "split.count", 1);
+        reference.c("gguf_set_val_i32")(g, "split.tensors.count", @intCast(tensors.len));
     }
-    const ctx = llama.impl.llama_c.ggml_init(.{ .mem_size = 1 << 20, .mem_buffer = null, .no_alloc = false }).?;
-    defer llama.impl.llama_c.ggml_free(ctx);
+    const ctx = reference.c("ggml_init")(.{ .mem_size = 1 << 20, .mem_buffer = null, .no_alloc = false }).?;
+    defer reference.c("ggml_free")(ctx);
     for (tensors) |t| addTensor(g, ctx, t, ty, 64);
     const path = std.heap.c_allocator.printSentinel("{s}/{s}.gguf", .{ dir, name }, 0) catch unreachable;
-    if (!llama.impl.llama_c.gguf_write_to_file(g, path.ptr, false)) @panic("cannot write a shard");
+    if (!reference.c("gguf_write_to_file")(g, path.ptr, false)) @panic("cannot write a shard");
     return path;
 }
 
@@ -1251,11 +1259,11 @@ fn shardFile(dir: []const u8, name: []const u8, tensors: []const [:0]const u8, t
 
 /// One layer's members against the C++'s, recursing into the nested
 /// structs with their path as the prefix.
-fn compareLayer(comptime T: type, comptime prefix: []const u8, r: *const llama.impl.llama_c.llama_model, il: c_int, layer: *const T) void {
+fn compareLayer(comptime T: type, comptime prefix: []const u8, r: *const llama.api.types.llama_model, il: c_int, layer: *const T) void {
     @setEvalBranchQuota(200_000);
     const info = @typeInfo(T).@"struct";
     inline for (info.field_names, info.field_types) |f, F| {
-        if (F == ?*llama.impl.llama_c.ggml_tensor) {
+        if (F == ?*ggml.types.ggml_tensor) {
             const rt = ref_layer_tensor(r, il, prefix ++ f);
             const pt = @field(layer.*, f);
             expectStr("layer." ++ prefix ++ f, if (rt) |p| std.mem.span(p) else "(null)", if (pt) |p| std.mem.sliceTo(&p.name, 0) else "(null)");
@@ -1272,9 +1280,9 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(2);
     }
     const dir = args[1];
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.ggml_log_set(logCb, null);
+    reference.c("ggml_log_set")(logCb, null);
 
     std.debug.print("  llama_hparams layout\n", .{});
     if (!checkLayout()) {
@@ -1314,11 +1322,11 @@ pub fn main(init: std.process.Init) !void {
         runCase(.{ .name = "missing file", .path = try std.heap.c_allocator.printSentinel("{s}/no-such-file.gguf", .{dir}, 0), .vocab_only = true });
         // Extra shards and external per-layer embedding tables
         // (5f490d7bf), given as llama_model_load_from_splits' paths.
-        const ple = shardFile(dir, "ple", &.{"per_layer_token_embd.weight"}, llama.impl.llama_c.GGML_TYPE_Q8_0, false);
-        const ple2 = shardFile(dir, "ple2", &.{"per_layer_token_embd.weight"}, llama.impl.llama_c.GGML_TYPE_F16, false);
-        const ple_numbered = shardFile(dir, "ple-numbered", &.{"per_layer_token_embd.weight"}, llama.impl.llama_c.GGML_TYPE_Q8_0, true);
-        const extra_dup = shardFile(dir, "extra-dup", &.{"output.weight"}, llama.impl.llama_c.GGML_TYPE_F16, false);
-        const extra_new = shardFile(dir, "extra-new", &.{ "blk.9.x", "blk.9.y" }, llama.impl.llama_c.GGML_TYPE_F16, false);
+        const ple = shardFile(dir, "ple", &.{"per_layer_token_embd.weight"}, ggml.types.GGML_TYPE_Q8_0, false);
+        const ple2 = shardFile(dir, "ple2", &.{"per_layer_token_embd.weight"}, ggml.types.GGML_TYPE_F16, false);
+        const ple_numbered = shardFile(dir, "ple-numbered", &.{"per_layer_token_embd.weight"}, ggml.types.GGML_TYPE_Q8_0, true);
+        const extra_dup = shardFile(dir, "extra-dup", &.{"output.weight"}, ggml.types.GGML_TYPE_F16, false);
+        const extra_new = shardFile(dir, "extra-new", &.{ "blk.9.x", "blk.9.y" }, ggml.types.GGML_TYPE_F16, false);
         const single = tensorFile(dir, base, "single", Tensors.tie, 0);
         const single_ple = tensorFile(dir, base, "single-ple", Tensors.withPle, 0);
         runCase(.{ .name = "extra: one file, given alone", .path = single, .vocab_only = true, .splits = &.{single} });

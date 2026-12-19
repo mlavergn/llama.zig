@@ -34,6 +34,13 @@
 
 const std = @import("std");
 const llama = @import("llama");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 var checks: usize = 0;
 var failures: usize = 0;
@@ -50,7 +57,7 @@ fn fail(comptime fmt: []const u8, args: anytype) void {
 
 var log_target: ?*std.ArrayList(u8) = null;
 
-fn logCb(_: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(_: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     const t = log_target orelse return;
     t.appendSlice(std.heap.c_allocator, std.mem.span(@as([*:0]const u8, @ptrCast(text)))) catch unreachable;
 }
@@ -88,26 +95,26 @@ fn vocabLog(log: []const u8, out: *std.ArrayList(u8)) void {
 const Case = struct {
     name: []const u8,
     path: [:0]const u8,
-    overrides: []const llama.impl.llama_c.llama_model_kv_override = &.{},
+    overrides: []const llama.api.types.llama_model_kv_override = &.{},
 };
 
-fn kvBool(key: []const u8, v: bool) llama.impl.llama_c.llama_model_kv_override {
-    var o = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
-    o.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_BOOL;
+fn kvBool(key: []const u8, v: bool) llama.api.types.llama_model_kv_override {
+    var o = std.mem.zeroes(llama.api.types.llama_model_kv_override);
+    o.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_BOOL;
     @memcpy(o.key[0..key.len], key);
     o.unnamed_0.val_bool = v;
     return o;
 }
 
-fn kvInt(key: []const u8, v: i64) llama.impl.llama_c.llama_model_kv_override {
-    var o = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
-    o.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
+fn kvInt(key: []const u8, v: i64) llama.api.types.llama_model_kv_override {
+    var o = std.mem.zeroes(llama.api.types.llama_model_kv_override);
+    o.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_INT;
     @memcpy(o.key[0..key.len], key);
     o.unnamed_0.val_i64 = v;
     return o;
 }
 
-const kv_end = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
+const kv_end = std.mem.zeroes(llama.api.types.llama_model_kv_override);
 
 /// Every text a token list should be tokenized from: upstream's test
 /// strings, random text, and both with special-token texts spliced in.
@@ -275,29 +282,29 @@ fn compareCase(cs: Case, upstream: []const []const u8, r: std.Random) void {
 
     // The overrides as both sides take them: the C++ list ends with an
     // empty key.
-    var ovr: std.ArrayList(llama.impl.llama_c.llama_model_kv_override) = .empty;
+    var ovr: std.ArrayList(llama.api.types.llama_model_kv_override) = .empty;
     defer ovr.deinit(std.heap.c_allocator);
     ovr.appendSlice(std.heap.c_allocator, cs.overrides) catch unreachable;
     ovr.append(std.heap.c_allocator, kv_end) catch unreachable;
 
     // Reference.
     log_target = &ref_log;
-    var mp = llama.impl.llama_c.llama_model_default_params();
+    var mp = reference.c("llama_model_default_params")();
     mp.vocab_only = true;
     if (cs.overrides.len != 0) mp.kv_overrides = ovr.items.ptr;
-    const model = llama.impl.llama_c.llama_model_load_from_file(cs.path.ptr, mp);
-    defer if (model) |m| llama.impl.llama_c.llama_model_free(m);
+    const model = reference.c("llama_model_load_from_file")(cs.path.ptr, mp);
+    defer if (model) |m| reference.c("llama_model_free")(m);
 
     // Port.
     log_target = &port_log;
-    const gctx = llama.impl.llama_c.gguf_init_from_file(cs.path.ptr, .{ .no_alloc = true, .ctx = null }) orelse {
+    const gctx = reference.c("gguf_init_from_file")(cs.path.ptr, .{ .no_alloc = true, .ctx = null }) orelse {
         log_target = null;
         fail("{s}: gguf_init_from_file failed", .{cs.name});
         return;
     };
-    defer llama.impl.llama_c.gguf_free(gctx);
-    const arch_k = llama.impl.llama_c.gguf_find_key(gctx, "general.architecture");
-    const arch_name = if (arch_k >= 0) llama.gguf_meta.cString(llama.impl.llama_c.gguf_get_val_str(gctx, arch_k)) else "";
+    defer reference.c("gguf_free")(gctx);
+    const arch_k = reference.c("gguf_find_key")(gctx, "general.architecture");
+    const arch_name = if (arch_k >= 0) llama.gguf_meta.cString(reference.c("gguf_get_val_str")(gctx, arch_k)) else "";
     var meta = llama.gguf_meta.Meta.init(gctx, llama.arch.archFromString(arch_name), if (cs.overrides.len != 0) ovr.items.ptr else null);
     defer meta.deinit();
     var vocab = llama.vocab.vocab.Vocab.init() catch unreachable;
@@ -358,7 +365,7 @@ fn compareCase(cs: Case, upstream: []const []const u8, r: std.Random) void {
         }
     }
 
-    const rv = llama.impl.llama_c.llama_model_get_vocab(model).?;
+    const rv = reference.c("llama_model_get_vocab")(model).?;
     compareScalars(cs, rv, &vocab);
     if (vocab.type == llama.vocab.vocab.type_none) return;
     comparePieces(cs, rv, &vocab);
@@ -411,27 +418,27 @@ fn compareCase(cs: Case, upstream: []const []const u8, r: std.Random) void {
     }
 }
 
-fn compareScalars(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const llama.vocab.Vocab) void {
+fn compareScalars(cs: Case, rv: *const llama.api.types.llama_vocab, v: *const llama.vocab.Vocab) void {
     const Pair = struct { name: []const u8, ref: i64, port: i64 };
     const pairs = [_]Pair{
-        .{ .name = "n_tokens", .ref = llama.impl.llama_c.llama_vocab_n_tokens(rv), .port = v.nTokens() },
-        .{ .name = "type", .ref = llama.impl.llama_c.llama_vocab_type(rv), .port = v.type },
-        .{ .name = "bos", .ref = llama.impl.llama_c.llama_vocab_bos(rv), .port = v.special_bos_id },
-        .{ .name = "eos", .ref = llama.impl.llama_c.llama_vocab_eos(rv), .port = v.special_eos_id },
-        .{ .name = "eot", .ref = llama.impl.llama_c.llama_vocab_eot(rv), .port = v.special_eot_id },
-        .{ .name = "sep", .ref = llama.impl.llama_c.llama_vocab_sep(rv), .port = v.special_sep_id },
-        .{ .name = "nl", .ref = llama.impl.llama_c.llama_vocab_nl(rv), .port = v.linefeed_id },
-        .{ .name = "pad", .ref = llama.impl.llama_c.llama_vocab_pad(rv), .port = v.special_pad_id },
-        .{ .name = "mask", .ref = llama.impl.llama_c.llama_vocab_mask(rv), .port = v.special_mask_id },
-        .{ .name = "fim_pre", .ref = llama.impl.llama_c.llama_vocab_fim_pre(rv), .port = v.special_fim_pre_id },
-        .{ .name = "fim_suf", .ref = llama.impl.llama_c.llama_vocab_fim_suf(rv), .port = v.special_fim_suf_id },
-        .{ .name = "fim_mid", .ref = llama.impl.llama_c.llama_vocab_fim_mid(rv), .port = v.special_fim_mid_id },
-        .{ .name = "fim_pad", .ref = llama.impl.llama_c.llama_vocab_fim_pad(rv), .port = v.special_fim_pad_id },
-        .{ .name = "fim_rep", .ref = llama.impl.llama_c.llama_vocab_fim_rep(rv), .port = v.special_fim_rep_id },
-        .{ .name = "fim_sep", .ref = llama.impl.llama_c.llama_vocab_fim_sep(rv), .port = v.special_fim_sep_id },
-        .{ .name = "add_bos", .ref = @intFromBool(llama.impl.llama_c.llama_vocab_get_add_bos(rv)), .port = @intFromBool(v.add_bos) },
-        .{ .name = "add_eos", .ref = @intFromBool(llama.impl.llama_c.llama_vocab_get_add_eos(rv)), .port = @intFromBool(v.add_eos) },
-        .{ .name = "add_sep", .ref = @intFromBool(llama.impl.llama_c.llama_vocab_get_add_sep(rv)), .port = @intFromBool(v.add_sep) },
+        .{ .name = "n_tokens", .ref = reference.c("llama_vocab_n_tokens")(rv), .port = v.nTokens() },
+        .{ .name = "type", .ref = reference.c("llama_vocab_type")(rv), .port = v.type },
+        .{ .name = "bos", .ref = reference.c("llama_vocab_bos")(rv), .port = v.special_bos_id },
+        .{ .name = "eos", .ref = reference.c("llama_vocab_eos")(rv), .port = v.special_eos_id },
+        .{ .name = "eot", .ref = reference.c("llama_vocab_eot")(rv), .port = v.special_eot_id },
+        .{ .name = "sep", .ref = reference.c("llama_vocab_sep")(rv), .port = v.special_sep_id },
+        .{ .name = "nl", .ref = reference.c("llama_vocab_nl")(rv), .port = v.linefeed_id },
+        .{ .name = "pad", .ref = reference.c("llama_vocab_pad")(rv), .port = v.special_pad_id },
+        .{ .name = "mask", .ref = reference.c("llama_vocab_mask")(rv), .port = v.special_mask_id },
+        .{ .name = "fim_pre", .ref = reference.c("llama_vocab_fim_pre")(rv), .port = v.special_fim_pre_id },
+        .{ .name = "fim_suf", .ref = reference.c("llama_vocab_fim_suf")(rv), .port = v.special_fim_suf_id },
+        .{ .name = "fim_mid", .ref = reference.c("llama_vocab_fim_mid")(rv), .port = v.special_fim_mid_id },
+        .{ .name = "fim_pad", .ref = reference.c("llama_vocab_fim_pad")(rv), .port = v.special_fim_pad_id },
+        .{ .name = "fim_rep", .ref = reference.c("llama_vocab_fim_rep")(rv), .port = v.special_fim_rep_id },
+        .{ .name = "fim_sep", .ref = reference.c("llama_vocab_fim_sep")(rv), .port = v.special_fim_sep_id },
+        .{ .name = "add_bos", .ref = @intFromBool(reference.c("llama_vocab_get_add_bos")(rv)), .port = @intFromBool(v.add_bos) },
+        .{ .name = "add_eos", .ref = @intFromBool(reference.c("llama_vocab_get_add_eos")(rv)), .port = @intFromBool(v.add_eos) },
+        .{ .name = "add_sep", .ref = @intFromBool(reference.c("llama_vocab_get_add_sep")(rv)), .port = @intFromBool(v.add_sep) },
     };
     for (pairs) |p| {
         checks += 1;
@@ -439,7 +446,7 @@ fn compareScalars(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const
     }
 
     var n_sup: i32 = 0;
-    const sup = llama.impl.llama_c.llama_vocab_get_suppress_tokens(rv, &n_sup);
+    const sup = reference.c("llama_vocab_get_suppress_tokens")(rv, &n_sup);
     checks += 1;
     if (n_sup != v.suppress_tokens.items.len or (n_sup > 0 and !std.mem.eql(llama.vocab.Token, sup[0..@intCast(n_sup)], v.suppress_tokens.items))) {
         fail("{s}: suppress tokens differ", .{cs.name});
@@ -450,23 +457,23 @@ fn compareScalars(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const
     var id: i32 = 0;
     while (id < n) : (id += 1) {
         checks += 1;
-        const rt = std.mem.span(llama.impl.llama_c.llama_vocab_get_text(rv, id));
+        const rt = std.mem.span(reference.c("llama_vocab_get_text")(rv, id));
         const d = v.id_to_token.items[@intCast(id)];
-        const rs: u32 = @bitCast(llama.impl.llama_c.llama_vocab_get_score(rv, id));
-        const ra = llama.impl.llama_c.llama_vocab_get_attr(rv, id);
+        const rs: u32 = @bitCast(reference.c("llama_vocab_get_score")(rv, id));
+        const ra = reference.c("llama_vocab_get_attr")(rv, id);
         if (!std.mem.eql(u8, rt, v.text(id)) or rs != @as(u32, @bitCast(d.score)) or ra != d.attr or
-            llama.impl.llama_c.llama_vocab_is_eog(rv, id) != v.isEog(id) or llama.impl.llama_c.llama_vocab_is_control(rv, id) != v.isControl(id))
+            reference.c("llama_vocab_is_eog")(rv, id) != v.isEog(id) or reference.c("llama_vocab_is_control")(rv, id) != v.isControl(id))
         {
             fail("{s}: token {d} differs: text \"{f}\"/\"{f}\" attr {d}/{d} eog {}/{}", .{
-                cs.name, id, std.zig.fmtString(rt), std.zig.fmtString(v.text(id)), ra, d.attr, llama.impl.llama_c.llama_vocab_is_eog(rv, id), v.isEog(id),
+                cs.name, id, std.zig.fmtString(rt), std.zig.fmtString(v.text(id)), ra, d.attr, reference.c("llama_vocab_is_eog")(rv, id), v.isEog(id),
             });
         }
     }
     checks += 2;
-    if (llama.impl.llama_c.llama_vocab_is_eog(rv, llama.impl.llama_c.LLAMA_TOKEN_NULL) != v.isEog(llama.impl.llama_c.LLAMA_TOKEN_NULL)) fail("{s}: is_eog(NULL)", .{cs.name});
+    if (reference.c("llama_vocab_is_eog")(rv, llama.api.types.LLAMA_TOKEN_NULL) != v.isEog(llama.api.types.LLAMA_TOKEN_NULL)) fail("{s}: is_eog(NULL)", .{cs.name});
 }
 
-fn comparePieces(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const llama.vocab.Vocab) void {
+fn comparePieces(cs: Case, rv: *const llama.api.types.llama_vocab, v: *const llama.vocab.Vocab) void {
     const n: i32 = @intCast(v.nTokens());
     var rb: [512]u8 = undefined;
     var zb: [512]u8 = undefined;
@@ -477,7 +484,7 @@ fn comparePieces(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const 
             for ([_]i32{ 0, 1, 3 }) |lstrip| {
                 for ([_]usize{ rb.len, 1, 0 }) |len| {
                     checks += 1;
-                    const rn = llama.impl.llama_c.llama_token_to_piece(rv, id, &rb, @intCast(len), lstrip, special);
+                    const rn = reference.c("llama_token_to_piece")(rv, id, &rb, @intCast(len), lstrip, special);
                     const zn = v.tokenToPiece(id, zb[0..len], lstrip, special, &exc) catch exc.terminate("vocab_diff", 0);
                     if (rn != zn or (rn > 0 and !std.mem.eql(u8, rb[0..@intCast(rn)], zb[0..@intCast(zn)]))) {
                         fail("{s}: piece {d} special={} lstrip={d} len={d}: ref {d} port {d}", .{ cs.name, id, special, lstrip, len, rn, zn });
@@ -488,14 +495,14 @@ fn comparePieces(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const 
     }
 }
 
-fn compareText(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const llama.vocab.Vocab, t: []const u8) void {
+fn compareText(cs: Case, rv: *const llama.api.types.llama_vocab, v: *const llama.vocab.Vocab, t: []const u8) void {
     var rt: [4096]llama.vocab.Token = undefined;
     var zt: [4096]llama.vocab.Token = undefined;
     var exc: llama.impl.Exception = .{};
     for ([_]bool{ false, true }) |add_special| {
         for ([_]bool{ false, true }) |parse_special| {
             checks += 1;
-            const rn = llama.impl.llama_c.llama_tokenize(rv, t.ptr, @intCast(t.len), &rt, rt.len, add_special, parse_special);
+            const rn = reference.c("llama_tokenize")(rv, t.ptr, @intCast(t.len), &rt, rt.len, add_special, parse_special);
             const zn = v.tokenizeInto(t, &zt, add_special, parse_special, &exc) catch exc.terminate("vocab_diff", 0);
             if (rn != zn or (rn > 0 and !std.mem.eql(llama.vocab.Token, rt[0..@intCast(rn)], zt[0..@intCast(zn)]))) {
                 fail("{s}: tokenize \"{f}\" add={} parse={}: ref {d} port {d}", .{ cs.name, std.zig.fmtString(t), add_special, parse_special, rn, zn });
@@ -504,7 +511,7 @@ fn compareText(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const ll
             if (rn > 1) {
                 // Too small a buffer reports the size needed.
                 checks += 1;
-                const rs = llama.impl.llama_c.llama_tokenize(rv, t.ptr, @intCast(t.len), &rt, 1, add_special, parse_special);
+                const rs = reference.c("llama_tokenize")(rv, t.ptr, @intCast(t.len), &rt, 1, add_special, parse_special);
                 const zs = v.tokenizeInto(t, zt[0..1], add_special, parse_special, &exc) catch exc.terminate("vocab_diff", 0);
                 if (rs != zs) fail("{s}: short tokenize \"{f}\": ref {d} port {d}", .{ cs.name, std.zig.fmtString(t), rs, zs });
             }
@@ -513,7 +520,7 @@ fn compareText(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const ll
     }
 }
 
-fn compareDetokenize(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *const llama.vocab.Vocab, ids: []const llama.vocab.Token) void {
+fn compareDetokenize(cs: Case, rv: *const llama.api.types.llama_vocab, v: *const llama.vocab.Vocab, ids: []const llama.vocab.Token) void {
     var rb: [16384]u8 = undefined;
     var zb: [16384]u8 = undefined;
     var exc: llama.impl.Exception = .{};
@@ -521,7 +528,7 @@ fn compareDetokenize(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *co
         for ([_]bool{ false, true }) |unparse_special| {
             for ([_]usize{ rb.len, 3 }) |len| {
                 checks += 1;
-                const rn = llama.impl.llama_c.llama_detokenize(rv, ids.ptr, @intCast(ids.len), &rb, @intCast(len), remove_special, unparse_special);
+                const rn = reference.c("llama_detokenize")(rv, ids.ptr, @intCast(ids.len), &rb, @intCast(len), remove_special, unparse_special);
                 const zn = v.detokenize(ids, zb[0..len], remove_special, unparse_special, &exc) catch exc.terminate("vocab_diff", 0);
                 if (rn != zn or (rn > 0 and !std.mem.eql(u8, rb[0..@intCast(rn)], zb[0..@intCast(zn)]))) {
                     fail("{s}: detokenize {d} ids remove={} unparse={} len={d}: ref {d} port {d}", .{ cs.name, ids.len, remove_special, unparse_special, len, rn, zn });
@@ -534,7 +541,7 @@ fn compareDetokenize(cs: Case, rv: *const llama.impl.llama_c.llama_vocab, v: *co
 // -----------------------------------------------------------------------------
 // Synthetic files
 
-fn setStrs(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, strs: []const []const u8) void {
+fn setStrs(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, strs: []const []const u8) void {
     var ptrs: std.ArrayList([*c]const u8) = .empty;
     defer ptrs.deinit(std.heap.c_allocator);
     var owned: std.ArrayList([:0]u8) = .empty;
@@ -547,57 +554,57 @@ fn setStrs(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, strs: []con
         owned.append(std.heap.c_allocator, z) catch unreachable;
         ptrs.append(std.heap.c_allocator, z.ptr) catch unreachable;
     }
-    llama.impl.llama_c.gguf_set_arr_str(ctx, key.ptr, @ptrCast(ptrs.items.ptr), ptrs.items.len);
+    reference.c("gguf_set_arr_str")(ctx, key.ptr, @ptrCast(ptrs.items.ptr), ptrs.items.len);
 }
 
-fn setI32s(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, v: []const i32) void {
-    llama.impl.llama_c.gguf_set_arr_data(ctx, key.ptr, llama.impl.llama_c.GGUF_TYPE_INT32, v.ptr, v.len);
+fn setI32s(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, v: []const i32) void {
+    reference.c("gguf_set_arr_data")(ctx, key.ptr, ggml.gguf.GGUF_TYPE_INT32, v.ptr, v.len);
 }
 
-fn setF32s(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, v: []const f32) void {
-    llama.impl.llama_c.gguf_set_arr_data(ctx, key.ptr, llama.impl.llama_c.GGUF_TYPE_FLOAT32, v.ptr, v.len);
+fn setF32s(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, v: []const f32) void {
+    reference.c("gguf_set_arr_data")(ctx, key.ptr, ggml.gguf.GGUF_TYPE_FLOAT32, v.ptr, v.len);
 }
 
 /// A copy of `base` with `edit` applied, written to `dir/name.gguf`.
-fn derive(dir: []const u8, base: [:0]const u8, name: []const u8, comptime edit: fn (*llama.impl.llama_c.gguf_context) void) [:0]const u8 {
-    const ctx = llama.impl.llama_c.gguf_init_from_file(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
-    defer llama.impl.llama_c.gguf_free(ctx);
+fn derive(dir: []const u8, base: [:0]const u8, name: []const u8, comptime edit: fn (*ggml.gguf.gguf_context) void) [:0]const u8 {
+    const ctx = reference.c("gguf_init_from_file")(base.ptr, .{ .no_alloc = true, .ctx = null }).?;
+    defer reference.c("gguf_free")(ctx);
     edit(ctx);
     const path = std.heap.c_allocator.printSentinel("{s}/{s}.gguf", .{ dir, name }, 0) catch unreachable;
-    if (!llama.impl.llama_c.gguf_write_to_file(ctx, path.ptr, true)) @panic("cannot write a synthetic file");
+    if (!reference.c("gguf_write_to_file")(ctx, path.ptr, true)) @panic("cannot write a synthetic file");
     return path;
 }
 
-fn findStrs(ctx: *llama.impl.llama_c.gguf_context, key: [:0]const u8, out: *std.ArrayList([]const u8)) void {
-    const k = llama.impl.llama_c.gguf_find_key(ctx, key.ptr);
-    const n = llama.impl.llama_c.gguf_get_arr_n(ctx, k);
-    for (0..n) |i| out.append(std.heap.c_allocator, std.heap.c_allocator.dupe(u8, llama.gguf_meta.cString(llama.impl.llama_c.gguf_get_arr_str(ctx, k, i))) catch unreachable) catch unreachable;
+fn findStrs(ctx: *ggml.gguf.gguf_context, key: [:0]const u8, out: *std.ArrayList([]const u8)) void {
+    const k = reference.c("gguf_find_key")(ctx, key.ptr);
+    const n = reference.c("gguf_get_arr_n")(ctx, k);
+    for (0..n) |i| out.append(std.heap.c_allocator, std.heap.c_allocator.dupe(u8, llama.gguf_meta.cString(reference.c("gguf_get_arr_str")(ctx, k, i))) catch unreachable) catch unreachable;
 }
 
 const edits = struct {
-    fn rwkv(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn rwkv(ctx: *ggml.gguf.gguf_context) void {
         var toks: std.ArrayList([]const u8) = .empty;
         for (0..256) |b| toks.append(std.heap.c_allocator, std.heap.c_allocator.print("\\x{x:0>2}", .{b}) catch unreachable) catch unreachable;
         for ([_][]const u8{ "the", " the", "hello", " world", "\\n\\n", "ab\\\\c", "\\t", "  ", "中文", "\\x41BC", "\\x\xc3\xa9", "\\x\xffz" }) |w| toks.append(std.heap.c_allocator, w) catch unreachable;
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "rwkv");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.merges");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.token_type");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.pre");
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "rwkv");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.merges");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.token_type");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.pre");
         setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
     }
 
-    fn plamo2(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn plamo2(ctx: *ggml.gguf.gguf_context) void {
         var toks: std.ArrayList([]const u8) = .empty;
         var types: std.ArrayList(i32) = .empty;
         var scores: std.ArrayList(f32) = .empty;
         for ([_][]const u8{ "<|plamo:unk|>", "<|plamo:bos|>", "<|plamo:eos|>", "<|plamo:pad|>" }) |w| {
             toks.append(std.heap.c_allocator, w) catch unreachable;
-            types.append(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_CONTROL) catch unreachable;
+            types.append(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_CONTROL) catch unreachable;
             scores.append(std.heap.c_allocator, 0) catch unreachable;
         }
         for (0..256) |b| {
             toks.append(std.heap.c_allocator, std.heap.c_allocator.print("<0x{X:0>2}>", .{b}) catch unreachable) catch unreachable;
-            types.append(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_BYTE) catch unreachable;
+            types.append(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_BYTE) catch unreachable;
             scores.append(std.heap.c_allocator, 0) catch unreachable;
         }
         const words = [_][]const u8{ "the", "he", "e", "hello", "lo", "world", " the", " ", "日本", "本", "語", "日本語", "ab", "abc", "bc", "c", "Hello", "wor", "ld", "\u{FEFF}x" };
@@ -605,19 +612,19 @@ const edits = struct {
         // tie once rounded, which the longer piece wins, and not before.
         for ([_][]const u8{ "pq", "p", "q" }, [_]f32{ -2.00003, -1.0, -1.0 }) |w, sc| {
             toks.append(std.heap.c_allocator, w) catch unreachable;
-            types.append(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL) catch unreachable;
+            types.append(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_NORMAL) catch unreachable;
             scores.append(std.heap.c_allocator, sc) catch unreachable;
         }
         for (words, 0..) |w, i| {
             toks.append(std.heap.c_allocator, w) catch unreachable;
-            types.append(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL) catch unreachable;
+            types.append(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_NORMAL) catch unreachable;
             scores.append(std.heap.c_allocator, -@as(f32, @floatFromInt(i)) * 0.37 - 1.0) catch unreachable;
         }
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "plamo2");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.merges");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.pre");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.bos_token_id");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.eos_token_id");
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "plamo2");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.merges");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.pre");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.bos_token_id");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.eos_token_id");
         setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
         setI32s(ctx, "tokenizer.ggml.token_type", types.items);
         setF32s(ctx, "tokenizer.ggml.scores", scores.items);
@@ -625,21 +632,21 @@ const edits = struct {
 
     /// Tokens appended with their types and scores, all three arrays kept
     /// the same length.
-    fn appendTyped(ctx: *llama.impl.llama_c.gguf_context, words: []const []const u8, ty: i32, score: f32) void {
+    fn appendTyped(ctx: *ggml.gguf.gguf_context, words: []const []const u8, ty: i32, score: f32) void {
         var toks: std.ArrayList([]const u8) = .empty;
         findStrs(ctx, "tokenizer.ggml.tokens", &toks);
         toks.appendSlice(std.heap.c_allocator, words) catch unreachable;
         setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
-        const tk = llama.impl.llama_c.gguf_find_key(ctx, "tokenizer.ggml.token_type");
+        const tk = reference.c("gguf_find_key")(ctx, "tokenizer.ggml.token_type");
         var types: std.ArrayList(i32) = .empty;
-        const tp: [*]const i32 = @ptrCast(@alignCast(llama.impl.llama_c.gguf_get_arr_data(ctx, tk)));
-        types.appendSlice(std.heap.c_allocator, tp[0..llama.impl.llama_c.gguf_get_arr_n(ctx, tk)]) catch unreachable;
+        const tp: [*]const i32 = @ptrCast(@alignCast(reference.c("gguf_get_arr_data")(ctx, tk)));
+        types.appendSlice(std.heap.c_allocator, tp[0..reference.c("gguf_get_arr_n")(ctx, tk)]) catch unreachable;
         types.appendNTimes(std.heap.c_allocator, ty, words.len) catch unreachable;
         setI32s(ctx, "tokenizer.ggml.token_type", types.items);
-        const sk = llama.impl.llama_c.gguf_find_key(ctx, "tokenizer.ggml.scores");
+        const sk = reference.c("gguf_find_key")(ctx, "tokenizer.ggml.scores");
         var scores: std.ArrayList(f32) = .empty;
-        const sp: [*]const f32 = @ptrCast(@alignCast(llama.impl.llama_c.gguf_get_arr_data(ctx, sk)));
-        scores.appendSlice(std.heap.c_allocator, sp[0..llama.impl.llama_c.gguf_get_arr_n(ctx, sk)]) catch unreachable;
+        const sp: [*]const f32 = @ptrCast(@alignCast(reference.c("gguf_get_arr_data")(ctx, sk)));
+        scores.appendSlice(std.heap.c_allocator, sp[0..reference.c("gguf_get_arr_n")(ctx, sk)]) catch unreachable;
         scores.appendNTimes(std.heap.c_allocator, score, words.len) catch unreachable;
         setF32s(ctx, "tokenizer.ggml.scores", scores.items);
     }
@@ -647,53 +654,53 @@ const edits = struct {
     /// The PLaMo-3 tokenizer: PLaMo-2's vocabulary with pieces that
     /// span what the pre-segmentation cuts -- so cutting or not changes the
     /// tokens -- and the PLaMo FIM and file-separator tokens.
-    fn plamo3(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn plamo3(ctx: *ggml.gguf.gguf_context) void {
         plamo2(ctx);
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "plamo3");
-        appendTyped(ctx, &.{ "<|plamo:fim_prefix|>", "<|plamo:fim_suffix|>", "<|plamo:fim_middle|>", "<|plamo:file_separator|>" }, llama.impl.llama_c.LLAMA_TOKEN_TYPE_CONTROL, 0);
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "plamo3");
+        appendTyped(ctx, &.{ "<|plamo:fim_prefix|>", "<|plamo:fim_suffix|>", "<|plamo:fim_middle|>", "<|plamo:file_separator|>" }, llama.api.types.LLAMA_TOKEN_TYPE_CONTROL, 0);
         appendTyped(ctx, &.{
             "aa",       "aaa",      "aaaa",      "aaaaa",     "  ",   "   ",      " a", "a ", "x<|",   "|>x", "<|plamo:x|>", "<|plamo:", "x|>", "|>",
             "\u{FEFF}", "\u{EE00}", "\u{EE00}a", "a\u{EE00}", "\n\n", "\n\n\n\n", "<|", ":",  "plamo", "x\n", "\nx",
-        }, llama.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL, -1.5);
+        }, llama.api.types.LLAMA_TOKEN_TYPE_NORMAL, -1.5);
     }
 
     /// The Unigram NFC option on a vocabulary with no charsmap, so
     /// nothing but NFC composes: precomposed pieces beside their parts.
-    fn ugmNfc(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn ugmNfc(ctx: *ggml.gguf.gguf_context) void {
         ugmScores(ctx);
-        appendTyped(ctx, &.{ "\u{00E9}", "e", "\u{0301}", "\u{00C5}", "A", "\u{030A}", "\u{AC00}", "\u{AC01}", "\u{1100}", "\u{1161}", "\u{11A8}", "\u{1EAD}", "\u{0323}", "\u{0302}", "\u{0308}" }, llama.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL, -2.0);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.normalizer.nfc", true);
+        appendTyped(ctx, &.{ "\u{00E9}", "e", "\u{0301}", "\u{00C5}", "A", "\u{030A}", "\u{AC00}", "\u{AC01}", "\u{1100}", "\u{1161}", "\u{11A8}", "\u{1EAD}", "\u{0323}", "\u{0302}", "\u{0308}" }, llama.api.types.LLAMA_TOKEN_TYPE_NORMAL, -2.0);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.normalizer.nfc", true);
     }
 
     /// ... and on a real Unigram vocabulary with its charsmap.
-    fn ugmNfcCharsmap(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.normalizer.nfc", true);
+    fn ugmNfcCharsmap(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.normalizer.nfc", true);
     }
 
     /// The K2 Horizon pre-tokenizer on the GPT-2 vocabulary, with its
     /// end-of-turn token.
-    fn preK2Horizon(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "k2-horizon");
+    fn preK2Horizon(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "k2-horizon");
         appendNormal(ctx, &.{"<|ifm|im_end|>"});
     }
 
-    fn appendTokens(ctx: *llama.impl.llama_c.gguf_context, extra: []const []const u8) void {
+    fn appendTokens(ctx: *ggml.gguf.gguf_context, extra: []const []const u8) void {
         var toks: std.ArrayList([]const u8) = .empty;
         findStrs(ctx, "tokenizer.ggml.tokens", &toks);
         for (extra) |e| toks.append(std.heap.c_allocator, e) catch unreachable;
         setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.token_type");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.scores");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.token_type");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.scores");
     }
 
-    fn hybriddna(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "hybriddna");
+    fn hybriddna(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "hybriddna");
         appendTokens(ctx, &.{ "<dna>", "</dna>", "<oov>", "AAAAAA\xee\x80\x80", "ACGTAC\xee\x80\x80", "GTAAAA\xee\x80\x80", "CCCCCC\xee\x80\x80" });
     }
 
     /// The model name alone: no DNA pieces, so it falls back to plain BPE.
-    fn hybriddnaBare(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "hybriddna");
+    fn hybriddnaBare(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "hybriddna");
     }
 
     /// Every 6-mer, as a real tail="pad_a" vocabulary has.
@@ -706,8 +713,8 @@ const edits = struct {
         }
     }
 
-    fn hybriddnaFull(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "hybriddna");
+    fn hybriddnaFull(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "hybriddna");
         var toks: std.ArrayList([]const u8) = .empty;
         toks.appendSlice(std.heap.c_allocator, &.{ "<dna>", "</dna>", "<oov>" }) catch unreachable;
         dnaKmers(&toks);
@@ -717,8 +724,8 @@ const edits = struct {
     /// ... and tail="pad_n": every shorter k-mer padded with N, the k-mer of
     /// N alone, which has no base to strip back to, and a token past the
     /// k-mers ending in N whose text is not DNA.
-    fn hybriddnaPadN(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "hybriddna");
+    fn hybriddnaPadN(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "hybriddna");
         var toks: std.ArrayList([]const u8) = .empty;
         toks.appendSlice(std.heap.c_allocator, &.{ "<dna>", "</dna>", "<oov>" }) catch unreachable;
         dnaKmers(&toks);
@@ -734,43 +741,43 @@ const edits = struct {
         appendTokens(ctx, toks.items);
     }
 
-    fn hybriddnaAuto(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn hybriddnaAuto(ctx: *ggml.gguf.gguf_context) void {
         hybriddnaFull(ctx);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.dna_auto_tags", true);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.dna_auto_tags", true);
     }
 
-    fn hybriddnaPadNAuto(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn hybriddnaPadNAuto(ctx: *ggml.gguf.gguf_context) void {
         hybriddnaPadN(ctx);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.dna_auto_tags", true);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.dna_auto_tags", true);
     }
 
-    fn hybriddnaAutoOff(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn hybriddnaAutoOff(ctx: *ggml.gguf.gguf_context) void {
         hybriddnaFull(ctx);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.dna_auto_tags", false);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.dna_auto_tags", false);
     }
 
-    fn dnaAutoWrongType(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn dnaAutoWrongType(ctx: *ggml.gguf.gguf_context) void {
         hybriddna(ctx);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.dna_auto_tags", 1);
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.dna_auto_tags", 1);
     }
 
     /// One pre-tokenizer's name on the GPT-2 vocabulary: its flags --
     /// `clean_spaces`, which only detokenizing shows, `add_bos`,
     /// `ignore_merges` -- and its split patterns.
-    fn pre(comptime name: [:0]const u8) fn (*llama.impl.llama_c.gguf_context) void {
+    fn pre(comptime name: [:0]const u8) fn (*ggml.gguf.gguf_context) void {
         return struct {
-            fn f(ctx: *llama.impl.llama_c.gguf_context) void {
-                llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", name);
+            fn f(ctx: *ggml.gguf.gguf_context) void {
+                reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", name);
             }
         }.f;
     }
 
     /// ... and with whole-word tokens no merge reaches, which only
     /// `ignore_merges` emits.
-    fn preWhole(comptime name: [:0]const u8) fn (*llama.impl.llama_c.gguf_context) void {
+    fn preWhole(comptime name: [:0]const u8) fn (*ggml.gguf.gguf_context) void {
         return struct {
-            fn f(ctx: *llama.impl.llama_c.gguf_context) void {
-                llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", name);
+            fn f(ctx: *ggml.gguf.gguf_context) void {
+                reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", name);
                 appendNormal(ctx, &.{ "zqzq", "\u{120}zqzq" });
             }
         }.f;
@@ -778,106 +785,106 @@ const edits = struct {
 
     /// Flint's turn tokens end generation, and only under its own
     /// pre-tokenizer.
-    fn preFlintTurns(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "flint");
+    fn preFlintTurns(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "flint");
         appendNormal(ctx, &.{ "<|user|>", "<|observation|>" });
     }
 
-    fn flintTurnsOtherPre(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn flintTurnsOtherPre(ctx: *ggml.gguf.gguf_context) void {
         appendNormal(ctx, &.{ "<|user|>", "<|observation|>" });
     }
 
     /// Domyn Small is Sarvam's SPM-style BPE, on a vocabulary whose
     /// tokens carry U+2581.
-    fn preDomyn(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "gpt2");
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "domyn-small");
+    fn preDomyn(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "gpt2");
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "domyn-small");
     }
 
     /// Soprano lowercases and folds whitespace, keeps raw UTF-8,
     /// emits UNK for what is not a token, and its EOS always ends generation.
     /// A real UNK, because a text with no vocabulary token puts its id in the
     /// output.
-    fn preSoprano(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "soprano");
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.unknown_token_id", 0);
+    fn preSoprano(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "soprano");
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.unknown_token_id", 0);
         appendNormal(ctx, &.{ " ", "i\xcc\x87", "\xcf\x83", "zq zq", "\xe2\x96\x81x" });
     }
 
     /// ... with an EOS out of range, so the id it inserts is the null token.
-    fn preSopranoNoEos(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn preSopranoNoEos(ctx: *ggml.gguf.gguf_context) void {
         tinyBpe(ctx);
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "soprano");
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.unknown_token_id", 0);
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "soprano");
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.unknown_token_id", 0);
     }
 
     /// The end-of-turn tokens: muse-spark's ...
-    fn eotMuse(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn eotMuse(ctx: *ggml.gguf.gguf_context) void {
         appendNormal(ctx, &.{"<|eot|>"});
     }
 
     /// ... and beam's tool-call marker, which makes `</s>` a normal token
     /// from outside the EOG list.
-    fn beamMarker(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn beamMarker(ctx: *ggml.gguf.gguf_context) void {
         appendNormal(ctx, &.{ "</s>", "<rfl:parameter name=\"" });
     }
 
-    fn sNoMarker(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn sNoMarker(ctx: *ggml.gguf.gguf_context) void {
         appendNormal(ctx, &.{"</s>"});
     }
 
     /// `tokenizer.ggml.clean_spaces`, which overrides whatever the
     /// pre-tokenizer set.
-    fn cleanOn(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.clean_spaces", true);
+    fn cleanOn(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.clean_spaces", true);
     }
 
-    fn cleanOff(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.clean_spaces", false);
+    fn cleanOff(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.clean_spaces", false);
     }
 
-    fn cleanOnPre(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "qwen2");
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.clean_spaces", true);
+    fn cleanOnPre(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "qwen2");
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.clean_spaces", true);
     }
 
-    fn cleanWrongType(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.clean_spaces", 1);
+    fn cleanWrongType(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.clean_spaces", 1);
     }
 
     /// The Metaspace prepend scheme.
-    fn scheme(comptime name: [:0]const u8) fn (*llama.impl.llama_c.gguf_context) void {
+    fn scheme(comptime name: [:0]const u8) fn (*ggml.gguf.gguf_context) void {
         return struct {
-            fn f(ctx: *llama.impl.llama_c.gguf_context) void {
-                llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.metaspace.prepend_scheme", name);
+            fn f(ctx: *ggml.gguf.gguf_context) void {
+                reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.metaspace.prepend_scheme", name);
             }
         }.f;
     }
 
     /// "first" where it matters: tokens carry U+2581 and a BOS is added, so
     /// a skipped BOS must not take the space off the first rendered piece.
-    fn schemeFirstBos(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.metaspace.prepend_scheme", "first");
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.add_bos_token", true);
+    fn schemeFirstBos(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.metaspace.prepend_scheme", "first");
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.add_bos_token", true);
     }
 
-    fn schemeFirstMmbert(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "gpt2");
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "mmbert");
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.metaspace.prepend_scheme", "first");
+    fn schemeFirstMmbert(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "gpt2");
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "mmbert");
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.metaspace.prepend_scheme", "first");
     }
 
-    fn schemeWrongType(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.metaspace.prepend_scheme", 1);
+    fn schemeWrongType(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.metaspace.prepend_scheme", 1);
     }
 
     /// Every text `eot` auto-detection takes, among tokens enough to fill
     /// `n`. Which one becomes EOT is the first in `token_to_id`'s order, and
     /// `reserve` sets that order: a power of two stays one, where
     /// growing only ever reached primes.
-    fn eotOrder(comptime n: usize) fn (*llama.impl.llama_c.gguf_context) void {
+    fn eotOrder(comptime n: usize) fn (*ggml.gguf.gguf_context) void {
         return struct {
-            fn f(ctx: *llama.impl.llama_c.gguf_context) void {
+            fn f(ctx: *ggml.gguf.gguf_context) void {
                 var toks: std.ArrayList([]const u8) = .empty;
                 toks.appendSlice(std.heap.c_allocator, &.{
                     "<|eot_id|>",     "<|im_end|>",   "<|end|>",      "<end_of_turn>", "<|endoftext|>",   "<|end_of_text|>", "<EOT>", "_<EOT>", "[EOT]", "<end_of_utterance>",
@@ -885,36 +892,36 @@ const edits = struct {
                 }) catch unreachable;
                 while (toks.items.len < n) toks.append(std.heap.c_allocator, std.heap.c_allocator.print("tok{d}", .{toks.items.len}) catch unreachable) catch unreachable;
                 setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
-                _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.token_type");
-                _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.bos_token_id");
-                _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.eos_token_id");
-                _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.unknown_token_id");
+                _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.token_type");
+                _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.bos_token_id");
+                _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.eos_token_id");
+                _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.unknown_token_id");
             }
         }.f;
     }
 
     /// User-defined tokens of equal length that overlap in text, so which
     /// one the special-token cache tries first decides the result.
-    fn overlap(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn overlap(ctx: *ggml.gguf.gguf_context) void {
         const extra = [_][]const u8{ "xyzw", "zwab", "abxy", "wabq", "QQRR", "RRSS" };
         var toks: std.ArrayList([]const u8) = .empty;
         findStrs(ctx, "tokenizer.ggml.tokens", &toks);
-        const k = llama.impl.llama_c.gguf_find_key(ctx, "tokenizer.ggml.token_type");
+        const k = reference.c("gguf_find_key")(ctx, "tokenizer.ggml.token_type");
         var types: std.ArrayList(i32) = .empty;
         if (k >= 0) {
-            const tt: [*]const i32 = @ptrCast(@alignCast(llama.impl.llama_c.gguf_get_arr_data(ctx, k).?));
+            const tt: [*]const i32 = @ptrCast(@alignCast(reference.c("gguf_get_arr_data")(ctx, k).?));
             types.appendSlice(std.heap.c_allocator, tt[0..toks.items.len]) catch unreachable;
         } else {
-            types.appendNTimes(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL, toks.items.len) catch unreachable;
+            types.appendNTimes(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_NORMAL, toks.items.len) catch unreachable;
         }
         for (extra) |e| {
             toks.append(std.heap.c_allocator, e) catch unreachable;
-            types.append(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_USER_DEFINED) catch unreachable;
+            types.append(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_USER_DEFINED) catch unreachable;
         }
         // The scores, where there are any, must still cover every token.
-        const sk = llama.impl.llama_c.gguf_find_key(ctx, "tokenizer.ggml.scores");
+        const sk = reference.c("gguf_find_key")(ctx, "tokenizer.ggml.scores");
         if (sk >= 0) {
-            const sc: [*]const f32 = @ptrCast(@alignCast(llama.impl.llama_c.gguf_get_arr_data(ctx, sk).?));
+            const sc: [*]const f32 = @ptrCast(@alignCast(reference.c("gguf_get_arr_data")(ctx, sk).?));
             var scores: std.ArrayList(f32) = .empty;
             scores.appendSlice(std.heap.c_allocator, sc[0 .. toks.items.len - extra.len]) catch unreachable;
             scores.appendNTimes(std.heap.c_allocator, 0, extra.len) catch unreachable;
@@ -929,7 +936,7 @@ const edits = struct {
     /// libc++'s introsort to reorder them, where a short array takes its
     /// stable insertion sort -- and they overlap everywhere in a text over
     /// the same letters.
-    fn overlapMany(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn overlapMany(ctx: *ggml.gguf.gguf_context) void {
         var toks: std.ArrayList([]const u8) = .empty;
         findStrs(ctx, "tokenizer.ggml.tokens", &toks);
         const base = toks.items.len;
@@ -946,8 +953,8 @@ const edits = struct {
             toks.append(std.heap.c_allocator, std.heap.c_allocator.dupe(u8, &w) catch unreachable) catch unreachable;
         }
         var types: std.ArrayList(i32) = .empty;
-        types.appendNTimes(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL, base) catch unreachable;
-        types.appendNTimes(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_USER_DEFINED, 64) catch unreachable;
+        types.appendNTimes(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_NORMAL, base) catch unreachable;
+        types.appendNTimes(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_USER_DEFINED, 64) catch unreachable;
         setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
         setI32s(ctx, "tokenizer.ggml.token_type", types.items);
     }
@@ -955,28 +962,28 @@ const edits = struct {
     /// A BPE vocabulary with the `<mask>` lstrip jina's pre-tokenizer name
     /// sets, so a space before it is stripped -- where a lone space would
     /// otherwise become a token.
-    fn lstripBpe(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "jina-v2-de");
+    fn lstripBpe(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "jina-v2-de");
         var toks: std.ArrayList([]const u8) = .empty;
         findStrs(ctx, "tokenizer.ggml.tokens", &toks);
         var types: std.ArrayList(i32) = .empty;
-        types.appendNTimes(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL, toks.items.len) catch unreachable;
+        types.appendNTimes(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_NORMAL, toks.items.len) catch unreachable;
         toks.append(std.heap.c_allocator, "<mask>") catch unreachable;
-        types.append(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_CONTROL) catch unreachable;
+        types.append(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_CONTROL) catch unreachable;
         setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
         setI32s(ctx, "tokenizer.ggml.token_type", types.items);
     }
 
     /// A small T5 vocabulary whose scores make the unknown-token path
     /// compete: "a" + unknown "c" against the pair "ac".
-    fn ugmScores(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "t5");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.merges");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.pre");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.bos_token_id");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.eos_token_id");
+    fn ugmScores(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "t5");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.merges");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.pre");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.bos_token_id");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.eos_token_id");
         setStrs(ctx, "tokenizer.ggml.tokens", &.{ "<pad>", "</s>", "<unk>", "\xe2\x96\x81", "a", "ac", "z", "\xe2\x96\x81z", "x" });
-        setI32s(ctx, "tokenizer.ggml.token_type", &.{ llama.impl.llama_c.LLAMA_TOKEN_TYPE_CONTROL, llama.impl.llama_c.LLAMA_TOKEN_TYPE_CONTROL, llama.impl.llama_c.LLAMA_TOKEN_TYPE_UNKNOWN, 1, 1, 1, 1, 1, 1 });
+        setI32s(ctx, "tokenizer.ggml.token_type", &.{ llama.api.types.LLAMA_TOKEN_TYPE_CONTROL, llama.api.types.LLAMA_TOKEN_TYPE_CONTROL, llama.api.types.LLAMA_TOKEN_TYPE_UNKNOWN, 1, 1, 1, 1, 1, 1 });
         // min score -1 makes UNK -11; "a" at 9.5 then puts a + UNK at -1.5,
         // just below "ac" at -1, and a penalty of 9 would put it above.
         setF32s(ctx, "tokenizer.ggml.scores", &.{ 0, 0, 0, -0.5, 9.5, -1.0, -0.25, -0.75, -0.6 });
@@ -984,142 +991,142 @@ const edits = struct {
 
     /// A BPE vocabulary of exactly eleven tokens, so the default BOS and
     /// EOS id 11 is one past the end.
-    fn tinyBpe(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn tinyBpe(ctx: *ggml.gguf.gguf_context) void {
         setStrs(ctx, "tokenizer.ggml.tokens", &.{ "a", "b", "c", "d", "e", "f", "g", "h", "ab", "\xc4\x8a", "\xc4\xa0" });
         setStrs(ctx, "tokenizer.ggml.merges", &.{"a b"});
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.token_type");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.bos_token_id");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.eos_token_id");
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.unknown_token_id");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.token_type");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.bos_token_id");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.eos_token_id");
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.unknown_token_id");
     }
 
-    fn whitespace(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "whitespace");
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "whitespace");
+    fn whitespace(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "whitespace");
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "whitespace");
     }
 
-    fn none(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "no_vocab");
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "gpt2.vocab_size", 77);
+    fn none(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "no_vocab");
+        reference.c("gguf_set_val_u32")(ctx, "gpt2.vocab_size", 77);
     }
 
-    fn spmFlags(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.add_bos_token", false);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.add_eos_token", true);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.add_space_prefix", false);
+    fn spmFlags(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.add_bos_token", false);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.add_eos_token", true);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.add_space_prefix", false);
     }
 
-    fn ugmFlags(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.remove_extra_whitespaces", true);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.add_space_prefix", true);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.add_bos_token", true);
+    fn ugmFlags(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.remove_extra_whitespaces", true);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.add_space_prefix", true);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.add_bos_token", true);
     }
 
-    fn badModel(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "no-such-tokenizer");
+    fn badModel(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "no-such-tokenizer");
     }
 
     /// The pre-tokenizers on the GPT-2 vocabulary: their names,
     /// `clean_spaces` and their split patterns.
-    fn preHyV4(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "hy_v4");
+    fn preHyV4(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "hy_v4");
     }
 
-    fn preSpark25(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "spark2_5");
+    fn preSpark25(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "spark2_5");
     }
 
     /// The pre-tokenizer: Qwen2's pattern without the English
     /// contraction group.
-    fn preUfakzeka(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "ufakzeka");
+    fn preUfakzeka(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "ufakzeka");
     }
 
     /// The `LLAMA_VOCAB_TYPE_TEST`: a rolling hash of five-byte
     /// chunks into the vocabulary, and each token's id in hex back out.
-    fn testType(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.model", "test");
+    fn testType(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.model", "test");
     }
 
     /// The pre-tokenizers on the GPT-2 vocabulary: mmBERT's
     /// Metaspace split (escaped spaces, a word per escaped space) and its
     /// `<mask>` attribute, and GLM-5's ChatGLM-4 pattern with
     /// `ignore_merges`.
-    fn preMmbert(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "mmbert");
+    fn preMmbert(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "mmbert");
     }
 
-    fn preGlm5(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "glm5");
+    fn preGlm5(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "glm5");
         appendNormal(ctx, &.{ "zqzq", "\u{120}zqzq" });
     }
 
-    fn preGlm4(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "glm4");
+    fn preGlm4(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "glm4");
         appendNormal(ctx, &.{ "zqzq", "\u{120}zqzq" });
     }
 
     /// Whole-word tokens no merge reaches, which only `ignore_merges` emits.
-    fn appendNormal(ctx: *llama.impl.llama_c.gguf_context, words: []const []const u8) void {
+    fn appendNormal(ctx: *ggml.gguf.gguf_context, words: []const []const u8) void {
         var toks: std.ArrayList([]const u8) = .empty;
         findStrs(ctx, "tokenizer.ggml.tokens", &toks);
         toks.appendSlice(std.heap.c_allocator, words) catch unreachable;
         setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
-        const tk = llama.impl.llama_c.gguf_find_key(ctx, "tokenizer.ggml.token_type");
+        const tk = reference.c("gguf_find_key")(ctx, "tokenizer.ggml.token_type");
         if (tk >= 0) {
             var types: std.ArrayList(i32) = .empty;
-            const tp: [*]const i32 = @ptrCast(@alignCast(llama.impl.llama_c.gguf_get_arr_data(ctx, tk)));
-            types.appendSlice(std.heap.c_allocator, tp[0..llama.impl.llama_c.gguf_get_arr_n(ctx, tk)]) catch unreachable;
-            for (words) |_| types.append(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL) catch unreachable;
+            const tp: [*]const i32 = @ptrCast(@alignCast(reference.c("gguf_get_arr_data")(ctx, tk)));
+            types.appendSlice(std.heap.c_allocator, tp[0..reference.c("gguf_get_arr_n")(ctx, tk)]) catch unreachable;
+            for (words) |_| types.append(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_NORMAL) catch unreachable;
             setI32s(ctx, "tokenizer.ggml.token_type", types.items);
         }
     }
 
     /// The PLaMo-2 tokenize: BOS and EOS added as asked, and a
     /// `</s>` that is a normal token beside `<|plamo:eos|>`.
-    fn plamo2Special(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn plamo2Special(ctx: *ggml.gguf.gguf_context) void {
         plamo2(ctx);
         var toks: std.ArrayList([]const u8) = .empty;
         findStrs(ctx, "tokenizer.ggml.tokens", &toks);
         toks.append(std.heap.c_allocator, "</s>") catch unreachable;
         setStrs(ctx, "tokenizer.ggml.tokens", toks.items);
-        const tk = llama.impl.llama_c.gguf_find_key(ctx, "tokenizer.ggml.token_type");
+        const tk = reference.c("gguf_find_key")(ctx, "tokenizer.ggml.token_type");
         var types: std.ArrayList(i32) = .empty;
-        const tp: [*]const i32 = @ptrCast(@alignCast(llama.impl.llama_c.gguf_get_arr_data(ctx, tk)));
-        types.appendSlice(std.heap.c_allocator, tp[0..llama.impl.llama_c.gguf_get_arr_n(ctx, tk)]) catch unreachable;
-        types.append(std.heap.c_allocator, llama.impl.llama_c.LLAMA_TOKEN_TYPE_CONTROL) catch unreachable;
+        const tp: [*]const i32 = @ptrCast(@alignCast(reference.c("gguf_get_arr_data")(ctx, tk)));
+        types.appendSlice(std.heap.c_allocator, tp[0..reference.c("gguf_get_arr_n")(ctx, tk)]) catch unreachable;
+        types.append(std.heap.c_allocator, llama.api.types.LLAMA_TOKEN_TYPE_CONTROL) catch unreachable;
         setI32s(ctx, "tokenizer.ggml.token_type", types.items);
-        const sk = llama.impl.llama_c.gguf_find_key(ctx, "tokenizer.ggml.scores");
+        const sk = reference.c("gguf_find_key")(ctx, "tokenizer.ggml.scores");
         var scores: std.ArrayList(f32) = .empty;
-        const sp: [*]const f32 = @ptrCast(@alignCast(llama.impl.llama_c.gguf_get_arr_data(ctx, sk)));
-        scores.appendSlice(std.heap.c_allocator, sp[0..llama.impl.llama_c.gguf_get_arr_n(ctx, sk)]) catch unreachable;
+        const sp: [*]const f32 = @ptrCast(@alignCast(reference.c("gguf_get_arr_data")(ctx, sk)));
+        scores.appendSlice(std.heap.c_allocator, sp[0..reference.c("gguf_get_arr_n")(ctx, sk)]) catch unreachable;
         scores.append(std.heap.c_allocator, 0) catch unreachable;
         setF32s(ctx, "tokenizer.ggml.scores", scores.items);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.bos_token_id", 1);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.eos_token_id", 2);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.add_bos_token", true);
-        llama.impl.llama_c.gguf_set_val_bool(ctx, "tokenizer.ggml.add_eos_token", true);
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.bos_token_id", 1);
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.eos_token_id", 2);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.add_bos_token", true);
+        reference.c("gguf_set_val_bool")(ctx, "tokenizer.ggml.add_eos_token", true);
     }
 
-    fn badPre(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_str(ctx, "tokenizer.ggml.pre", "no-such-pre");
+    fn badPre(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_str")(ctx, "tokenizer.ggml.pre", "no-such-pre");
     }
 
-    fn noMerges(ctx: *llama.impl.llama_c.gguf_context) void {
-        _ = llama.impl.llama_c.gguf_remove_key(ctx, "tokenizer.ggml.merges");
+    fn noMerges(ctx: *ggml.gguf.gguf_context) void {
+        _ = reference.c("gguf_remove_key")(ctx, "tokenizer.ggml.merges");
     }
 
-    fn shortScores(ctx: *llama.impl.llama_c.gguf_context) void {
+    fn shortScores(ctx: *ggml.gguf.gguf_context) void {
         setF32s(ctx, "tokenizer.ggml.scores", &.{ 1.0, 2.0 });
     }
 
-    fn wrongType(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.add_bos_token", 1);
+    fn wrongType(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.add_bos_token", 1);
     }
 
-    fn badSpecial(ctx: *llama.impl.llama_c.gguf_context) void {
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.eos_token_id", 99999999);
-        llama.impl.llama_c.gguf_set_val_u32(ctx, "tokenizer.ggml.eot_token_id", 5);
+    fn badSpecial(ctx: *ggml.gguf.gguf_context) void {
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.eos_token_id", 99999999);
+        reference.c("gguf_set_val_u32")(ctx, "tokenizer.ggml.eot_token_id", 5);
         setI32s(ctx, "tokenizer.ggml.suppress_tokens", &.{ 3, -1, 99999999, 7 });
     }
 };
@@ -1134,10 +1141,10 @@ pub fn main(init: std.process.Init) !void {
     }
     const dir = args[1];
 
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
 
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.llama_backend_init();
+    reference.c("llama_backend_init")();
 
     var corpus: std.ArrayList([]const u8) = .empty;
     var seen: std.StringHashMapUnmanaged(void) = .empty;

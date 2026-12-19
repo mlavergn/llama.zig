@@ -36,13 +36,17 @@ mkdir -p "$out"
 
 (cd llama.cpp.zmake && zig build lib --release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU" -p "$out/ref") \
     || { echo "FAIL: could not build the x86 reference" >&2; exit 1; }
-zig build reference --release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU" -p "$out/port" \
+testing/scripts/sync-build reference --release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU" -p "$out/port" \
     || { echo "FAIL: could not build the x86 port" >&2; exit 1; }
 
 CC=(zig cc -target "$TARGET" -mcpu="$X86_CPU" -std=c11 -w -O2 -I harness -I llama.cpp/ggml/include -I llama.cpp/ggml/src)
 "${CC[@]}" testing/harness/win_ops_dump.c "$out/ref/lib/ggml.lib" -o "$out/ops_ref.exe" -lc++ \
     || { echo "FAIL: could not link against the x86 reference" >&2; exit 1; }
-"${CC[@]}" testing/harness/win_ops_dump.c "$out/port/lib/ggml.lib" -o "$out/ops_port.exe" -lc++ \
+# The port side: the driver compiled with the port from source, for the
+# target, its module graph from that build's prefix (`port_exe`).
+. "$ROOT/testing/scripts/platform-libs"
+GATE_LIBDIR="$out/port/lib" port_exe "$out/ops_port.exe" ggml -target "$TARGET" -mcpu "$X86_CPU" -OReleaseFast \
+    -I harness -I llama.cpp/ggml/include -I llama.cpp/ggml/src -cflags -std=c11 -w -O2 -- testing/harness/win_ops_dump.c \
     || { echo "FAIL: could not link against the x86 port" >&2; exit 1; }
 "${CC[@]}" testing/harness/win_lines_diff.c -o "$out/lines_diff.exe" \
     || { echo "FAIL: could not build testing/harness/win_lines_diff.c" >&2; exit 1; }

@@ -1,9 +1,9 @@
 .{
     .name = .llamazig,
     .description = "Llama.cpp Zig Port",
-    .version = "1.1.1+1",
+    .version = "1.1.1+2",
     .fingerprint = 0xb16f7afa8792d6b2,
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.17.1",
     .paths = .{
         "build.zig",
         "build.zig.zon",
@@ -15,8 +15,8 @@
     },
     .dependencies = .{
         .zigjinja = .{
-            .path = "../zigjinja",
-            .clone = "git@github.com:mlavergn/zigjinja.git",
+            .url = "git+https://github.com/mlavergn/zigjinja?ref=v4.0.0#0962de2526f02ffb62eae1439bccca84613fd07a",
+            .hash = "zigjinja-4.0.0-tDn647VnHQA2ueiUh4-8-E2XKb9lxvngs6ab1ASBwK6w",
         },
         .zigbuildx = .{
             .url = "git+https://github.com/mlavergn/zigbuildx?ref=v7.7.0#34bd9674d04ca7e98383c207b52392bc707b96d5",

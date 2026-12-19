@@ -18,13 +18,13 @@ const ggml = @import("../module.zig");
 const block_size = 256;
 
 /// Ports `ggml_cuda_cross_entropy_loss` (cross-entropy-loss.cu:94 @1579b0254).
-pub fn opCrossEntropyLoss(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn opCrossEntropyLoss(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, " dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, " dst->type == GGML_TYPE_F32");
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(src0)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src1), "ggml_is_contiguous(src1)");
@@ -62,15 +62,15 @@ pub fn opCrossEntropyLoss(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c
 }
 
 /// Ports `ggml_cuda_cross_entropy_loss_back` (cross-entropy-loss.cu:137 @1579b0254).
-pub fn opCrossEntropyLossBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src0f = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const src1f = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+pub fn opCrossEntropyLossBack(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const grad = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src0f = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const src1f = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
-    ggml.impl.assert(src0f.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0f->type == GGML_TYPE_F32");
-    ggml.impl.assert(src1f.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1f->type == GGML_TYPE_F32");
-    ggml.impl.assert(grad.type == ggml.impl.ggml_c.GGML_TYPE_F32, " grad->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "  dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0f.type == ggml.types.GGML_TYPE_F32, "src0f->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1f.type == ggml.types.GGML_TYPE_F32, "src1f->type == GGML_TYPE_F32");
+    ggml.impl.assert(grad.type == ggml.types.GGML_TYPE_F32, " grad->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "  dst->type == GGML_TYPE_F32");
 
     ggml.impl.assert(ggml.types.ggml_is_scalar(grad), "ggml_is_scalar(grad)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src0f), "ggml_is_contiguous(src0f)");

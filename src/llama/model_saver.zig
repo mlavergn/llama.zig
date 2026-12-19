@@ -51,6 +51,7 @@
 
 const std = @import("std");
 const mod = @import("module.zig");
+const ggml = @import("ggml");
 
 fn oom() noreturn {
     mod.impl.abort("llama-model-saver.cpp", 0, "out of memory");
@@ -215,7 +216,7 @@ fn PathType(comptime T: type, comptime path: []const u8) ?type {
     return F;
 }
 
-fn getPath(ptr: anytype, comptime path: []const u8) ?*mod.impl.llama_c.ggml_tensor {
+fn getPath(ptr: anytype, comptime path: []const u8) ?*ggml.types.ggml_tensor {
     const dot = comptime std.mem.findScalar(u8, path, '.');
     if (dot) |d| return getPath(&@field(ptr.*, path[0..d]), path[d + 1 ..]);
     return @field(ptr.*, path);
@@ -231,7 +232,7 @@ fn checkLayer(comptime T: type, comptime prefix: []const u8) void {
     for (@typeInfo(T).@"struct".field_names) |fname| {
         const path = prefix ++ fname;
         const F = @FieldType(T, fname);
-        if (F == ?*mod.impl.llama_c.ggml_tensor) {
+        if (F == ?*ggml.types.ggml_tensor) {
             if (!listed(&layer_fields, path)) @compileError("Layer." ++ path ++ " is not a member of llama_layer: add it to layer_fields in its declaration order");
         } else if (@typeInfo(F) == .@"struct") {
             checkLayer(F, path ++ ".");
@@ -245,7 +246,7 @@ comptime {
     @setEvalBranchQuota(1_000_000);
     checkLayer(mod.model.Layer, "");
     for (@typeInfo(mod.model.Model).@"struct".field_names) |fname| {
-        if (@FieldType(mod.model.Model, fname) == ?*mod.impl.llama_c.ggml_tensor and !std.mem.eql(u8, fname, "tok_embd") and !listed(&model_fields, fname) and !listed(&model_unsaved, fname)) {
+        if (@FieldType(mod.model.Model, fname) == ?*ggml.types.ggml_tensor and !std.mem.eql(u8, fname, "tok_embd") and !listed(&model_fields, fname) and !listed(&model_unsaved, fname)) {
             @compileError("Model." ++ fname ++ " is a tensor add_tensors_from_model does not name: decide whether the saver writes it");
         }
     }
@@ -263,7 +264,7 @@ const KeyZ = struct {
 /// Ports `llama_model_saver` (llama-model-saver.h:9 @1579b0254), built from
 /// a model.
 pub const Saver = struct {
-    gguf_ctx: *mod.impl.llama_c.gguf_context,
+    gguf_ctx: *ggml.gguf.gguf_context,
     model: *const mod.model.Model,
     /// `llm_kv`: the architecture whose name the keys take.
     arch: mod.arch_table.Arch,
@@ -276,7 +277,7 @@ pub const Saver = struct {
     ///
     /// Return: the saver; free it with `deinit`.
     pub fn init(model: *const mod.model.Model) Saver {
-        const ctx = mod.impl.llama_c.gguf_init_empty().?;
+        const ctx = ggml.gguf.gguf_init_empty().?;
         mod.impl.assert(mod.arch.supportsSave(model.arch), "llama-model-saver.cpp", 22, "llama_arch_supports_save(model->arch)");
         return .{ .gguf_ctx = ctx, .model = model, .arch = model.arch };
     }
@@ -286,7 +287,7 @@ pub const Saver = struct {
     ///
     /// Return: nothing.
     pub fn deinit(self: *Saver) void {
-        mod.impl.llama_c.gguf_free(self.gguf_ctx);
+        ggml.gguf.gguf_free(self.gguf_ctx);
     }
 
     fn key(self: *const Saver, kv: mod.arch_table.Kv) KeyZ {
@@ -304,11 +305,11 @@ pub const Saver = struct {
     fn addScalar(self: *Saver, kv: mod.arch_table.Kv, value: anytype) void {
         const k = self.key(kv);
         switch (@TypeOf(value)) {
-            u32 => mod.impl.llama_c.gguf_set_val_u32(self.gguf_ctx, k.ptr(), value),
-            i32, c_int => mod.impl.llama_c.gguf_set_val_i32(self.gguf_ctx, k.ptr(), value),
-            u64 => mod.impl.llama_c.gguf_set_val_u64(self.gguf_ctx, k.ptr(), value),
-            f32 => mod.impl.llama_c.gguf_set_val_f32(self.gguf_ctx, k.ptr(), value),
-            bool => mod.impl.llama_c.gguf_set_val_bool(self.gguf_ctx, k.ptr(), value),
+            u32 => ggml.gguf.gguf_set_val_u32(self.gguf_ctx, k.ptr(), value),
+            i32, c_int => ggml.gguf.gguf_set_val_i32(self.gguf_ctx, k.ptr(), value),
+            u64 => ggml.gguf.gguf_set_val_u64(self.gguf_ctx, k.ptr(), value),
+            f32 => ggml.gguf.gguf_set_val_f32(self.gguf_ctx, k.ptr(), value),
+            bool => ggml.gguf.gguf_set_val_bool(self.gguf_ctx, k.ptr(), value),
             else => @compileError("no add_kv overload for " ++ @typeName(@TypeOf(value))),
         }
     }
@@ -317,7 +318,7 @@ pub const Saver = struct {
     /// @1579b0254).
     fn addCStr(self: *Saver, kv: mod.arch_table.Kv, value: [*:0]const u8) void {
         const k = self.key(kv);
-        mod.impl.llama_c.gguf_set_val_str(self.gguf_ctx, k.ptr(), value);
+        ggml.gguf.gguf_set_val_str(self.gguf_ctx, k.ptr(), value);
     }
 
     /// Ports the container `add_kv` (llama-model-saver.cpp:61 @1579b0254) for
@@ -353,17 +354,17 @@ pub const Saver = struct {
         }
 
         const gtype = switch (T) {
-            u8 => mod.impl.llama_c.GGUF_TYPE_UINT8,
-            i8 => mod.impl.llama_c.GGUF_TYPE_INT8,
-            u32 => mod.impl.llama_c.GGUF_TYPE_UINT32,
-            bool => mod.impl.llama_c.GGUF_TYPE_BOOL,
-            i32, c_int => mod.impl.llama_c.GGUF_TYPE_INT32,
-            u64 => mod.impl.llama_c.GGUF_TYPE_UINT64,
-            f32 => mod.impl.llama_c.GGUF_TYPE_FLOAT32,
+            u8 => ggml.gguf.GGUF_TYPE_UINT8,
+            i8 => ggml.gguf.GGUF_TYPE_INT8,
+            u32 => ggml.gguf.GGUF_TYPE_UINT32,
+            bool => ggml.gguf.GGUF_TYPE_BOOL,
+            i32, c_int => ggml.gguf.GGUF_TYPE_INT32,
+            u64 => ggml.gguf.GGUF_TYPE_UINT64,
+            f32 => ggml.gguf.GGUF_TYPE_FLOAT32,
             else => @compileError("no add_kv branch for " ++ @typeName(T)),
         };
         const k = self.key(kv);
-        mod.impl.llama_c.gguf_set_arr_data(self.gguf_ctx, k.ptr(), gtype, value.ptr, n_values);
+        ggml.gguf.gguf_set_arr_data(self.gguf_ctx, k.ptr(), gtype, value.ptr, n_values);
     }
 
     /// Ports the `std::vector<std::string>` overload of `add_kv`
@@ -381,19 +382,19 @@ pub const Saver = struct {
             tmp[i] = zs[i].ptr;
         }
         const k = self.key(kv);
-        mod.impl.llama_c.gguf_set_arr_str(self.gguf_ctx, k.ptr(), if (tmp.len == 0) null else tmp.ptr, tmp.len);
+        ggml.gguf.gguf_set_arr_str(self.gguf_ctx, k.ptr(), @ptrCast(tmp.ptr), tmp.len);
     }
 
     /// Ports `add_tensor` (llama-model-saver.cpp:113 @1579b0254).
-    fn addTensor(self: *Saver, tensor: ?*const mod.impl.llama_c.ggml_tensor) void {
+    fn addTensor(self: *Saver, tensor: ?*const ggml.types.ggml_tensor) void {
         const t = tensor orelse return;
-        if (mod.impl.llama_c.gguf_find_tensor(self.gguf_ctx, &t.name) >= 0) {
+        if (ggml.gguf.gguf_find_tensor(self.gguf_ctx, @ptrCast(&t.name)) >= 0) {
             const name = std.mem.sliceTo(&t.name, 0);
             mod.impl.assert(std.mem.eql(u8, name, "rope_freqs.weight") or std.mem.eql(u8, name, "rope_factors_long.weight") or
                 std.mem.eql(u8, name, "rope_factors_short.weight"), "llama-model-saver.cpp", 121, "tensor_name == \"rope_freqs.weight\" || tensor_name == \"rope_factors_long.weight\" || tensor_name == \"rope_factors_short.weight\"");
             return;
         }
-        mod.impl.llama_c.gguf_add_tensor(self.gguf_ctx, t);
+        ggml.gguf.gguf_add_tensor(self.gguf_ctx, t);
     }
 
     /// Ports `add_kv_from_model` (llama-model-saver.cpp:127 @1579b0254).
@@ -429,13 +430,13 @@ pub const Saver = struct {
                 scores[i] = td.score;
                 // Exact attribute values only; a combination is UNDEFINED.
                 token_types[i] = switch (td.attr) {
-                    mod.impl.llama_c.LLAMA_TOKEN_ATTR_UNKNOWN => mod.impl.llama_c.LLAMA_TOKEN_TYPE_UNKNOWN,
-                    mod.impl.llama_c.LLAMA_TOKEN_ATTR_UNUSED => mod.impl.llama_c.LLAMA_TOKEN_TYPE_UNUSED,
-                    mod.impl.llama_c.LLAMA_TOKEN_ATTR_NORMAL => mod.impl.llama_c.LLAMA_TOKEN_TYPE_NORMAL,
-                    mod.impl.llama_c.LLAMA_TOKEN_ATTR_CONTROL => mod.impl.llama_c.LLAMA_TOKEN_TYPE_CONTROL,
-                    mod.impl.llama_c.LLAMA_TOKEN_ATTR_USER_DEFINED => mod.impl.llama_c.LLAMA_TOKEN_TYPE_USER_DEFINED,
-                    mod.impl.llama_c.LLAMA_TOKEN_ATTR_BYTE => mod.impl.llama_c.LLAMA_TOKEN_TYPE_BYTE,
-                    else => mod.impl.llama_c.LLAMA_TOKEN_TYPE_UNDEFINED,
+                    mod.api.types.LLAMA_TOKEN_ATTR_UNKNOWN => mod.api.types.LLAMA_TOKEN_TYPE_UNKNOWN,
+                    mod.api.types.LLAMA_TOKEN_ATTR_UNUSED => mod.api.types.LLAMA_TOKEN_TYPE_UNUSED,
+                    mod.api.types.LLAMA_TOKEN_ATTR_NORMAL => mod.api.types.LLAMA_TOKEN_TYPE_NORMAL,
+                    mod.api.types.LLAMA_TOKEN_ATTR_CONTROL => mod.api.types.LLAMA_TOKEN_TYPE_CONTROL,
+                    mod.api.types.LLAMA_TOKEN_ATTR_USER_DEFINED => mod.api.types.LLAMA_TOKEN_TYPE_USER_DEFINED,
+                    mod.api.types.LLAMA_TOKEN_ATTR_BYTE => mod.api.types.LLAMA_TOKEN_TYPE_BYTE,
+                    else => mod.api.types.LLAMA_TOKEN_TYPE_UNDEFINED,
                 };
             }
         }
@@ -774,7 +775,7 @@ pub const Saver = struct {
         }
 
         // A different tensor with an existing name still asserts in `addTensor`.
-        var seen: std.AutoHashMapUnmanaged(*const mod.impl.llama_c.ggml_tensor, void) = .empty;
+        var seen: std.AutoHashMapUnmanaged(*const ggml.types.ggml_tensor, void) = .empty;
         defer seen.deinit(std.heap.c_allocator);
         for (model.layers) |*layer| {
             inline for (layer_fields) |path| {
@@ -787,17 +788,17 @@ pub const Saver = struct {
             }
         }
 
-        var scales: std.ArrayList(*const mod.impl.llama_c.ggml_tensor) = .empty;
+        var scales: std.ArrayList(*const ggml.types.ggml_tensor) = .empty;
         defer scales.deinit(std.heap.c_allocator);
-        for ([_]*const std.AutoHashMapUnmanaged(*const mod.impl.llama_c.ggml_tensor, *mod.impl.llama_c.ggml_tensor){ &model.w_scales.scale, &model.w_scales.input_scale }) |map| {
+        for ([_]*const std.AutoHashMapUnmanaged(*const ggml.types.ggml_tensor, *ggml.types.ggml_tensor){ &model.w_scales.scale, &model.w_scales.input_scale }) |map| {
             var it = map.valueIterator();
             while (it.next()) |sc| {
                 const slot = seen.getOrPut(std.heap.c_allocator, sc.*) catch oom();
                 if (!slot.found_existing) scales.append(std.heap.c_allocator, sc.*) catch oom();
             }
         }
-        std.mem.sort(*const mod.impl.llama_c.ggml_tensor, scales.items, {}, struct {
-            fn lt(_: void, a: *const mod.impl.llama_c.ggml_tensor, b: *const mod.impl.llama_c.ggml_tensor) bool {
+        std.mem.sort(*const ggml.types.ggml_tensor, scales.items, {}, struct {
+            fn lt(_: void, a: *const ggml.types.ggml_tensor, b: *const ggml.types.ggml_tensor) bool {
                 return std.mem.order(u8, std.mem.sliceTo(&a.name, 0), std.mem.sliceTo(&b.name, 0)) == .lt;
             }
         }.lt);
@@ -813,7 +814,7 @@ pub const Saver = struct {
     ///
     /// Return: nothing.
     pub fn save(self: *Saver, path_model: [*:0]const u8) void {
-        _ = mod.impl.llama_c.gguf_write_to_file(self.gguf_ctx, path_model, false);
+        _ = ggml.gguf.gguf_write_to_file(self.gguf_ctx, path_model, false);
     }
 };
 

@@ -199,6 +199,30 @@ pub extern "c" fn pthread_setschedparam(thread: std.c.pthread_t, policy: c_int, 
 pub extern "c" fn setpriority(which: c_int, who: c_uint, prio: c_int) c_int;
 
 // -----------------------------------------------------------------------------
+// libdispatch (Darwin): the Metal host layer's thread pools and semaphores.
+// Its blocks are the `_f` forms here, a function and a context.
+
+/// `dispatch_object_t` and its kinds: group, queue, semaphore.
+pub const dispatch_object_t = *anyopaque;
+/// `DISPATCH_TIME_FOREVER`.
+pub const DISPATCH_TIME_FOREVER: u64 = ~@as(u64, 0);
+/// `QOS_CLASS_USER_INITIATED`, `QOS_CLASS_DEFAULT` (`<sys/qos.h>`).
+pub const QOS_CLASS_USER_INITIATED: isize = 0x19;
+pub const QOS_CLASS_DEFAULT: isize = 0x15;
+/// `DISPATCH_QUEUE_CONCURRENT`: the address of this object.
+pub extern "c" var _dispatch_queue_attr_concurrent: [16]usize;
+pub extern "c" fn dispatch_group_create() ?dispatch_object_t;
+pub extern "c" fn dispatch_group_async_f(group: dispatch_object_t, queue: dispatch_object_t, context: ?*anyopaque, work: *const fn (?*anyopaque) callconv(.c) void) void;
+pub extern "c" fn dispatch_group_wait(group: dispatch_object_t, timeout: u64) isize;
+pub extern "c" fn dispatch_get_global_queue(identifier: isize, flags: usize) dispatch_object_t;
+pub extern "c" fn dispatch_queue_create(label: ?[*:0]const u8, attr: ?*anyopaque) ?dispatch_object_t;
+pub extern "c" fn dispatch_apply_f(iterations: usize, queue: ?dispatch_object_t, context: ?*anyopaque, work: *const fn (?*anyopaque, usize) callconv(.c) void) void;
+pub extern "c" fn dispatch_semaphore_create(value: isize) ?dispatch_object_t;
+pub extern "c" fn dispatch_semaphore_signal(semaphore: dispatch_object_t) isize;
+pub extern "c" fn dispatch_semaphore_wait(semaphore: dispatch_object_t, timeout: u64) isize;
+pub extern "c" fn dispatch_release(object: dispatch_object_t) void;
+
+// -----------------------------------------------------------------------------
 // Unit Tests
 
 test {

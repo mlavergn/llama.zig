@@ -5,8 +5,8 @@ server-task and server-schema.
 `testing/harness/server_task_ref.cpp` compiles beside upstream's `server-common.cpp`,
 `server-task.cpp`, `server-schema.cpp`, `server-chat.cpp`, `server-decision.cpp`
 and `server-slot-sched.cpp` (the prompt cache), unmodified,
-over the libraries `zig build tools-ref` installs; `testing/harness/server_task_diff.zig`
-is the port's (`zig build server-task-diff-bins`). Both read the same records
+over the libraries `testing/scripts/sync-build tools-ref` installs; `testing/harness/server_task_diff.zig`
+is the port's (`testing/scripts/sync-build server-task-diff-bins`). Both read the same records
 and write one transcript each, which must be identical, and log through
 `common_log` at debug verbosity with a marker per record, so stderr must be
 identical too.
@@ -73,13 +73,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 os.chdir(ROOT)
 
 
+def port_exe(out, what, args):
+    """The command building `args` (a driver's sources, objects and
+    libraries) with the port compiled in from source, one link, as
+    testing/scripts/platform-libs' `port_exe` does: `what` is "ggml" or
+    "all". The port has no archive and no object of its own."""
+    return ["bash", "-c", 'source testing/scripts/platform-libs && port_exe "$@"', "_", out, what] + list(args)
+
 def platform_libs(mode):
-    """The system libraries a link beside zig-out/lib/libggml.a needs on this
+    """The system libraries a reference executable needs on this
     OS, from testing/scripts/platform-libs -- the SDK's frameworks on macOS; on Linux
     the CUDA libraries when the toolkit is there, libgcc and libm. `mode` is
     "cc" for a `zig c++` link and "exe" for `zig build-exe`, which spell an
     rpath differently."""
-    r = subprocess.run(["bash", "-c", 'source testing/scripts/platform-libs && platform_libs "$1" zig-out/lib/libggml.a'
+    r = subprocess.run(["bash", "-c", 'source testing/scripts/platform-libs && platform_libs "$1"'
                         ' && printf "%s\\0" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"}', "_", mode],
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -1596,9 +1603,9 @@ def main():
     ref = os.path.join(out, "server_task_ref")
     port = os.environ.get("SERVER_TASK_PORT_BIN") or "zig-out/server-task-diff/server_task_port"
     if not os.environ.get("SERVER_TASK_NOBUILD"):
-        run(["zig", "build", "reference", "tools-ref", "mtmd-ref", "--release=fast"],
-            "could not build the reference libraries (zig build reference tools-ref mtmd-ref)")
-        run(["zig", "build-exe", "-OReleaseFast", f"-femit-bin={ref}",
+        run(["testing/scripts/sync-build", "reference", "tools-ref", "mtmd-ref", "--release=fast"],
+            "could not build the reference libraries (testing/scripts/sync-build reference tools-ref mtmd-ref)")
+        run(port_exe(ref, "ggml", ["-OReleaseFast",
              "-I", "llama.cpp/tools/server", "-I", "llama.cpp/common", "-I", "llama.cpp/include",
              "-I", "llama.cpp/ggml/include", "-I", "llama.cpp/vendor", "-I", "llama.cpp/tools/mtmd",
              "-cflags", "-std=c++17", "-w", "--", "testing/harness/server_task_ref.cpp",
@@ -1606,12 +1613,12 @@ def main():
              "llama.cpp/tools/server/server-schema.cpp", "llama.cpp/tools/server/server-chat.cpp",
              "llama.cpp/tools/server/server-decision.cpp", "llama.cpp/tools/server/server-slot-sched.cpp",
              # server-common.cpp's vendor::hash (hash_sha256) comes from
-             # libmtmd-ref.a, which carries vendor/hash's objects; the C files
+             # mtmd-ref.o, which carries vendor/hash's objects; the C files
              # cannot take the -cflags C++ standard above.
-             "zig-out/lib/libllama-common-ref.a", "zig-out/lib/libmtmd-ref.a", "zig-out/lib/libllama-ref.a",
-             "zig-out/lib/libggml.a", "-lc++", "-lc"] + platform_libs("exe"),
+             "zig-out/lib/llama-common-ref.o", "zig-out/lib/mtmd-ref.o", "zig-out/lib/llama-ref.o"]
+            + platform_libs("exe")),
             "could not build testing/harness/server_task_ref.cpp")
-        run(["zig", "build", "server-task-diff-bins", "--release=fast"], "could not build testing/harness/server_task_diff.zig")
+        run(["testing/scripts/sync-build", "server-task-diff-bins", "--release=fast"], "could not build testing/harness/server_task_diff.zig")
 
     env = dict(os.environ, LLAMA_MEDIA_MARKER=MARKER)
     failures = 0

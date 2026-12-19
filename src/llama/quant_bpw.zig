@@ -27,6 +27,7 @@
 const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// The side data the driver builds from the parameters:
 /// `std::unordered_map<std::string, std::vector<float>>`.
@@ -34,13 +35,13 @@ pub const SideData = stdlib.libcxx.StringMap([]const f32);
 
 /// Tensor name to type, `std::unordered_map<std::string, ggml_type>`, only
 /// looked up. Keys are borrowed from the tensors' names.
-pub const TypeMap = std.StringHashMapUnmanaged(mod.impl.llama_c.enum_ggml_type);
+pub const TypeMap = std.StringHashMapUnmanaged(ggml.types.ggml_type);
 
 fn oom() noreturn {
     mod.impl.abort("llama-quant.cpp", 0, "out of memory");
 }
 
-fn nameOf(t: *const mod.impl.llama_c.ggml_tensor) [:0]const u8 {
+fn nameOf(t: *const ggml.types.ggml_tensor) [:0]const u8 {
     return std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&t.name)), 0);
 }
 
@@ -64,28 +65,28 @@ fn cfmt(buf: []u8, comptime f: [*:0]const u8, args: anytype) [:0]const u8 {
 // Constants
 
 /// The selection pool of `target_bpw_type`'s `quant_types`.
-const quant_types = [_]mod.impl.llama_c.enum_ggml_type{
-    mod.impl.llama_c.GGML_TYPE_IQ1_S,
-    mod.impl.llama_c.GGML_TYPE_IQ1_M,
-    mod.impl.llama_c.GGML_TYPE_IQ2_XXS,
-    mod.impl.llama_c.GGML_TYPE_IQ2_XS,
-    mod.impl.llama_c.GGML_TYPE_IQ2_S,
-    mod.impl.llama_c.GGML_TYPE_IQ3_XXS,
-    mod.impl.llama_c.GGML_TYPE_IQ3_S,
-    mod.impl.llama_c.GGML_TYPE_IQ4_XS,
-    mod.impl.llama_c.GGML_TYPE_IQ4_NL,
-    mod.impl.llama_c.GGML_TYPE_Q2_K,
-    mod.impl.llama_c.GGML_TYPE_Q3_K,
-    mod.impl.llama_c.GGML_TYPE_Q4_0,
-    mod.impl.llama_c.GGML_TYPE_Q4_1,
-    mod.impl.llama_c.GGML_TYPE_Q4_K,
-    mod.impl.llama_c.GGML_TYPE_Q5_0,
-    mod.impl.llama_c.GGML_TYPE_Q5_1,
-    mod.impl.llama_c.GGML_TYPE_Q5_K,
-    mod.impl.llama_c.GGML_TYPE_Q6_K,
-    mod.impl.llama_c.GGML_TYPE_Q8_0,
-    mod.impl.llama_c.GGML_TYPE_F16,
-    mod.impl.llama_c.GGML_TYPE_BF16,
+const quant_types = [_]ggml.types.ggml_type{
+    ggml.types.GGML_TYPE_IQ1_S,
+    ggml.types.GGML_TYPE_IQ1_M,
+    ggml.types.GGML_TYPE_IQ2_XXS,
+    ggml.types.GGML_TYPE_IQ2_XS,
+    ggml.types.GGML_TYPE_IQ2_S,
+    ggml.types.GGML_TYPE_IQ3_XXS,
+    ggml.types.GGML_TYPE_IQ3_S,
+    ggml.types.GGML_TYPE_IQ4_XS,
+    ggml.types.GGML_TYPE_IQ4_NL,
+    ggml.types.GGML_TYPE_Q2_K,
+    ggml.types.GGML_TYPE_Q3_K,
+    ggml.types.GGML_TYPE_Q4_0,
+    ggml.types.GGML_TYPE_Q4_1,
+    ggml.types.GGML_TYPE_Q4_K,
+    ggml.types.GGML_TYPE_Q5_0,
+    ggml.types.GGML_TYPE_Q5_1,
+    ggml.types.GGML_TYPE_Q5_K,
+    ggml.types.GGML_TYPE_Q6_K,
+    ggml.types.GGML_TYPE_Q8_0,
+    ggml.types.GGML_TYPE_F16,
+    ggml.types.GGML_TYPE_BF16,
 };
 
 const epsilon: f64 = 1e-12;
@@ -108,7 +109,7 @@ const func = "target_bpw_type";
 
 /// Mirrors `type_scores`: one candidate type of a tensor.
 const TypeScores = struct {
-    type: mod.impl.llama_c.enum_ggml_type = mod.impl.llama_c.GGML_TYPE_COUNT,
+    type: ggml.types.ggml_type = ggml.types.GGML_TYPE_COUNT,
     bpw: f32 = 0.0,
     bytes: usize = 0,
     err: f64 = 0.0,
@@ -156,48 +157,48 @@ const QuantError = struct {
 // The lambdas that capture nothing but the state
 
 /// The `tensor_bytes` lambda.
-fn tensorBytes(gt: *const mod.impl.llama_c.ggml_tensor, gq: mod.impl.llama_c.enum_ggml_type) usize {
-    return @as(usize, @intCast(mod.impl.llama_c.ggml_nrows(gt))) * mod.impl.llama_c.ggml_row_size(gq, gt.ne[0]);
+fn tensorBytes(gt: *const ggml.types.ggml_tensor, gq: ggml.types.ggml_type) usize {
+    return @as(usize, @intCast(ggml.types.ggml_nrows(gt))) * ggml.types.ggml_row_size(gq, gt.ne[0]);
 }
 
 /// The `tensor_bpw` lambda.
-fn tensorBpw(gt: *const mod.impl.llama_c.ggml_tensor, gq: mod.impl.llama_c.enum_ggml_type) f64 {
-    return @as(f64, @floatFromInt(tensorBytes(gt, gq))) * 8.0 / @as(f64, @floatFromInt(mod.impl.llama_c.ggml_nelements(gt)));
+fn tensorBpw(gt: *const ggml.types.ggml_tensor, gq: ggml.types.ggml_type) f64 {
+    return @as(f64, @floatFromInt(tensorBytes(gt, gq))) * 8.0 / @as(f64, @floatFromInt(ggml.types.ggml_nelements(gt)));
 }
 
 /// The `is_compatible` lambda.
-fn isCompatible(gt: *const mod.impl.llama_c.ggml_tensor, gq: mod.impl.llama_c.enum_ggml_type) bool {
-    const blck = mod.impl.llama_c.ggml_blck_size(gq);
+fn isCompatible(gt: *const ggml.types.ggml_tensor, gq: ggml.types.ggml_type) bool {
+    const blck = ggml.types.ggml_blck_size(gq);
     return blck <= 1 or @rem(gt.ne[0], blck) == 0;
 }
 
 /// The `make_compatible` lambda.
-fn makeCompatible(gt: *const mod.impl.llama_c.ggml_tensor, gq: mod.impl.llama_c.enum_ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
+fn makeCompatible(gt: *const ggml.types.ggml_tensor, gq: ggml.types.ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!ggml.types.ggml_type {
     if (isCompatible(gt, gq)) return gq;
     const fb = try mod.quant.fallbackTypeFor(gq, exc);
-    return if (fb != mod.impl.llama_c.GGML_TYPE_COUNT and isCompatible(gt, fb)) fb else mod.impl.llama_c.GGML_TYPE_F16;
+    return if (fb != ggml.types.GGML_TYPE_COUNT and isCompatible(gt, fb)) fb else ggml.types.GGML_TYPE_F16;
 }
 
 /// The `is_iq` lambda.
-fn isIq(gt: mod.impl.llama_c.enum_ggml_type) bool {
+fn isIq(gt: ggml.types.ggml_type) bool {
     return switch (gt) {
-        mod.impl.llama_c.GGML_TYPE_IQ1_S,
-        mod.impl.llama_c.GGML_TYPE_IQ1_M,
-        mod.impl.llama_c.GGML_TYPE_IQ2_XXS,
-        mod.impl.llama_c.GGML_TYPE_IQ2_XS,
-        mod.impl.llama_c.GGML_TYPE_IQ2_S,
-        mod.impl.llama_c.GGML_TYPE_IQ3_XXS,
-        mod.impl.llama_c.GGML_TYPE_IQ3_S,
-        mod.impl.llama_c.GGML_TYPE_IQ4_NL,
-        mod.impl.llama_c.GGML_TYPE_IQ4_XS,
+        ggml.types.GGML_TYPE_IQ1_S,
+        ggml.types.GGML_TYPE_IQ1_M,
+        ggml.types.GGML_TYPE_IQ2_XXS,
+        ggml.types.GGML_TYPE_IQ2_XS,
+        ggml.types.GGML_TYPE_IQ2_S,
+        ggml.types.GGML_TYPE_IQ3_XXS,
+        ggml.types.GGML_TYPE_IQ3_S,
+        ggml.types.GGML_TYPE_IQ4_NL,
+        ggml.types.GGML_TYPE_IQ4_XS,
         => true,
         else => false,
     };
 }
 
 /// The `can_quantize` lambda: 2-D and 3-D tensors the rules allow.
-fn canQuantize(qs: *const mod.quant.State, gt: *const mod.impl.llama_c.ggml_tensor) bool {
-    const nd = mod.impl.llama_c.ggml_n_dims(gt);
+fn canQuantize(qs: *const mod.quant.State, gt: *const ggml.types.ggml_tensor) bool {
+    const nd = ggml.types.ggml_n_dims(gt);
     if (nd < 2 or nd > 3) return false;
     return mod.quant.tensorAllowsQuantization(qs.params, qs.model.arch, gt);
 }
@@ -597,8 +598,8 @@ fn offset(p: ?[*]const f32, off: i64) ?[*]const f32 {
 /// both imatrix and activations, otherwise the expected-output MSE
 /// normalized by each row's weighted norm -- scaled to the tensor's rows.
 fn computeQuantError(
-    t: *const mod.impl.llama_c.ggml_tensor,
-    quant_type: mod.impl.llama_c.enum_ggml_type,
+    t: *const ggml.types.ggml_tensor,
+    quant_type: ggml.types.ggml_type,
     f32_sample: []const f32,
     rows_sample: []const i64,
     values_sample: ?[*]const f32,
@@ -621,22 +622,22 @@ fn computeQuantError(
         return qe;
     }
 
-    const row_sz = mod.impl.llama_c.ggml_row_size(quant_type, n_per_row);
+    const row_sz = ggml.types.ggml_row_size(quant_type, n_per_row);
     const safety_padding: usize = 256;
     if (quantized_buffer.items.len < row_sz + safety_padding) quantized_buffer.resize(std.heap.c_allocator, row_sz + safety_padding) catch oom();
     if (dequantized_buffer.items.len < unpr) dequantized_buffer.resize(std.heap.c_allocator, unpr) catch oom();
 
-    const traits = mod.impl.llama_c.ggml_get_type_traits(quant_type);
-    if (traits == null or traits.*.to_float == null) return qe;
+    const traits = ggml.types.ggml_get_type_traits(quant_type);
+    if (traits.*.to_float == null) return qe;
 
     const Qd = struct {
-        fn row(qt: mod.impl.llama_c.enum_ggml_type, tr: [*c]const mod.impl.llama_c.ggml_type_traits, qbuf: []u8, src: [*]const f32, dst: [*]f32, v: ?[*]const f32, npr: i64) void {
-            _ = mod.impl.llama_c.ggml_quantize_chunk(qt, src, qbuf.ptr, 0, 1, npr, v);
+        fn row(qt: ggml.types.ggml_type, tr: [*c]const ggml.types.ggml_type_traits, qbuf: []u8, src: [*]const f32, dst: [*]f32, v: ?[*]const f32, npr: i64) void {
+            _ = ggml.quantize.ggml_quantize_chunk(qt, src, qbuf.ptr, 0, 1, npr, v);
             const nels: i64 = @as(c_int, @truncate(npr));
-            if (qt == mod.impl.llama_c.GGML_TYPE_F16) {
-                mod.impl.llama_c.ggml_fp16_to_fp32_row(@ptrCast(@alignCast(qbuf.ptr)), dst, nels);
-            } else if (qt == mod.impl.llama_c.GGML_TYPE_BF16) {
-                mod.impl.llama_c.ggml_bf16_to_fp32_row(@ptrCast(@alignCast(qbuf.ptr)), dst, nels);
+            if (qt == ggml.types.GGML_TYPE_F16) {
+                ggml.runtime.ggml_fp16_to_fp32_row(@ptrCast(@alignCast(qbuf.ptr)), dst, nels);
+            } else if (qt == ggml.types.GGML_TYPE_BF16) {
+                ggml.runtime.ggml_bf16_to_fp32_row(@ptrCast(@alignCast(qbuf.ptr)), dst, nels);
             } else {
                 tr.*.to_float.?(qbuf.ptr, dst, nels);
             }
@@ -865,7 +866,7 @@ fn lessF64(_: void, a: f64, b: f64) bool {
     return a < b;
 }
 
-fn lessType(_: void, a: mod.impl.llama_c.enum_ggml_type, b: mod.impl.llama_c.enum_ggml_type) bool {
+fn lessType(_: void, a: ggml.types.ggml_type, b: ggml.types.ggml_type) bool {
     return a < b;
 }
 
@@ -1023,10 +1024,10 @@ const Search = struct {
     /// order, the schema and the pruned layers, through DJB2.
     fn computeModelId(self: *const Search) u64 {
         const meta_ctx = self.ml.meta.ctx;
-        const sz = mod.impl.llama_c.gguf_get_meta_size(meta_ctx);
+        const sz = ggml.gguf.gguf_get_meta_size(meta_ctx);
         const buf = std.heap.c_allocator.alloc(u8, sz) catch oom();
         defer std.heap.c_allocator.free(buf);
-        mod.impl.llama_c.gguf_get_meta_data(meta_ctx, buf.ptr);
+        ggml.gguf.gguf_get_meta_data(meta_ctx, buf.ptr);
         var h = djb2(buf, 5381);
 
         const H = struct {
@@ -1236,7 +1237,7 @@ const Search = struct {
             if (!ifs.ok) break;
             var len: u32 = 0;
             ifs.readInto(&len);
-            if (len >= mod.impl.llama_c.GGML_MAX_NAME) {
+            if (len >= ggml.types.GGML_MAX_NAME) {
                 mod.impl.logWarn("%s: state file name length exceeds limits, ignoring\n", .{func});
                 return;
             }
@@ -1271,7 +1272,7 @@ const Search = struct {
                 var b: u64 = 0;
                 ifs.readInto(&t);
                 if (!ifs.ok) break;
-                if (std.mem.findScalar(mod.impl.llama_c.enum_ggml_type, &quant_types, @bitCast(t)) == null) {
+                if (std.mem.findScalar(ggml.types.ggml_type, &quant_types, @bitCast(t)) == null) {
                     mod.impl.logWarn("%s: candidate type is not in the selection pool, ignoring state file\n", .{func});
                     return;
                 }
@@ -1500,10 +1501,10 @@ const Search = struct {
     };
 
     /// The fallback candidate of a tensor left with none: its own type.
-    fn ownTypeCandidate(tensor: *const mod.impl.llama_c.ggml_tensor, n_elements: usize) TypeScores {
+    fn ownTypeCandidate(tensor: *const ggml.types.ggml_tensor, n_elements: usize) TypeScores {
         var fb: TypeScores = .{};
         fb.type = tensor.type;
-        fb.bytes = mod.impl.llama_c.ggml_nbytes(tensor);
+        fb.bytes = ggml.types.ggml_nbytes(tensor);
         fb.bpw = @as(f32, @floatFromInt(fb.bytes)) * 8.0 / @as(f32, @floatFromInt(n_elements));
         return fb;
     }
@@ -1545,13 +1546,13 @@ const Search = struct {
             tc.choice = cached.choice;
             tc.min_bpw = cached.min_bpw;
             tc.max_bpw = cached.max_bpw;
-            tc.n_elements = if (cached.n_elements != 0) cached.n_elements else @intCast(mod.impl.llama_c.ggml_nelements(tensor));
+            tc.n_elements = if (cached.n_elements != 0) cached.n_elements else @intCast(ggml.types.ggml_nelements(tensor));
             // Without the excluded types.
             if (self.qs.has_ignored_types) {
                 var w: usize = 0;
                 for (tc.candidates.items) |c| {
                     const v: c_int = @bitCast(c.type);
-                    if (v >= 0 and v < mod.impl.llama_c.GGML_TYPE_COUNT and self.qs.ignored(c.type)) continue;
+                    if (v >= 0 and v < ggml.types.GGML_TYPE_COUNT and self.qs.ignored(c.type)) continue;
                     tc.candidates.items[w] = c;
                     w += 1;
                 }
@@ -1574,11 +1575,11 @@ const Search = struct {
         {
             self.m_log.lock();
             defer self.m_log.unlock();
-            mod.impl.logInfo("\t%s: - processing tensor %45s \t(%12lld elements)\n", .{ func, name.ptr, @as(c_longlong, mod.impl.llama_c.ggml_nelements(tensor)) });
+            mod.impl.logInfo("\t%s: - processing tensor %45s \t(%12lld elements)\n", .{ func, name.ptr, @as(c_longlong, ggml.types.ggml_nelements(tensor)) });
         }
 
-        const tensor_nbytes = mod.impl.llama_c.ggml_nbytes(tensor);
-        const row_nbytes = mod.impl.llama_c.ggml_row_size(tensor.type, tensor.ne[0]);
+        const tensor_nbytes = ggml.types.ggml_nbytes(tensor);
+        const row_nbytes = ggml.types.ggml_row_size(tensor.type, tensor.ne[0]);
         const stream_rows = !self.ml.use_mmap and tensor_nbytes > self.max_buf_worker;
 
         // `tensor->data` while the tensor is processed; the C++ sets it on
@@ -1623,7 +1624,7 @@ const Search = struct {
         // Populate the sample.
         {
             const src_type = tensor.type;
-            const traits = mod.impl.llama_c.ggml_get_type_traits(src_type);
+            const traits = ggml.types.ggml_get_type_traits(src_type);
 
             var slice: i64 = 0;
             while (slice < ne2) : (slice += 1) {
@@ -1650,16 +1651,16 @@ const Search = struct {
 
                     const dst = bufs.f32_sample.addManyAsSlice(std.heap.c_allocator, unpr) catch oom();
                     const nels: i64 = @as(c_int, @truncate(n_per_row));
-                    if (src_type == mod.impl.llama_c.GGML_TYPE_F32) {
+                    if (src_type == ggml.types.GGML_TYPE_F32) {
                         @memcpy(std.mem.sliceAsBytes(dst), src[0 .. unpr * @sizeOf(f32)]);
-                    } else if (src_type == mod.impl.llama_c.GGML_TYPE_F16) {
-                        mod.impl.llama_c.ggml_fp16_to_fp32_row(@ptrCast(@alignCast(src)), dst.ptr, nels);
-                    } else if (src_type == mod.impl.llama_c.GGML_TYPE_BF16) {
-                        mod.impl.llama_c.ggml_bf16_to_fp32_row(@ptrCast(@alignCast(src)), dst.ptr, nels);
-                    } else if (traits != null and traits.*.to_float != null) {
+                    } else if (src_type == ggml.types.GGML_TYPE_F16) {
+                        ggml.runtime.ggml_fp16_to_fp32_row(@ptrCast(@alignCast(src)), dst.ptr, nels);
+                    } else if (src_type == ggml.types.GGML_TYPE_BF16) {
+                        ggml.runtime.ggml_bf16_to_fp32_row(@ptrCast(@alignCast(src)), dst.ptr, nels);
+                    } else if (traits.*.to_float != null) {
                         traits.*.to_float.?(src, dst.ptr, nels);
                     } else {
-                        return exc.throw(.runtime_error, "unsupported source type {s} for sampling", .{std.mem.span(mod.impl.llama_c.ggml_type_name(src_type))});
+                        return exc.throw(.runtime_error, "unsupported source type {s} for sampling", .{std.mem.span(ggml.types.ggml_type_name(src_type))});
                     }
 
                     count += 1;
@@ -1789,7 +1790,7 @@ const Search = struct {
         }
 
         // The candidates.
-        var valid_types: std.ArrayList(mod.impl.llama_c.enum_ggml_type) = .empty;
+        var valid_types: std.ArrayList(ggml.types.ggml_type) = .empty;
         defer valid_types.deinit(std.heap.c_allocator);
         var max_row_sz: usize = 0;
         const valid_matrix = val_vec_ptr != null;
@@ -1801,10 +1802,10 @@ const Search = struct {
             if (self.qs.ignored(compat)) continue;
             if (!isCompatible(tensor, compat)) continue;
             valid_types.append(std.heap.c_allocator, compat) catch oom();
-            max_row_sz = @max(max_row_sz, mod.impl.llama_c.ggml_row_size(compat, n_per_row));
+            max_row_sz = @max(max_row_sz, ggml.types.ggml_row_size(compat, n_per_row));
         }
 
-        stdlib.libcxx.sort(mod.impl.llama_c.enum_ggml_type, valid_types.items, {}, lessType);
+        stdlib.libcxx.sort(ggml.types.ggml_type, valid_types.items, {}, lessType);
         if (valid_types.items.len != 0) {
             var w: usize = 1;
             for (valid_types.items[1..]) |t| {
@@ -1833,7 +1834,7 @@ const Search = struct {
             if (self.pollInterrupt()) return null;
             const ptr_ref_wce: ?[]const f64 = if (use_wce and ref_wce.items.len != 0) ref_wce.items else null;
             const ptr_ref_mse: ?[]const f64 = if (!use_wce and ref_mse.items.len != 0) ref_mse.items else null;
-            const bpw: f32 = @as(f32, @floatFromInt(mod.impl.llama_c.ggml_type_size(vt))) * 8.0 / @as(f32, @floatFromInt(mod.impl.llama_c.ggml_blck_size(vt)));
+            const bpw: f32 = @as(f32, @floatFromInt(ggml.types.ggml_type_size(vt))) * 8.0 / @as(f32, @floatFromInt(ggml.types.ggml_blck_size(vt)));
             const eval_sample = if (is_outlier_heavy and bpw < 3.0) bufs.smoothed_sample.items else bufs.f32_sample.items;
 
             const qe = computeQuantError(tensor, vt, eval_sample, rows_sample, val_vec_ptr, act_vec_ptr, &q_buf, &dq_buf, ptr_ref_wce, ptr_ref_mse, ptr_val_metric);
@@ -1854,7 +1855,7 @@ const Search = struct {
 
         var ch: TypeChoice = .{};
         ch.w = tw;
-        ch.n_elements = @intCast(mod.impl.llama_c.ggml_nelements(tensor));
+        ch.n_elements = @intCast(ggml.types.ggml_nelements(tensor));
         errdefer ch.candidates.deinit(std.heap.c_allocator);
 
         for (evaluations.items) |ev| {
@@ -1935,7 +1936,7 @@ const Search = struct {
                     func,
                     name.ptr,
                     @as([*:0]const u8, if (tp.boost > 1.0) "⬆︎" else "-"),
-                    mod.impl.llama_c.ggml_type_name(choice.type),
+                    ggml.types.ggml_type_name(choice.type),
                     @as(f64, choice.bpw),
                     choice.err,
                     @as([*:0]const u8, if (is_pinned) " (pinned)" else ""),
@@ -2161,7 +2162,7 @@ const Search = struct {
 
     /// The tensor's candidate of type `mc`, appended with an unknown error
     /// when the Pareto reduction dropped it or it was never scored.
-    fn candidateIndex(tn: *TypeChoice, mc: mod.impl.llama_c.enum_ggml_type) c_int {
+    fn candidateIndex(tn: *TypeChoice, mc: ggml.types.ggml_type) c_int {
         for (tn.candidates.items, 0..) |c, j| {
             if (c.type == mc) return @intCast(j);
         }
@@ -2208,26 +2209,26 @@ const Search = struct {
 
         // Ties on nominal bpw: K-quants first, then IQ, then legacy.
         const familyRank = struct {
-            fn f(gt: mod.impl.llama_c.enum_ggml_type) c_int {
+            fn f(gt: ggml.types.ggml_type) c_int {
                 return switch (gt) {
-                    mod.impl.llama_c.GGML_TYPE_Q2_K,
-                    mod.impl.llama_c.GGML_TYPE_Q3_K,
-                    mod.impl.llama_c.GGML_TYPE_Q4_K,
-                    mod.impl.llama_c.GGML_TYPE_Q5_K,
-                    mod.impl.llama_c.GGML_TYPE_Q6_K,
+                    ggml.types.GGML_TYPE_Q2_K,
+                    ggml.types.GGML_TYPE_Q3_K,
+                    ggml.types.GGML_TYPE_Q4_K,
+                    ggml.types.GGML_TYPE_Q5_K,
+                    ggml.types.GGML_TYPE_Q6_K,
                     => 0,
                     else => if (isIq(gt)) 1 else 2,
                 };
             }
         }.f;
 
-        var fill: mod.impl.llama_c.enum_ggml_type = mod.impl.llama_c.GGML_TYPE_Q8_0;
+        var fill: ggml.types.ggml_type = ggml.types.GGML_TYPE_Q8_0;
         var fill_bpw: f64 = lq_infinite;
         var fill_rank: c_int = 3;
         for (quant_types) |t| {
-            if (!mod.impl.llama_c.ggml_is_quantized(t)) continue;
+            if (!ggml.types.ggml_is_quantized(t)) continue;
             if (self.qs.ignored(t)) continue;
-            const nominal = @as(f64, @floatFromInt(mod.impl.llama_c.ggml_type_size(t))) * 8.0 / @as(f64, @floatFromInt(mod.impl.llama_c.ggml_blck_size(t)));
+            const nominal = @as(f64, @floatFromInt(ggml.types.ggml_type_size(t))) * 8.0 / @as(f64, @floatFromInt(ggml.types.ggml_blck_size(t)));
             if (nominal < median_bpw) continue;
             const rk = familyRank(t);
             if (nominal < fill_bpw or (nominal == fill_bpw and rk < fill_rank)) {
@@ -2238,7 +2239,7 @@ const Search = struct {
         }
 
         if (fill_bpw == lq_infinite and self.qs.ignored(fill)) {
-            mod.impl.logWarn("\t%s: ffn_down type %s is ignored by --target-exclude, keeping the auto-selected type\n", .{ func, mod.impl.llama_c.ggml_type_name(fill) });
+            mod.impl.logWarn("\t%s: ffn_down type %s is ignored by --target-exclude, keeping the auto-selected type\n", .{ func, ggml.types.ggml_type_name(fill) });
             return;
         }
 
@@ -2505,8 +2506,8 @@ pub fn targetBpwType(
     var nq_bytes: usize = 0;
     for (tensors) |it| {
         const tensor = it.tensor;
-        n_elements += @intCast(mod.impl.llama_c.ggml_nelements(tensor));
-        if (!canQuantize(qs, tensor)) nq_bytes += mod.impl.llama_c.ggml_nbytes(tensor);
+        n_elements += @intCast(ggml.types.ggml_nelements(tensor));
+        if (!canQuantize(qs, tensor)) nq_bytes += ggml.types.ggml_nbytes(tensor);
     }
 
     // The user's types (--tensor-type) are kept out of the optimization.
@@ -2541,7 +2542,7 @@ pub fn targetBpwType(
     var total_budget_bytes: usize = 0;
     var total_fixed_bytes = nq_bytes + pinned_bytes;
     if (by_size) {
-        total_fixed_bytes += mod.impl.llama_c.gguf_get_meta_size(ml.meta.ctx);
+        total_fixed_bytes += ggml.gguf.gguf_get_meta_size(ml.meta.ctx);
         total_budget_bytes = @bitCast(qs.params.target_size);
     } else {
         total_budget_bytes = @bitCast(llround(@as(f64, qs.params.target_bpw) * @as(f64, @floatFromInt(n_elements)) / 8.0));
@@ -2667,8 +2668,8 @@ test "pareto keeps the lower convex hull" {
     // Built with the testing allocator; simplifyPareto only shrinks.
     simplifyPareto(&c);
     try std.testing.expectEqual(@as(usize, 2), c.items.len);
-    try std.testing.expectEqual(@as(mod.impl.llama_c.enum_ggml_type, 1), c.items[0].type);
-    try std.testing.expectEqual(@as(mod.impl.llama_c.enum_ggml_type, 3), c.items[1].type);
+    try std.testing.expectEqual(@as(ggml.types.ggml_type, 1), c.items[0].type);
+    try std.testing.expectEqual(@as(ggml.types.ggml_type, 3), c.items[1].type);
 }
 
 test "trimmed mean drops a percent from each end" {

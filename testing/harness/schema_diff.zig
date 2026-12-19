@@ -34,6 +34,11 @@ const builtin = @import("builtin");
 const win_child = @import("win_child.zig");
 const json = @import("json");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 extern fn ref_schema_run(prog: [*]const u8, len: usize, out_len: *usize) [*]u8;
 extern fn ref_schema_upstream(out_len: *usize) [*]u8;
 

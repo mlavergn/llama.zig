@@ -70,7 +70,7 @@ fn getNbatchK(DKQ: c_int, DV: c_int, ncols: c_int, cc: c_int) c_int {
 /// `cols_per_block` columns, launched through `launch_fattn`. The kernel's
 /// last template parameter, `use_sparse`, defaults to false, which the
 /// demangled key spells out.
-fn launchCols(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols2: comptime_int, comptime use_logit_softcap: bool, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, comptime bias_indexed: bool, comptime use_kv_rows: bool, comptime cols_per_block: comptime_int, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, cc: c_int, warp_size: c_int) void {
+fn launchCols(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols2: comptime_int, comptime use_logit_softcap: bool, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, comptime bias_indexed: bool, comptime use_kv_rows: bool, comptime cols_per_block: comptime_int, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor, cc: c_int, warp_size: c_int) void {
     const T_K = ggml.cuda.fattn_common.kvDtype(type_K);
     const T_V = ggml.cuda.fattn_common.kvDtype(type_V);
     const library = comptime std.fmt.comptimePrint("fattn-tile-instance-{s}-{s}-dkq{d}-dv{d}", .{ ggml.cuda.fattn.faTypeName(type_K), ggml.cuda.fattn.faTypeName(type_V), DKQ, DV });
@@ -105,8 +105,8 @@ fn launchCols(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime nc
 /// Ports `launch_fattn_tile_switch_ncols1` (fattn-tile.cuh:1092 @1579b0254),
 /// the non-HIP arm: no sparse or 64-column variant, and `max_cols` is 32 up
 /// to DKQ 256, else 16, with or without an indexed bias.
-fn switchNcols1(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols2: comptime_int, comptime use_logit_softcap: bool, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, comptime bias_indexed: bool, comptime use_kv_rows: bool, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn switchNcols1(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime ncols2: comptime_int, comptime use_logit_softcap: bool, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, comptime bias_indexed: bool, comptime use_kv_rows: bool, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     const id = ggml.cuda.common.getDevice();
     const cc = ggml.cuda.common.info().devices[@intCast(id)].cc;
@@ -153,11 +153,11 @@ fn switchNcols1(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime 
 /// Ports `launch_fattn_tile_switch_ncols2` (fattn-tile.cuh:1196 @1579b0254),
 /// the non-HIP arm. An indexed bias (head sizes 64 and 128) takes
 /// `ncols2` 1, with or without `kv_rows`.
-fn switchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime use_logit_softcap: bool, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn switchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime use_logit_softcap: bool, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const KQV = dst;
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const mask: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const mask: ?*const ggml.types.ggml_tensor = dst.src[3];
 
     const max_bias = ggml.impl.getOpParamsF32(KQV, 1);
 
@@ -243,7 +243,7 @@ fn switchNcols2(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime 
 }
 
 /// Ports `ggml_cuda_flash_attn_ext_tile_case` (fattn-tile.cuh:1294 @1579b0254).
-fn tileCase(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+fn tileCase(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const KQV = dst;
 
     const logit_softcap = ggml.impl.getOpParamsF32(KQV, 2);
@@ -258,9 +258,9 @@ fn tileCase(comptime DKQ: comptime_int, comptime DV: comptime_int, comptime type
 }
 
 /// Ports `ggml_cuda_flash_attn_ext_tile_switch_head_size` (fattn-tile.cu:5 @1579b0254).
-fn switchHeadSize(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime type_V: ggml.impl.ggml_c.enum_ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn switchHeadSize(comptime type_K: ggml.types.ggml_type, comptime type_V: ggml.types.ggml_type, ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
     switch (K.ne[0]) {
         40 => {
             ggml.impl.assert(V.ne[0] == K.ne[0], "V->ne[0] == K->ne[0]");
@@ -324,17 +324,17 @@ fn switchHeadSize(comptime type_K: ggml.impl.ggml_c.enum_ggml_type, comptime typ
 /// Parameters:
 /// - `ctx`: the backend context.
 /// - `dst`: the `GGML_OP_FLASH_ATTN_EXT` node.
-pub fn flashAttnExtTile(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+pub fn flashAttnExtTile(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
-    if (comptime ggml.cuda.fattn.faCompiled(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16)) {
-        if (K.type == ggml.impl.ggml_c.GGML_TYPE_F16 and V.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
-            switchHeadSize(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, ctx, dst);
+    if (comptime ggml.cuda.fattn.faCompiled(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16)) {
+        if (K.type == ggml.types.GGML_TYPE_F16 and V.type == ggml.types.GGML_TYPE_F16) {
+            switchHeadSize(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, ctx, dst);
             return;
         }
     }
 
     // Fallback: convert K and V to F16.
-    switchHeadSize(ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F16, ctx, dst);
+    switchHeadSize(ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F16, ctx, dst);
 }

@@ -30,18 +30,38 @@ os.chdir(ROOT)
 
 
 def platform_libs(mode):
-    """The system libraries a link beside zig-out/lib/libggml.a needs on this
+    """The system libraries a reference executable needs on this
     OS, from testing/scripts/platform-libs -- the SDK's frameworks on macOS; on Linux
     the CUDA libraries when the toolkit is there, libgcc and libm. `mode` is
     "cc" for a `zig c++` link and "exe" for `zig build-exe`, which spell an
     rpath differently."""
-    r = subprocess.run(["bash", "-c", 'source testing/scripts/platform-libs && platform_libs "$1" zig-out/lib/libggml.a'
+    r = subprocess.run(["bash", "-c", 'source testing/scripts/platform-libs && platform_libs "$1"'
                         ' && printf "%s\\0" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"}', "_", mode],
                        capture_output=True, text=True)
     if r.returncode != 0:
         print(f"FAIL: testing/scripts/platform-libs\n{r.stderr}", file=sys.stderr)
         sys.exit(2)
     return [x for x in r.stdout.split("\0") if x]
+
+def port_exe(out, what, args):
+    """The command building `args` (a driver's sources, objects and
+    libraries) with the port compiled in from source, one link, as
+    testing/scripts/platform-libs' `port_exe` does: `what` is "ggml" or
+    "all". The port has no archive and no object of its own."""
+    return ["bash", "-c", 'source testing/scripts/platform-libs && port_exe "$@"', "_", out, what] + list(args)
+
+def ggml_module(tmp):
+    """The `zig build-exe` arguments declaring the port's `ggml` module, which
+    libllama imports, from testing/scripts/platform-libs' `ggml_module`;
+    `tmp` receives its config."""
+    r = subprocess.run(["bash", "-c", 'source testing/scripts/platform-libs && ggml_module "$1"'
+                        ' && printf "%s\\0" "${GGML_MODULE[@]}"', "_", tmp],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"FAIL: testing/scripts/platform-libs\n{r.stderr}", file=sys.stderr)
+        sys.exit(2)
+    return [x for x in r.stdout.split("\0") if x]
+
 
 N = int(os.environ.get("CHAT_MSG_N", "400"))
 rng = random.Random(int(os.environ.get("CHAT_MSG_SEED", "1")))
@@ -259,18 +279,17 @@ def main():
             print(f"FAIL: {what}\n{r.stderr[-3000:]}", file=sys.stderr)
             sys.exit(2)
 
-    run(["zig", "build", "reference", "tools-ref", "--release=fast"], "could not build the reference libraries (zig build reference tools-ref)")
+    run(["testing/scripts/sync-build", "reference", "tools-ref", "--release=fast"], "could not build the reference libraries (testing/scripts/sync-build reference tools-ref)")
     ref = os.path.join(out, "chat_msg_ref")
-    run(["zig", "build-exe", "-OReleaseFast", f"-femit-bin={ref}",
+    run(port_exe(ref, "ggml", ["-OReleaseFast",
          "-I", "llama.cpp/common", "-I", "llama.cpp/include", "-I", "llama.cpp/ggml/include", "-I", "llama.cpp/vendor",
          "-cflags", "-std=c++17", "-w", "--", "testing/harness/chat_msg_ref.cpp",
-         "zig-out/lib/libllama-common-ref.a", "zig-out/lib/libllama-ref.a", "zig-out/lib/libggml.a",
-         "-lc++", "-lc"] + platform_libs("exe"),
+         "zig-out/lib/llama-common-ref.o", "zig-out/lib/llama-ref.o"] + platform_libs("exe")),
         "could not build testing/harness/chat_msg_ref.cpp")
     port = os.path.join(out, "chat_msg_diff")
-    run(["zig", "build-exe", "-OReleaseSafe", f"-femit-bin={port}",
-         "--dep", "json", "--dep", "common_chat", "-Mroot=testing/harness/chat_msg_diff.zig",
-         "--dep", "json", "--dep", "stdlib", "-Mcommon_chat=cli/common_chat/module.zig", "--dep", "stdlib", "-Mjson=cli/json/module.zig", "-Mstdlib=stdlib/module.zig", "-lc"],
+    run(["zig", "build-exe", "-mcpu", "baseline", "-OReleaseSafe", f"-femit-bin={port}",
+         "--dep", "json", "--dep", "common_chat", "--dep", "ggml", "-Mroot=testing/harness/chat_msg_diff.zig",
+         "--dep", "json", "--dep", "stdlib", "-Mcommon_chat=cli/common_chat/module.zig", "--dep", "ggml", "--dep", "stdlib", "-Mjson=cli/json/module.zig", "-Mstdlib=stdlib/module.zig"] + ggml_module(out) + ["-lc"],
         "could not build testing/harness/chat_msg_diff.zig")
 
     run([ref, inp, os.path.join(out, "ref.txt")], "the reference failed")

@@ -23,6 +23,12 @@ const std = @import("std");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
 const mtmd = @import("mtmd");
+const ggml = @import("ggml");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 const RefHparams = extern struct {
     image_size: i32 = 0,
@@ -76,7 +82,7 @@ fn capture(level: c_int, text: [*c]const u8, ud: ?*anyopaque) callconv(.c) void 
     buf.print(std.heap.c_allocator, "[{d}] {s}", .{ level, std.mem.span(text) }) catch {};
 }
 
-fn portCapture(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, ud: ?*anyopaque) callconv(.c) void {
+fn portCapture(level: ggml.types.ggml_log_level, text: [*c]const u8, ud: ?*anyopaque) callconv(.c) void {
     capture(@intCast(level), text, ud);
 }
 

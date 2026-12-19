@@ -19,6 +19,11 @@
 const std = @import("std");
 const regex = @import("regex");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 extern fn ref_regex(pat: [*]const u8, plen: usize, in: [*]const u8, ilen: usize, mode: c_int, out: [*]c_long, max_groups: c_int) c_int;
 extern fn ref_regex2(pat: *const anyopaque, plen: usize, in: *const anyopaque, ilen: usize, wide: c_int, nosubs: c_int, mode: c_int, begin: usize, end: usize, out: [*]c_long, max_out: c_int) c_int;
 extern fn ref_wsweep(pat: [*]const u32, plen: usize, n: u32, out: [*]u8) c_int;

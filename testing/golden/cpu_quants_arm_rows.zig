@@ -11,13 +11,13 @@ const mod = @import("module.zig");
 const golden = if (mod.features.golden_generic) mod.cpu_quants_arm_golden_generic else mod.cpu_quants_arm_golden;
 
 test "q8_0 row quantizer matches the C" {
-    try mod.cpu_quants_fixture.checkRow(ggml.cpu.quants.arch.rows.quantize_row_q8_0, ggml.impl.ggml_c.GGML_TYPE_Q8_0, golden.row_q8_0);
+    try mod.cpu_quants_fixture.checkRow(ggml.cpu.quants.arch.rows.quantize_row_q8_0, ggml.types.GGML_TYPE_Q8_0, golden.row_q8_0);
 }
 
 test "q8_1 row quantizer matches the C" {
-    try mod.cpu_quants_fixture.checkRow(ggml.cpu.quants.arch.rows.quantize_row_q8_1, ggml.impl.ggml_c.GGML_TYPE_Q8_1, golden.row_q8_1);
+    try mod.cpu_quants_fixture.checkRow(ggml.cpu.quants.arch.rows.quantize_row_q8_1, ggml.types.GGML_TYPE_Q8_1, golden.row_q8_1);
 }
 
 test "q8_K row quantizer matches the C" {
-    try mod.cpu_quants_fixture.checkRow(ggml.cpu.quants.arch.rows.quantize_row_q8_K, ggml.impl.ggml_c.GGML_TYPE_Q8_K, golden.row_q8_K);
+    try mod.cpu_quants_fixture.checkRow(ggml.cpu.quants.arch.rows.quantize_row_q8_K, ggml.types.GGML_TYPE_Q8_K, golden.row_q8_K);
 }

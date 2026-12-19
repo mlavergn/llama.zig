@@ -60,6 +60,11 @@ const jinja = @import("zigjinja");
 const inputs = @import("inputs");
 const tts_norm_phase = @import("tts_norm_phase.zig");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 extern fn jinja_ref_render(tmpl: [*]const u8, tmpl_len: usize, vars: [*]const u8, vars_len: usize, out: *?[*]u8, out_len: *usize, input: *?[*]u8, parts: *?[*]u8) c_int;
 extern fn jinja_ref_free(p: ?*anyopaque) void;
 extern fn jinja_ref_caps(tmpl: [*]const u8, tmpl_len: usize, out: *[9]u8, levels: [*]u8, levels_cap: usize, rejected: [*]u8, rejected_cap: usize) c_int;

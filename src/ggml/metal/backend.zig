@@ -68,7 +68,7 @@ var g_devices: c_int = 1;
 // Buffers
 
 /// Ports `ggml_backend_buffer_is_metal` (ggml-metal.cpp:247 @1579b0254).
-fn bufferIsMetal(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) bool {
+fn bufferIsMetal(buffer: ggml.backend.ggml_backend_buffer_t) bool {
     if (buffer == null) return false;
     const name = ggml.backend.ggml_backend_buffer_name(buffer);
     if (name == null) return false;
@@ -86,8 +86,8 @@ fn bufferIsMetal(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) bool {
 ///   asserts `!ggml_metal_buffer_is_shared`.
 fn BufferIface(comptime shared: bool) type {
     return struct {
-        fn ctxOf(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) *ggml.metal.device_c.Buffer {
-            const b = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_buffer, buffer);
+        fn ctxOf(buffer: ggml.backend.ggml_backend_buffer_t) *ggml.metal.device_c.Buffer {
+            const b = ggml.impl.one(ggml.backend.ggml_backend_buffer, buffer);
             const ctx: *ggml.metal.device_c.Buffer = @ptrCast(b.context.?);
             // The C's assertion, in both polarities.
             if (shared) {
@@ -98,60 +98,60 @@ fn BufferIface(comptime shared: bool) type {
             return ctx;
         }
 
-        fn freeBuffer(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
+        fn freeBuffer(buffer: ggml.backend.ggml_backend_buffer_t) callconv(.c) void {
             ggml.metal.device_c.ggml_metal_buffer_free(ctxOf(buffer));
         }
 
-        fn getBase(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
+        fn getBase(buffer: ggml.backend.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
             return ggml.metal.device_c.ggml_metal_buffer_get_base(ctxOf(buffer));
         }
 
-        fn memsetTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
-            ggml.metal.device_c.ggml_metal_buffer_memset_tensor(ctxOf(buffer), ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor), value, offset, size);
+        fn memsetTensor(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]ggml.types.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
+            ggml.metal.device_c.ggml_metal_buffer_memset_tensor(ctxOf(buffer), ggml.impl.one(ggml.types.ggml_tensor, tensor), value, offset, size);
         }
 
-        fn setTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
-            ggml.metal.device_c.ggml_metal_buffer_set_tensor(ctxOf(buffer), ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor), data, offset, size);
+        fn setTensor(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]ggml.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
+            ggml.metal.device_c.ggml_metal_buffer_set_tensor(ctxOf(buffer), ggml.impl.one(ggml.types.ggml_tensor, tensor), data, offset, size);
         }
 
-        fn getTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
+        fn getTensor(buffer: ggml.backend.ggml_backend_buffer_t, tensor: [*c]const ggml.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
             ggml.metal.device_c.ggml_metal_buffer_get_tensor(ctxOf(buffer), @ptrCast(tensor), data, offset, size);
         }
 
         /// Ports `ggml_backend_metal_buffer_shared_set_tensor_n` and
         /// `ggml_backend_metal_buffer_private_set_tensor_n`
         /// (ggml-metal.cpp:71, 180 @1579b0254).
-        fn setTensorN(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensors: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
+        fn setTensorN(buffer: ggml.backend.ggml_backend_buffer_t, tensors: [*c]const [*c]ggml.types.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
             ggml.metal.device_c.ggml_metal_buffer_set_tensor_n(ctxOf(buffer), tensors, data, offsets, sizes, n_tensors);
         }
 
         /// Ports `ggml_backend_metal_buffer_shared_get_tensor_n` and
         /// `ggml_backend_metal_buffer_private_get_tensor_n`
         /// (ggml-metal.cpp:79, 188 @1579b0254).
-        fn getTensorN(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, tensors: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
+        fn getTensorN(buffer: ggml.backend.ggml_backend_buffer_t, tensors: [*c]const [*c]const ggml.types.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void {
             ggml.metal.device_c.ggml_metal_buffer_get_tensor_n(ctxOf(buffer), tensors, data, offsets, sizes, n_tensors);
         }
 
-        fn cpyTensor(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, src: [*c]const ggml.impl.ggml_c.ggml_tensor, dst: [*c]ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+        fn cpyTensor(buffer: ggml.backend.ggml_backend_buffer_t, src: [*c]const ggml.types.ggml_tensor, dst: [*c]ggml.types.ggml_tensor) callconv(.c) bool {
             const ctx = ctxOf(buffer);
-            const s = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(src));
+            const s = ggml.impl.one(ggml.types.ggml_tensor, @constCast(src));
             if (!bufferIsMetal(s.buffer)) return false;
-            return ggml.metal.device_c.ggml_metal_buffer_cpy_tensor(ctx, s, ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst));
+            return ggml.metal.device_c.ggml_metal_buffer_cpy_tensor(ctx, s, ggml.impl.one(ggml.types.ggml_tensor, dst));
         }
 
         /// Ports `ggml_backend_metal_buffer_shared_cpy_tensor_n` and
         /// `ggml_backend_metal_buffer_private_cpy_tensor_n`
         /// (ggml-metal.cpp:99, 208 @1579b0254): every source must be in a
         /// Metal buffer, or nothing is copied.
-        fn cpyTensorN(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, srcs: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, dsts: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, n_tensors: usize) callconv(.c) bool {
+        fn cpyTensorN(buffer: ggml.backend.ggml_backend_buffer_t, srcs: [*c]const [*c]const ggml.types.ggml_tensor, dsts: [*c]const [*c]ggml.types.ggml_tensor, n_tensors: usize) callconv(.c) bool {
             const ctx = ctxOf(buffer);
             for (0..n_tensors) |i| {
-                if (!bufferIsMetal(ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(srcs[i])).buffer)) return false;
+                if (!bufferIsMetal(ggml.impl.one(ggml.types.ggml_tensor, @constCast(srcs[i])).buffer)) return false;
             }
             return ggml.metal.device_c.ggml_metal_buffer_cpy_tensor_n(ctx, srcs, dsts, n_tensors);
         }
 
-        fn clear(buffer: ggml.impl.ggml_c.ggml_backend_buffer_t, value: u8) callconv(.c) void {
+        fn clear(buffer: ggml.backend.ggml_backend_buffer_t, value: u8) callconv(.c) void {
             ggml.metal.device_c.ggml_metal_buffer_clear(ctxOf(buffer), value);
         }
 
@@ -162,7 +162,7 @@ fn BufferIface(comptime shared: bool) type {
         /// Both implement the three batched slots; every
         /// slot is listed, since translate-c defaults an omitted one to
         /// null.
-        pub const iface = ggml.impl.ggml_c.ggml_backend_buffer_i{
+        pub const iface = ggml.backend.ggml_backend_buffer_i{
             .free_buffer = freeBuffer,
             .get_base = getBase,
             .init_tensor = null,
@@ -207,9 +207,9 @@ const BufferTypeCtx = extern struct {
 /// - `size`: bytes.
 /// - `shared`: whether to ask Metal for shared memory. The C asks, then
 ///   picks the iface from what it actually got.
-fn bufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, size: usize, shared: bool) ggml.impl.ggml_c.ggml_backend_buffer_t {
-    const bt = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_buffer_type, buft);
-    const ctx_dev: *ggml.metal.device_c.Device = @ptrCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_device, bt.device).context.?);
+fn bufferTypeAllocBuffer(buft: ggml.backend.ggml_backend_buffer_type_t, size: usize, shared: bool) ggml.backend.ggml_backend_buffer_t {
+    const bt = ggml.impl.one(ggml.backend.ggml_backend_buffer_type, buft);
+    const ctx_dev: *ggml.metal.device_c.Device = @ptrCast(ggml.impl.one(ggml.backend.ggml_backend_device, bt.device).context.?);
     const res = ggml.metal.device_c.ggml_metal_buffer_init(ctx_dev, size, shared) orelse {
         ggml.impl.logError("%s: failed to allocate Metal buffer of %zu bytes (out of memory)\n", .{ "ggml_backend_metal_buffer_type_alloc_buffer", size });
         return null;
@@ -228,18 +228,18 @@ fn bufferTypeAllocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, size
 /// Ports `ggml_backend_metal_buffer_type_get_alloc_size` (ggml-metal.cpp:286
 /// @1579b0254): `ggml_nbytes`, plus the scratch some ops need alongside
 /// their output.
-fn bufferTypeGetAllocSize(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+fn bufferTypeGetAllocSize(buft: ggml.backend.ggml_backend_buffer_type_t, tensor: [*c]const ggml.types.ggml_tensor) callconv(.c) usize {
     _ = buft;
-    const t = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(tensor));
+    const t = ggml.impl.one(ggml.types.ggml_tensor, @constCast(tensor));
     var res = ggml.types.ggml_nbytes(t);
 
     // some operations require additional memory for fleeting data:
     switch (t.op) {
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID => {
+        ggml.types.GGML_OP_MUL_MAT_ID => {
             res += ggml.metal.ops.ggml_metal_op_mul_mat_id_extra_tpe(t);
             res += ggml.metal.ops.ggml_metal_op_mul_mat_id_extra_ids(t);
         },
-        ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT => {
+        ggml.types.GGML_OP_FLASH_ATTN_EXT => {
             res += ggml.metal.ops.ggml_metal_op_flash_attn_ext_extra_pad(t);
             res += ggml.metal.ops.ggml_metal_op_flash_attn_ext_extra_blk(t);
             res += ggml.metal.ops.ggml_metal_op_flash_attn_ext_extra_tmp(t);
@@ -247,16 +247,16 @@ fn bufferTypeGetAllocSize(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, ten
             res += ggml.metal.ops.ggml_metal_op_flash_attn_ext_extra_idx(t);
             res += ggml.metal.ops.ggml_metal_op_flash_attn_ext_extra_rows(t);
         },
-        ggml.impl.ggml_c.GGML_OP_CUMSUM, ggml.impl.ggml_c.GGML_OP_ARGSORT => {
+        ggml.types.GGML_OP_CUMSUM, ggml.types.GGML_OP_ARGSORT => {
             res *= 2;
         },
-        ggml.impl.ggml_c.GGML_OP_TOP_K => {
+        ggml.types.GGML_OP_TOP_K => {
             res += ggml.metal.ops.ggml_metal_op_top_k_extra(t);
         },
-        ggml.impl.ggml_c.GGML_OP_CONV_2D => {
+        ggml.types.GGML_OP_CONV_2D => {
             res += ggml.metal.ops.ggml_metal_op_conv_2d_extra_tmp(t);
         },
-        ggml.impl.ggml_c.GGML_OP_ARGMAX => {
+        ggml.types.GGML_OP_ARGMAX => {
             res += ggml.metal.ops.ggml_metal_op_argmax_extra(t);
         },
         else => {},
@@ -303,28 +303,28 @@ const Kind = enum {
 /// (ggml-metal.cpp:365, 443, 521 @1579b0254).
 fn BufferType(comptime kind: Kind) type {
     return struct {
-        fn getName(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
-            const bt = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_buffer_type, buft);
+        fn getName(buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
+            const bt = ggml.impl.one(ggml.backend.ggml_backend_buffer_type, buft);
             const ctx: *const BufferTypeCtx = @ptrCast(@alignCast(bt.context.?));
             return @ptrCast(&ctx.name);
         }
 
-        fn allocBuffer(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t, size: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_t {
+        fn allocBuffer(buft: ggml.backend.ggml_backend_buffer_type_t, size: usize) callconv(.c) ggml.backend.ggml_backend_buffer_t {
             return bufferTypeAllocBuffer(buft, size, kind.wantsShared());
         }
 
-        fn getAlignment(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
+        fn getAlignment(buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
             _ = buft;
             return 32;
         }
 
-        fn getMaxSize(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
-            const bt = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_buffer_type, buft);
-            const ctx_dev: *ggml.metal.device_c.Device = @ptrCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_device, bt.device).context.?);
+        fn getMaxSize(buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
+            const bt = ggml.impl.one(ggml.backend.ggml_backend_buffer_type, buft);
+            const ctx_dev: *ggml.metal.device_c.Device = @ptrCast(ggml.impl.one(ggml.backend.ggml_backend_device, bt.device).context.?);
             return ggml.metal.device_c.ggml_metal_device_get_props(ctx_dev).max_buffer_size;
         }
 
-        fn isHost(buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
+        fn isHost(buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) bool {
             _ = buft;
             return false;
         }
@@ -332,7 +332,7 @@ fn BufferType(comptime kind: Kind) type {
         // `alloc_buffer_n` and `get_alloc_size_n` are null in all
         // three, so `ggml_backend_buft_alloc_buffer_n` takes its default
         // planner over `alloc_buffer`
-        const iface = ggml.impl.ggml_c.struct_ggml_backend_buffer_type_i{
+        const iface = ggml.backend.ggml_backend_buffer_type_i{
             .get_name = getName,
             .alloc_buffer = allocBuffer,
             .alloc_buffer_n = null,
@@ -343,7 +343,7 @@ fn BufferType(comptime kind: Kind) type {
             .is_host = isHost,
         };
 
-        var bufts: [max_devices]ggml.impl.ggml_c.struct_ggml_backend_buffer_type = undefined;
+        var bufts: [max_devices]ggml.backend.ggml_backend_buffer_type = undefined;
         var ctxs: [max_devices]BufferTypeCtx = undefined;
         var ready = std.atomic.Value(bool).init(false);
         var mutex: stdlib.sync.Mutex = .{};
@@ -356,7 +356,7 @@ fn BufferType(comptime kind: Kind) type {
         /// - `device`: which device's buffer type to return.
         ///
         /// Return: the buffer type, borrowed for the life of the process.
-        fn get(device: c_int) ggml.impl.ggml_c.ggml_backend_buffer_type_t {
+        fn get(device: c_int) ggml.backend.ggml_backend_buffer_type_t {
             if (!ready.load(.acquire)) {
                 mutex.lock();
                 defer mutex.unlock();
@@ -394,18 +394,18 @@ const mapped_buft = BufferType(.mapped);
 // -----------------------------------------------------------------------------
 // The backend
 
-fn ctxOfBackend(backend: ggml.impl.ggml_c.ggml_backend_t) *ggml.metal.device_c.Context {
-    const b = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend);
+fn ctxOfBackend(backend: ggml.backend.ggml_backend_t) *ggml.metal.device_c.Context {
+    const b = ggml.impl.one(ggml.backend.ggml_backend, backend);
     return @ptrCast(b.context.?);
 }
 
 /// Ports `ggml_backend_metal_name` (ggml-metal.cpp:568 @1579b0254).
-fn backendGetName(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) [*c]const u8 {
+fn backendGetName(backend: ggml.backend.ggml_backend_t) callconv(.c) [*c]const u8 {
     return ggml.metal.device_c.ggml_metal_get_name(ctxOfBackend(backend));
 }
 
 /// Ports `ggml_backend_metal_free` (ggml-metal.cpp:574 @1579b0254).
-fn backendFree(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) void {
+fn backendFree(backend: ggml.backend.ggml_backend_t) callconv(.c) void {
     const ctx = ctxOfBackend(backend);
 
     // wait for any ongoing async operations to finish
@@ -417,29 +417,29 @@ fn backendFree(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) void {
 }
 
 /// Ports `ggml_backend_metal_synchronize` (ggml-metal.cpp:585 @1579b0254).
-fn backendSynchronize(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) void {
+fn backendSynchronize(backend: ggml.backend.ggml_backend_t) callconv(.c) void {
     ggml.metal.device_c.ggml_metal_synchronize(ctxOfBackend(backend));
 }
 
 /// Ports `ggml_backend_metal_set_tensor_async` (ggml-metal.cpp:591
 /// @1579b0254).
-fn backendSetTensorAsync(backend: ggml.impl.ggml_c.ggml_backend_t, tensor: [*c]ggml.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
-    ggml.metal.device_c.ggml_metal_set_tensor_async(ctxOfBackend(backend), ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, tensor), data, offset, size);
+fn backendSetTensorAsync(backend: ggml.backend.ggml_backend_t, tensor: [*c]ggml.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
+    ggml.metal.device_c.ggml_metal_set_tensor_async(ctxOfBackend(backend), ggml.impl.one(ggml.types.ggml_tensor, tensor), data, offset, size);
 }
 
 /// Ports `ggml_backend_metal_get_tensor_async` (ggml-metal.cpp:597
 /// @1579b0254).
-fn backendGetTensorAsync(backend: ggml.impl.ggml_c.ggml_backend_t, tensor: [*c]const ggml.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
+fn backendGetTensorAsync(backend: ggml.backend.ggml_backend_t, tensor: [*c]const ggml.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
     ggml.metal.device_c.ggml_metal_get_tensor_async(ctxOfBackend(backend), @ptrCast(tensor), data, offset, size);
 }
 
 /// Ports `ggml_backend_metal_cpy_tensor_async` (ggml-metal.cpp:603
 /// @1579b0254): only reached in multi-GPU setups.
-fn backendCpyTensorAsync(backend_src: ggml.impl.ggml_c.ggml_backend_t, backend_dst: ggml.impl.ggml_c.ggml_backend_t, src: [*c]const ggml.impl.ggml_c.ggml_tensor, dst: [*c]ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+fn backendCpyTensorAsync(backend_src: ggml.backend.ggml_backend_t, backend_dst: ggml.backend.ggml_backend_t, src: [*c]const ggml.types.ggml_tensor, dst: [*c]ggml.types.ggml_tensor) callconv(.c) bool {
     if (!ggml_backend_is_metal(backend_src) or !ggml_backend_is_metal(backend_dst)) return false;
 
-    const s = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(src));
-    const d = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst);
+    const s = ggml.impl.one(ggml.types.ggml_tensor, @constCast(src));
+    const d = ggml.impl.one(ggml.types.ggml_tensor, dst);
     if (!bufferIsMetal(s.buffer) or !bufferIsMetal(d.buffer)) return false;
 
     return ggml.metal.device_c.ggml_metal_cpy_tensor_async(ctxOfBackend(backend_src), ctxOfBackend(backend_dst), s, d);
@@ -447,19 +447,19 @@ fn backendCpyTensorAsync(backend_src: ggml.impl.ggml_c.ggml_backend_t, backend_d
 
 /// Ports `ggml_backend_metal_graph_compute` (ggml-metal.cpp:624
 /// @1579b0254).
-fn backendGraphCompute(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: *ggml.impl.ggml_c.ggml_cgraph) callconv(.c) ggml.impl.ggml_c.enum_ggml_status {
+fn backendGraphCompute(backend: ggml.backend.ggml_backend_t, cgraph: *ggml.types.ggml_cgraph) callconv(.c) ggml.types.ggml_status {
     return ggml.metal.device_c.ggml_metal_graph_compute(ctxOfBackend(backend), cgraph);
 }
 
 /// Ports `ggml_backend_metal_event_record` (ggml-metal.cpp:630 @1579b0254).
-fn backendEventRecord(backend: ggml.impl.ggml_c.ggml_backend_t, event: ggml.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
-    const ev: *ggml.metal.device_c.Event = @ptrCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_event, event).context.?);
+fn backendEventRecord(backend: ggml.backend.ggml_backend_t, event: ggml.backend.ggml_backend_event_t) callconv(.c) void {
+    const ev: *ggml.metal.device_c.Event = @ptrCast(ggml.impl.one(ggml.backend.ggml_backend_event, event).context.?);
     ggml.metal.device_c.ggml_metal_event_record(ctxOfBackend(backend), ev);
 }
 
 /// Ports `ggml_backend_metal_event_wait` (ggml-metal.cpp:637 @1579b0254).
-fn backendEventWait(backend: ggml.impl.ggml_c.ggml_backend_t, event: ggml.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
-    const ev: *ggml.metal.device_c.Event = @ptrCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_event, event).context.?);
+fn backendEventWait(backend: ggml.backend.ggml_backend_t, event: ggml.backend.ggml_backend_event_t) callconv(.c) void {
+    const ev: *ggml.metal.device_c.Event = @ptrCast(ggml.impl.one(ggml.backend.ggml_backend_event, event).context.?);
     ggml.metal.device_c.ggml_metal_event_wait(ctxOfBackend(backend), ev);
 }
 
@@ -472,10 +472,10 @@ fn backendEventWait(backend: ggml.impl.ggml_c.ggml_backend_t, event: ggml.impl.g
 /// them early -- the MoE reduction's expert views are the case. Then the
 /// context's own optimize calls `ggml_graph_optimize`, which is
 /// `metal/common.zig`.
-fn backendGraphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml.impl.ggml_c.ggml_cgraph, params: [*c]ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params) callconv(.c) void {
-    ggml.impl.assert(params != null and ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params, params).add_alloc_dep != null, "params && params->add_alloc_dep");
+fn backendGraphOptimize(backend: ggml.backend.ggml_backend_t, cgraph: ?*ggml.types.ggml_cgraph, params: [*c]ggml.backend.ggml_backend_graph_optimize_params) callconv(.c) void {
+    ggml.impl.assert(params != null and ggml.impl.one(ggml.backend.ggml_backend_graph_optimize_params, params).add_alloc_dep != null, "params && params->add_alloc_dep");
 
-    const p = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_graph_optimize_params, params);
+    const p = ggml.impl.one(ggml.backend.ggml_backend_graph_optimize_params, params);
 
     // keep the MoE weighted-reduction inputs alive until the fused output
     // so the allocator cannot reuse them while the fused kernel is still reading them
@@ -485,13 +485,13 @@ fn backendGraphOptimize(backend: ggml.impl.ggml_c.ggml_backend_t, cgraph: ?*ggml
 }
 
 /// Ports `ggml_backend_metal_set_n_cb` (ggml-metal.cpp:656 @1579b0254).
-fn backendSetNCb(backend: ggml.impl.ggml_c.ggml_backend_t, n_cb: c_int) void {
+fn backendSetNCb(backend: ggml.backend.ggml_backend_t, n_cb: c_int) void {
     ggml.impl.assert(ggml_backend_is_metal(backend), "ggml_backend_is_metal(backend)");
     ggml.metal.device_c.ggml_metal_set_n_cb(ctxOfBackend(backend), n_cb);
 }
 
 /// Ports `ggml_backend_metal_i` (ggml-metal.cpp:664 @1579b0254).
-const backend_i = ggml.impl.ggml_c.struct_ggml_backend_i{
+const backend_i = ggml.backend.ggml_backend_i{
     .get_name = backendGetName,
     .free = backendFree,
     .set_tensor_async = backendSetTensorAsync,
@@ -512,9 +512,9 @@ const backend_i = ggml.impl.ggml_c.struct_ggml_backend_i{
 };
 
 /// Ports `ggml_backend_metal_guid` (ggml-metal.cpp:683 @1579b0254).
-fn guid() ggml.impl.ggml_c.ggml_guid_t {
+fn guid() ggml.types.ggml_guid_t {
     const S = struct {
-        var value: ggml.impl.ggml_c.ggml_guid = .{ 0x81, 0xa1, 0x8b, 0x1e, 0x71, 0xec, 0x79, 0xed, 0x2b, 0x85, 0xdc, 0x8a, 0x61, 0x98, 0x30, 0xe6 };
+        var value: ggml.types.ggml_guid = .{ 0x81, 0xa1, 0x8b, 0x1e, 0x71, 0xec, 0x79, 0xed, 0x2b, 0x85, 0xdc, 0x8a, 0x61, 0x98, 0x30, 0xe6 };
     };
     return &S.value;
 }
@@ -523,8 +523,8 @@ fn guid() ggml.impl.ggml_c.ggml_guid_t {
 /// `ggml_backend_metal_device_init_backend` share
 /// (ggml-metal.cpp:688, 785 @1579b0254) — the C writes it out twice,
 /// identically but for the unused `params`.
-fn backendFromDevice(dev: ggml.impl.ggml_c.ggml_backend_dev_t) ggml.impl.ggml_c.ggml_backend_t {
-    const d = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_device, dev);
+fn backendFromDevice(dev: ggml.backend.ggml_backend_dev_t) ggml.backend.ggml_backend_t {
+    const d = ggml.impl.one(ggml.backend.ggml_backend_device, dev);
     const ctx_dev: *ggml.metal.device_c.Device = @ptrCast(d.context.?);
 
     const ctx = ggml.metal.device_c.ggml_metal_init(ctx_dev) orelse {
@@ -533,7 +533,7 @@ fn backendFromDevice(dev: ggml.impl.ggml_c.ggml_backend_dev_t) ggml.impl.ggml_c.
     };
 
     // `malloc`, not the Zig allocator: `backendFree` calls `free`.
-    const backend: ggml.impl.ggml_c.ggml_backend_t = @ptrCast(@alignCast(std.c.malloc(@sizeOf(ggml.impl.ggml_c.struct_ggml_backend)) orelse return null));
+    const backend: ggml.backend.ggml_backend_t = @ptrCast(@alignCast(std.c.malloc(@sizeOf(ggml.backend.ggml_backend)) orelse return null));
     backend.* = .{
         .guid = guid(),
         .iface = backend_i,
@@ -550,21 +550,21 @@ fn backendFromDevice(dev: ggml.impl.ggml_c.ggml_backend_dev_t) ggml.impl.ggml_c.
 ///
 /// Return: a new Metal backend on device 0, or null if the context could
 /// not be allocated. Owned by the caller, freed with `ggml_backend_free`.
-pub fn ggml_backend_metal_init() callconv(.c) ggml.impl.ggml_c.ggml_backend_t {
+pub fn ggml_backend_metal_init() callconv(.c) ggml.backend.ggml_backend_t {
     return backendFromDevice(ggml.backend.ggml_backend_reg_dev_get(ggml_backend_metal_reg(), 0));
 }
 
 /// Ports `ggml_backend_is_metal` (ggml-metal.cpp:712 @1579b0254).
-pub fn ggml_backend_is_metal(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) bool {
+pub fn ggml_backend_is_metal(backend: ggml.backend.ggml_backend_t) callconv(.c) bool {
     return backend != null and
-        ggml.runtime.ggml_guid_matches(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend, backend).guid, guid());
+        ggml.runtime.ggml_guid_matches(ggml.impl.one(ggml.backend.ggml_backend, backend).guid, guid());
 }
 
 /// Ports `ggml_backend_metal_set_abort_callback` (ggml-metal.cpp:716
 /// @1579b0254).
 pub fn ggml_backend_metal_set_abort_callback(
-    backend: ggml.impl.ggml_c.ggml_backend_t,
-    abort_callback: ggml.impl.ggml_c.ggml_abort_callback,
+    backend: ggml.backend.ggml_backend_t,
+    abort_callback: ggml.types.ggml_abort_callback,
     user_data: ?*anyopaque,
 ) callconv(.c) void {
     ggml.impl.assert(ggml_backend_is_metal(backend), "ggml_backend_is_metal(backend)");
@@ -573,14 +573,14 @@ pub fn ggml_backend_metal_set_abort_callback(
 
 /// Ports `ggml_backend_metal_supports_family` (ggml-metal.cpp:724
 /// @1579b0254).
-pub fn ggml_backend_metal_supports_family(backend: ggml.impl.ggml_c.ggml_backend_t, family: c_int) callconv(.c) bool {
+pub fn ggml_backend_metal_supports_family(backend: ggml.backend.ggml_backend_t, family: c_int) callconv(.c) bool {
     ggml.impl.assert(ggml_backend_is_metal(backend), "ggml_backend_is_metal(backend)");
     return ggml.metal.device_c.ggml_metal_supports_family(ctxOfBackend(backend), family);
 }
 
 /// Ports `ggml_backend_metal_capture_next_compute` (ggml-metal.cpp:732
 /// @1579b0254).
-pub fn ggml_backend_metal_capture_next_compute(backend: ggml.impl.ggml_c.ggml_backend_t) callconv(.c) void {
+pub fn ggml_backend_metal_capture_next_compute(backend: ggml.backend.ggml_backend_t) callconv(.c) void {
     ggml.impl.assert(ggml_backend_is_metal(backend), "ggml_backend_is_metal(backend)");
     ggml.metal.device_c.ggml_metal_capture_next_compute(ctxOfBackend(backend));
 }
@@ -588,38 +588,38 @@ pub fn ggml_backend_metal_capture_next_compute(backend: ggml.impl.ggml_c.ggml_ba
 // -----------------------------------------------------------------------------
 // The device
 
-fn devOf(dev: ggml.impl.ggml_c.ggml_backend_dev_t) *ggml.metal.device_c.Device {
-    return @ptrCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_device, dev).context.?);
+fn devOf(dev: ggml.backend.ggml_backend_dev_t) *ggml.metal.device_c.Device {
+    return @ptrCast(ggml.impl.one(ggml.backend.ggml_backend_device, dev).context.?);
 }
 
 /// Ports `ggml_backend_metal_device_get_name` (ggml-metal.cpp:742
 /// @1579b0254).
-fn deviceGetName(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
+fn deviceGetName(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     return @ptrCast(&ggml.metal.device_c.ggml_metal_device_get_props(devOf(dev)).name);
 }
 
 /// Ports `ggml_backend_metal_device_get_description` (ggml-metal.cpp:750
 /// @1579b0254).
-fn deviceGetDescription(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
+fn deviceGetDescription(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     return @ptrCast(&ggml.metal.device_c.ggml_metal_device_get_props(devOf(dev)).desc);
 }
 
 /// Ports `ggml_backend_metal_device_get_memory` (ggml-metal.cpp:756
 /// @1579b0254).
-fn deviceGetMemory(dev: ggml.impl.ggml_c.ggml_backend_dev_t, free: *usize, total: *usize) callconv(.c) void {
+fn deviceGetMemory(dev: ggml.backend.ggml_backend_dev_t, free: *usize, total: *usize) callconv(.c) void {
     ggml.metal.device_c.ggml_metal_device_get_memory(devOf(dev), free, total);
 }
 
 /// Ports `ggml_backend_metal_device_get_type` (ggml-metal.cpp:762
 /// @1579b0254).
-fn deviceGetType(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.impl.ggml_c.enum_ggml_backend_dev_type {
+fn deviceGetType(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ggml.backend.enum_ggml_backend_dev_type {
     _ = dev;
-    return ggml.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_GPU;
+    return ggml.backend.GGML_BACKEND_DEVICE_TYPE_GPU;
 }
 
 /// Ports `ggml_backend_metal_device_get_props` (ggml-metal.cpp:768
 /// @1579b0254).
-fn deviceGetProps(dev: ggml.impl.ggml_c.ggml_backend_dev_t, props: *ggml.impl.ggml_c.struct_ggml_backend_dev_props) callconv(.c) void {
+fn deviceGetProps(dev: ggml.backend.ggml_backend_dev_t, props: *ggml.backend.ggml_backend_dev_props) callconv(.c) void {
     props.name = deviceGetName(dev);
     props.description = deviceGetDescription(dev);
     props.type = deviceGetType(dev);
@@ -638,14 +638,14 @@ fn deviceGetProps(dev: ggml.impl.ggml_c.ggml_backend_dev_t, props: *ggml.impl.gg
 
 /// Ports `ggml_backend_metal_device_init_backend` (ggml-metal.cpp:785
 /// @1579b0254).
-fn deviceInitBackend(dev: ggml.impl.ggml_c.ggml_backend_dev_t, params: [*c]const u8) callconv(.c) ggml.impl.ggml_c.ggml_backend_t {
+fn deviceInitBackend(dev: ggml.backend.ggml_backend_dev_t, params: [*c]const u8) callconv(.c) ggml.backend.ggml_backend_t {
     _ = params;
     return backendFromDevice(dev);
 }
 
 /// Ports `ggml_backend_metal_device_get_buffer_type` (ggml-metal.cpp:810
 /// @1579b0254).
-fn deviceGetBufferType(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_type_t {
+fn deviceGetBufferType(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ggml.backend.ggml_backend_buffer_type_t {
     const props = ggml.metal.device_c.ggml_metal_device_get_props(devOf(dev));
     return if (props.use_shared_buffers)
         shared_buft.get(props.device)
@@ -658,7 +658,7 @@ fn deviceGetBufferType(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) gg
 ///
 /// The mapped buffer gets the *shared* iface, not a mapped one: the C has
 /// only two ifaces.
-fn deviceBufferMapped(dev: ggml.impl.ggml_c.ggml_backend_dev_t, ptr: ?*anyopaque, size: usize, max_tensor_size: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_buffer_t {
+fn deviceBufferMapped(dev: ggml.backend.ggml_backend_dev_t, ptr: ?*anyopaque, size: usize, max_tensor_size: usize) callconv(.c) ggml.backend.ggml_backend_buffer_t {
     const ctx_dev = devOf(dev);
     const res = ggml.metal.device_c.ggml_metal_buffer_map(ctx_dev, ptr, size, max_tensor_size) orelse return null;
     const props = ggml.metal.device_c.ggml_metal_device_get_props(ctx_dev);
@@ -667,15 +667,15 @@ fn deviceBufferMapped(dev: ggml.impl.ggml_c.ggml_backend_dev_t, ptr: ?*anyopaque
 
 /// Ports `ggml_backend_metal_device_supports_op` (ggml-metal.cpp:828
 /// @1579b0254).
-fn deviceSupportsOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+fn deviceSupportsOp(dev: ggml.backend.ggml_backend_dev_t, op: *const ggml.types.ggml_tensor) callconv(.c) bool {
     return ggml.metal.device_c.ggml_metal_device_supports_op(devOf(dev), op);
 }
 
 /// Ports `ggml_backend_metal_device_supports_buft` (ggml-metal.cpp:834
 /// @1579b0254): the buffer type must be one of ours, on this device.
-fn deviceSupportsBuft(dev: ggml.impl.ggml_c.ggml_backend_dev_t, buft: ggml.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
+fn deviceSupportsBuft(dev: ggml.backend.ggml_backend_dev_t, buft: ggml.backend.ggml_backend_buffer_type_t) callconv(.c) bool {
     if (buft == null) return false;
-    const bt = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_buffer_type, buft);
+    const bt = ggml.impl.one(ggml.backend.ggml_backend_buffer_type, buft);
     if (bt.device != dev) return false;
     const name = bt.iface.get_name;
     return name == shared_buft.getName or
@@ -684,37 +684,37 @@ fn deviceSupportsBuft(dev: ggml.impl.ggml_c.ggml_backend_dev_t, buft: ggml.impl.
 }
 
 /// Ports `get_op_batch_size` (ggml-metal.cpp:844 @1579b0254).
-fn opBatchSize(op: *const ggml.impl.ggml_c.ggml_tensor) i64 {
+fn opBatchSize(op: *const ggml.types.ggml_tensor) i64 {
     return switch (op.op) {
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT => op.ne[1],
-        ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID => op.ne[2],
+        ggml.types.GGML_OP_MUL_MAT => op.ne[1],
+        ggml.types.GGML_OP_MUL_MAT_ID => op.ne[2],
         else => ggml.types.ggml_nrows(op),
     };
 }
 
 /// Ports `ggml_backend_metal_device_offload_op` (ggml-metal.cpp:855
 /// @1579b0254).
-fn deviceOffloadOp(dev: ggml.impl.ggml_c.ggml_backend_dev_t, op: *const ggml.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+fn deviceOffloadOp(dev: ggml.backend.ggml_backend_dev_t, op: *const ggml.types.ggml_tensor) callconv(.c) bool {
     const props = ggml.metal.device_c.ggml_metal_device_get_props(devOf(dev));
-    return (op.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT or op.op == ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID) and
+    return (op.op == ggml.types.GGML_OP_MUL_MAT or op.op == ggml.types.GGML_OP_MUL_MAT_ID) and
         opBatchSize(op) >= props.op_offload_min_batch_size;
 }
 
 /// Ports `ggml_backend_metal_device_event_new` (ggml-metal.cpp:863
 /// @1579b0254).
-fn deviceEventNew(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ggml.impl.ggml_c.ggml_backend_event_t {
+fn deviceEventNew(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ggml.backend.ggml_backend_event_t {
     const event = ggml.metal.device_c.ggml_metal_device_event_init(devOf(dev));
     ggml.impl.assert(event != null, "event");
 
-    const ev = std.heap.c_allocator.create(ggml.impl.ggml_c.struct_ggml_backend_event) catch ggml.impl.abort("metal: out of memory allocating an event");
+    const ev = std.heap.c_allocator.create(ggml.backend.ggml_backend_event) catch ggml.impl.abort("metal: out of memory allocating an event");
     ev.* = .{ .device = dev, .context = event };
     return ev;
 }
 
 /// Ports `ggml_backend_metal_device_event_free` (ggml-metal.cpp:877
 /// @1579b0254).
-fn deviceEventFree(dev: ggml.impl.ggml_c.ggml_backend_dev_t, event: ggml.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
-    const e = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_event, event);
+fn deviceEventFree(dev: ggml.backend.ggml_backend_dev_t, event: ggml.backend.ggml_backend_event_t) callconv(.c) void {
+    const e = ggml.impl.one(ggml.backend.ggml_backend_event, event);
     const ev: *ggml.metal.device_c.Event = @ptrCast(e.context.?);
     ggml.metal.device_c.ggml_metal_device_event_free(devOf(dev), ev);
     std.heap.c_allocator.destroy(e);
@@ -722,13 +722,13 @@ fn deviceEventFree(dev: ggml.impl.ggml_c.ggml_backend_dev_t, event: ggml.impl.gg
 
 /// Ports `ggml_backend_metal_device_event_synchronize` (ggml-metal.cpp:887
 /// @1579b0254).
-fn deviceEventSynchronize(dev: ggml.impl.ggml_c.ggml_backend_dev_t, event: ggml.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
-    const ev: *ggml.metal.device_c.Event = @ptrCast(ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_event, event).context.?);
+fn deviceEventSynchronize(dev: ggml.backend.ggml_backend_dev_t, event: ggml.backend.ggml_backend_event_t) callconv(.c) void {
+    const ev: *ggml.metal.device_c.Event = @ptrCast(ggml.impl.one(ggml.backend.ggml_backend_event, event).context.?);
     ggml.metal.device_c.ggml_metal_device_event_synchronize(devOf(dev), ev);
 }
 
 /// Ports `ggml_backend_metal_device_i` (ggml-metal.cpp:895 @1579b0254).
-const device_i = ggml.impl.ggml_c.struct_ggml_backend_device_i{
+const device_i = ggml.backend.ggml_backend_device_i{
     .get_name = deviceGetName,
     .get_description = deviceGetDescription,
     .get_memory = @ptrCast(&deviceGetMemory),
@@ -755,29 +755,29 @@ const device_i = ggml.impl.ggml_c.struct_ggml_backend_device_i{
 /// maximum plus a count, as `cpu_backend.zig` did for its extra buffer
 /// types.
 const RegCtx = struct {
-    devices: [max_devices]ggml.impl.ggml_c.ggml_backend_dev_t = @splat(null),
+    devices: [max_devices]ggml.backend.ggml_backend_dev_t = @splat(null),
     n_devices: usize = 0,
 };
 
 /// Ports `ggml_backend_metal_reg_get_name` (ggml-metal.cpp:939
 /// @1579b0254).
-fn regGetName(reg: ggml.impl.ggml_c.ggml_backend_reg_t) callconv(.c) [*c]const u8 {
+fn regGetName(reg: ggml.backend.ggml_backend_reg_t) callconv(.c) [*c]const u8 {
     _ = reg;
     return metal_name;
 }
 
 /// Ports `ggml_backend_metal_reg_device_count` (ggml-metal.cpp:945
 /// @1579b0254).
-fn regDeviceCount(reg: ggml.impl.ggml_c.ggml_backend_reg_t) callconv(.c) usize {
-    const r = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_reg, reg);
+fn regDeviceCount(reg: ggml.backend.ggml_backend_reg_t) callconv(.c) usize {
+    const r = ggml.impl.one(ggml.backend.ggml_backend_reg, reg);
     const ctx: *const RegCtx = @ptrCast(@alignCast(r.context.?));
     return ctx.n_devices;
 }
 
 /// Ports `ggml_backend_metal_reg_device_get` (ggml-metal.cpp:950
 /// @1579b0254).
-fn regDeviceGet(reg: ggml.impl.ggml_c.ggml_backend_reg_t, index: usize) callconv(.c) ggml.impl.ggml_c.ggml_backend_dev_t {
-    const r = ggml.impl.one(ggml.impl.ggml_c.struct_ggml_backend_reg, reg);
+fn regDeviceGet(reg: ggml.backend.ggml_backend_reg_t, index: usize) callconv(.c) ggml.backend.ggml_backend_dev_t {
+    const r = ggml.impl.one(ggml.backend.ggml_backend_reg, reg);
     const ctx: *const RegCtx = @ptrCast(@alignCast(r.context.?));
     ggml.impl.assert(index < ctx.n_devices, "index < ctx->devices.size()");
     return ctx.devices[index];
@@ -788,14 +788,14 @@ fn regDeviceGet(reg: ggml.impl.ggml_c.ggml_backend_reg_t, index: usize) callconv
 /// `EMBED_LIBRARY` is present because this build defines
 /// `GGML_METAL_EMBED_LIBRARY`, which it must: the non-embed path needs
 /// `xcrun metal`, which Zig cannot replace.
-var features = [_]ggml.impl.ggml_c.struct_ggml_backend_feature{
+var features = [_]ggml.backend.ggml_backend_feature{
     .{ .name = "EMBED_LIBRARY", .value = "1" },
     .{ .name = null, .value = null },
 };
 
 /// Ports `ggml_backend_metal_get_features` (ggml-metal.cpp:963
 /// @1579b0254).
-fn regGetFeatures(reg: ggml.impl.ggml_c.ggml_backend_reg_t) callconv(.c) [*c]ggml.impl.ggml_c.struct_ggml_backend_feature {
+fn regGetFeatures(reg: ggml.backend.ggml_backend_reg_t) callconv(.c) [*c]ggml.backend.ggml_backend_feature {
     _ = reg;
     return &features;
 }
@@ -837,7 +837,7 @@ fn tuningBaselineNe(dk: c_int, dv: c_int) callconv(.c) c_int {
 
 /// Ports `ggml_backend_metal_tuning_device_token` (ggml-metal.cpp:990
 /// @1579b0254).
-fn tuningDeviceToken(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
+fn tuningDeviceToken(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     const props = ggml.metal.device_c.ggml_metal_device_get_props(devOf(dev));
     return ggml.metal.device_c.ggml_metal_device_id_token(props.device_id);
 }
@@ -849,7 +849,7 @@ fn tuningDeviceToken(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]
 // @1579b0254), a `void *`.
 
 /// Ports `ggml_backend_metal_fusion_get` (ggml-metal.cpp:1000 @1579b0254).
-fn fusionGet(dev: ggml.impl.ggml_c.ggml_backend_dev_t) callconv(.c) ?*anyopaque {
+fn fusionGet(dev: ggml.backend.ggml_backend_dev_t) callconv(.c) ?*anyopaque {
     return ggml.metal.device_c.ggml_metal_device_get_fusion_info(devOf(dev));
 }
 
@@ -879,7 +879,7 @@ fn fusionSetEnabled(finfo: ?*anyopaque, enabled: bool) callconv(.c) void {
 
 /// Ports `ggml_backend_metal_get_proc_address` (ggml-metal.cpp:1020
 /// @1579b0254).
-fn regGetProcAddress(reg: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
+fn regGetProcAddress(reg: ggml.backend.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
     _ = reg;
     const want = std.mem.span(name);
     const table = .{
@@ -905,23 +905,23 @@ fn regGetProcAddress(reg: ggml.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u
 }
 
 /// Ports `ggml_backend_metal_reg_i` (ggml-metal.cpp:1065 @1579b0254).
-const reg_i = ggml.impl.ggml_c.struct_ggml_backend_reg_i{
+const reg_i = ggml.backend.ggml_backend_reg_i{
     .get_name = regGetName,
     .get_device_count = regDeviceCount,
     .get_device = regDeviceGet,
     .get_proc_address = regGetProcAddress,
 };
 
-var reg_storage: ggml.impl.ggml_c.struct_ggml_backend_reg = undefined;
+var reg_storage: ggml.backend.ggml_backend_reg = undefined;
 var reg_ctx: RegCtx = .{};
-var reg_devices: [max_devices]ggml.impl.ggml_c.struct_ggml_backend_device = undefined;
+var reg_devices: [max_devices]ggml.backend.ggml_backend_device = undefined;
 var reg_ready = std.atomic.Value(bool).init(false);
 var reg_mutex: stdlib.sync.Mutex = .{};
 
 /// Ports `ggml_backend_metal_reg` (ggml-metal.cpp:915 @1579b0254).
 ///
 /// Return: the Metal registry, borrowed for the life of the process.
-pub fn ggml_backend_metal_reg() callconv(.c) ggml.impl.ggml_c.ggml_backend_reg_t {
+pub fn ggml_backend_metal_reg() callconv(.c) ggml.backend.ggml_backend_reg_t {
     if (!reg_ready.load(.acquire)) {
         reg_mutex.lock();
         defer reg_mutex.unlock();
@@ -952,7 +952,7 @@ pub fn ggml_backend_metal_reg() callconv(.c) ggml.impl.ggml_c.ggml_backend_reg_t
             }
 
             reg_storage = .{
-                .api_version = ggml.impl.ggml_c.GGML_BACKEND_API_VERSION,
+                .api_version = ggml.backend.GGML_BACKEND_API_VERSION,
                 .iface = reg_i,
                 .context = &reg_ctx,
             };
@@ -1008,17 +1008,17 @@ test "the three get_name functions are distinguishable" {
 }
 
 test "op batch size reads the dimension the op indexes by" {
-    var t = std.mem.zeroes(ggml.impl.ggml_c.ggml_tensor);
+    var t = std.mem.zeroes(ggml.types.ggml_tensor);
     t.ne = .{ 7, 11, 13, 1 };
 
-    t.op = ggml.impl.ggml_c.GGML_OP_MUL_MAT;
+    t.op = ggml.types.GGML_OP_MUL_MAT;
     try std.testing.expectEqual(@as(i64, 11), opBatchSize(&t));
 
-    t.op = ggml.impl.ggml_c.GGML_OP_MUL_MAT_ID;
+    t.op = ggml.types.GGML_OP_MUL_MAT_ID;
     try std.testing.expectEqual(@as(i64, 13), opBatchSize(&t));
 
     // anything else falls back to the row count
-    t.op = ggml.impl.ggml_c.GGML_OP_ADD;
+    t.op = ggml.types.GGML_OP_ADD;
     try std.testing.expectEqual(ggml.types.ggml_nrows(&t), opBatchSize(&t));
 }
 

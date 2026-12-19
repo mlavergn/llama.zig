@@ -12,6 +12,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 // Mirrors the declaration of `llama_model_moshi` (src/models/models.h:814 @1579b0254).
 
@@ -96,7 +97,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/moshi.cpp", 57, "n_embd_head == hparams.n_embd_head_k()");
     llama.impl.assert(n_embd_head == b.n_rot, "models/moshi.cpp", 58, "n_embd_head == n_rot");
 
-    var cur: *llama.impl.llama_c.ggml_tensor = undefined;
+    var cur: *ggml.types.ggml_tensor = undefined;
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
     const inp_pos = b.buildInpPos();
@@ -129,11 +130,11 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
         }
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
         b.cb(ffn_inp, "ffn_inp", il);
 
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
@@ -142,7 +143,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         cur = b.buildFfn(cur, layer.ffn_up, null, layer.ffn_gate, null, layer.ffn_down, null, null, .silu, .par, il);
         b.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
@@ -160,9 +161,9 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     // The logits of the input-only tokens, padded with -inf.
     const pad = model.tok_embd.?.ne[1] - model.output.?.ne[1];
     if (pad > 0) {
-        var neg_inf: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale_bias(ctx, llama.impl.llama_c.ggml_view_1d(ctx, model.output_norm, 1, 0), 0.0, -std.math.inf(f32));
-        neg_inf = llama.impl.llama_c.ggml_repeat_4d(ctx, neg_inf, pad, cur.ne[1], 1, 1);
-        cur = llama.impl.llama_c.ggml_concat(ctx, cur, neg_inf, 0);
+        var neg_inf: *ggml.types.ggml_tensor = ggml.ops.ggml_scale_bias(ctx, ggml.ops.ggml_view_1d(ctx, model.output_norm.?, 1, 0), 0.0, -std.math.inf(f32));
+        neg_inf = ggml.ops.ggml_repeat_4d(ctx, neg_inf, pad, cur.ne[1], 1, 1);
+        cur = ggml.ops.ggml_concat(ctx, cur, neg_inf, 0);
     }
 
     b.cb(cur, "result_output", -1);

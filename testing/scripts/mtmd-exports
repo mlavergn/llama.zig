@@ -11,22 +11,21 @@
 # of the contract.
 #
 # Usage: testing/scripts/mtmd-exports
-#   Requires: zig build mtmd-ref --release=fast
+#   Requires: testing/scripts/sync-build mtmd-ref --release=fast
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
-REF="${MTMD_ZOUT:-zig-out}/lib/libmtmd-ref.a"
-[ -f "$REF" ] || { echo "missing $REF -- run 'zig build mtmd-ref --release=fast'" >&2; exit 2; }
+REF="${MTMD_ZOUT:-zig-out}/lib/mtmd-ref.o"
+[ -f "$REF" ] || { echo "missing $REF -- run 'testing/scripts/sync-build mtmd-ref --release=fast'" >&2; exit 2; }
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
+. testing/scripts/platform-libs
+ggml_module "$tmp"
 zig build-obj -mcpu baseline -femit-bin="$tmp/mtmd.o" -OReleaseFast -lc \
-    --dep llama --dep stdlib -Mroot=src/mtmd/module.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig \
-    -Mllama_c="$tmp/llama_c.zig" 2>"$tmp/berr" \
+    --dep llama --dep stdlib --dep ggml -Mroot=src/mtmd/module.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig \
+    "${GGML_MODULE[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the port" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 
 syms() { nm -gU "$1" 2>/dev/null | awk '$2 ~ /^[TD]$/ {print $3}' | sed 's/^_//' | grep '^mtmd_' | sort -u; }

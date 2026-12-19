@@ -5,7 +5,7 @@
 #
 # Training needs F32 weights and Qwen3.5 is the one architecture the port
 # builds graphs for, so the harness writes a four-layer F32 Qwen3.5 with the
-# 2B model's vocabulary, then trains it through the C++ in libllama-ref.a and
+# 2B model's vocabulary, then trains it through the C++ in llama-ref.o and
 # through the port and compares the two transcripts: the tensors the
 # parameter filter is offered and in what order, the parameter flags, every
 # node of every training graph (forward, backward, optimizer step) with a
@@ -21,14 +21,14 @@
 # n_ubatch does not divide, and an idata_split past the end.
 #
 # Usage: testing/scripts/opt-llama-diff [qwen35.gguf]
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast
 #   The base model defaults to the first Qwen3.5 model in the repository root.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-for lib in zig-out/lib/libllama-ref.a zig-out/lib/libggml.a; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
+for lib in zig-out/lib/llama-ref.o; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 done
 
 model="${1:-}"
@@ -42,21 +42,19 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# The system libraries the harness links beside libggml.a: the Metal
+# The system libraries the harness links beside the reference: the Metal
 # frameworks on macOS, the CUDA libraries on Linux. See testing/scripts/platform-libs.
 . testing/scripts/platform-libs
 platform_libs exe
+ggml_module "$tmp"
 
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 # ReleaseSafe: the port's integer narrowing and indexing are checked. The
-# float arithmetic is ggml's, in libggml.a, on both sides.
+# float arithmetic is ggml's, the harness's own, on both sides.
 zig build-exe -mcpu baseline -femit-bin="$tmp/opt_llama_diff" -OReleaseSafe -lc \
-    --dep llama --dep stdlib -Mroot=testing/harness/opt_llama_diff.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
-    zig-out/lib/libllama-ref.a zig-out/lib/libggml.a -lc++ \
+    --dep llama --dep stdlib --dep ggml -Mroot=testing/harness/opt_llama_diff.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
+    zig-out/lib/llama-ref.o -lc++ \
     "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 

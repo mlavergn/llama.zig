@@ -148,11 +148,11 @@ pub const F16ExtraData = struct {
 ///
 /// Return: the addresses of the two copies (0 when not needed) and the end
 /// of the region.
-pub fn getF16ExtraData(dst: *const ggml.impl.ggml_c.ggml_tensor, need_f16_K: bool, need_f16_V: bool) F16ExtraData {
-    ggml.impl.assert(dst.op == ggml.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT, "dst->op == GGML_OP_FLASH_ATTN_EXT");
+pub fn getF16ExtraData(dst: *const ggml.types.ggml_tensor, need_f16_K: bool, need_f16_V: bool) F16ExtraData {
+    ggml.impl.assert(dst.op == ggml.types.GGML_OP_FLASH_ATTN_EXT, "dst->op == GGML_OP_FLASH_ATTN_EXT");
 
-    const K_opt: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[1];
-    const V_opt: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[2];
+    const K_opt: ?*const ggml.types.ggml_tensor = dst.src[1];
+    const V_opt: ?*const ggml.types.ggml_tensor = dst.src[2];
 
     ggml.impl.assert(K_opt != null, "K != nullptr");
     ggml.impl.assert(V_opt != null, "V != nullptr");
@@ -164,19 +164,19 @@ pub fn getF16ExtraData(dst: *const ggml.impl.ggml_c.ggml_tensor, need_f16_K: boo
     var data: F16ExtraData = .{};
     data.end = @intFromPtr(dst.data) +% ggml.types.ggml_nbytes(dst);
 
-    if (need_f16_K and K.type != ggml.impl.ggml_c.GGML_TYPE_F16) {
+    if (need_f16_K and K.type != ggml.types.GGML_TYPE_F16) {
         data.end = stdlib.num.pad(usize, data.end, 128);
         data.K = data.end;
-        data.end +%= @as(usize, @bitCast(ggml.types.ggml_nelements(K))) *% ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_F16);
+        data.end +%= @as(usize, @bitCast(ggml.types.ggml_nelements(K))) *% ggml.types.ggml_type_size(ggml.types.GGML_TYPE_F16);
     }
 
-    if (need_f16_V and V.type != ggml.impl.ggml_c.GGML_TYPE_F16) {
+    if (need_f16_V and V.type != ggml.types.GGML_TYPE_F16) {
         if (V_is_K_view) {
             data.V = data.K;
         } else {
             data.end = stdlib.num.pad(usize, data.end, 128);
             data.V = data.end;
-            data.end +%= @as(usize, @bitCast(ggml.types.ggml_nelements(V))) *% ggml.types.ggml_type_size(ggml.impl.ggml_c.GGML_TYPE_F16);
+            data.end +%= @as(usize, @bitCast(ggml.types.ggml_nelements(V))) *% ggml.types.ggml_type_size(ggml.types.GGML_TYPE_F16);
         }
     }
 
@@ -186,9 +186,9 @@ pub fn getF16ExtraData(dst: *const ggml.impl.ggml_c.ggml_tensor, need_f16_K: boo
 /// `V->view_src && (V->view_src == K || (V->view_src == K->view_src &&
 /// V->view_offs == K->view_offs))`, as both `get_f16_extra_data` and
 /// `launch_fattn` spell it.
-fn vIsKView(K: *const ggml.impl.ggml_c.ggml_tensor, V: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    const V_src: ?*const ggml.impl.ggml_c.ggml_tensor = V.view_src;
-    const K_src: ?*const ggml.impl.ggml_c.ggml_tensor = K.view_src;
+fn vIsKView(K: *const ggml.types.ggml_tensor, V: *const ggml.types.ggml_tensor) bool {
+    const V_src: ?*const ggml.types.ggml_tensor = V.view_src;
+    const K_src: ?*const ggml.types.ggml_tensor = K.view_src;
     return V_src != null and (V_src.? == K or (V_src == K_src and V.view_offs == K.view_offs));
 }
 
@@ -204,8 +204,8 @@ fn vIsKView(K: *const ggml.impl.ggml_c.ggml_tensor, V: *const ggml.impl.ggml_c.g
 /// - `t`: the K or V type a kernel was instantiated for.
 ///
 /// Return: the element type.
-pub fn kvDtype(comptime t: ggml.impl.ggml_c.enum_ggml_type) type {
-    if (t == ggml.impl.ggml_c.GGML_TYPE_F16) {
+pub fn kvDtype(comptime t: ggml.types.ggml_type) type {
+    if (t == ggml.types.GGML_TYPE_F16) {
         return ggml.cuda.kernels.half2;
     } else {
         @compileError("bad type");
@@ -289,24 +289,24 @@ pub fn launchFattn(
     comptime T_K_stride: type,
     comptime T_V_stride: type,
     ctx: *ggml.cuda.common.Context,
-    dst: *ggml.impl.ggml_c.ggml_tensor,
+    dst: *ggml.types.ggml_tensor,
     a: LaunchArgs,
 ) void {
     const ncols = ncols1 * ncols2;
 
-    const Q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const K = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const V = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+    const Q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const K = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const V = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     const V_is_K_view = vIsKView(K, V);
 
-    const mask: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[3];
-    const sinks: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[4];
-    const kv_rows: ?*const ggml.impl.ggml_c.ggml_tensor = dst.src[5];
+    const mask: ?*const ggml.types.ggml_tensor = dst.src[3];
+    const sinks: ?*const ggml.types.ggml_tensor = dst.src[4];
+    const kv_rows: ?*const ggml.types.ggml_tensor = dst.src[5];
 
     const bias_indexed = ggml.impl.flashAttnExtBiasIsIndexed(dst);
-    const bias: ?*const ggml.impl.ggml_c.ggml_tensor = if (bias_indexed) dst.src[6] else null;
-    const bias_idxs: ?*const ggml.impl.ggml_c.ggml_tensor = if (bias_indexed) dst.src[7] else null;
+    const bias: ?*const ggml.types.ggml_tensor = if (bias_indexed) dst.src[6] else null;
+    const bias_idxs: ?*const ggml.types.ggml_tensor = if (bias_indexed) dst.src[7] else null;
 
     // with kv_rows the kernel iterates over the mask columns and reads K/V rows through kv_rows
     const n_kv_cols: i64 = if (kv_rows) |r| r.ne[0] else K.ne[1];
@@ -314,14 +314,14 @@ pub fn launchFattn(
 
     const KQV = dst;
 
-    ggml.impl.assert(Q.type == ggml.impl.ggml_c.GGML_TYPE_F32, "Q->type == GGML_TYPE_F32");
-    ggml.impl.assert(KQV.type == ggml.impl.ggml_c.GGML_TYPE_F32, "KQV->type == GGML_TYPE_F32");
+    ggml.impl.assert(Q.type == ggml.types.GGML_TYPE_F32, "Q->type == GGML_TYPE_F32");
+    ggml.impl.assert(KQV.type == ggml.types.GGML_TYPE_F32, "KQV->type == GGML_TYPE_F32");
 
     ggml.impl.assert(Q.nb[0] == ggml.types.ggml_element_size(Q), "Q->nb[0] == ggml_element_size(Q)");
     ggml.impl.assert(K.nb[0] == ggml.types.ggml_element_size(K), "K->nb[0] == ggml_element_size(K)");
     ggml.impl.assert(V.nb[0] == ggml.types.ggml_element_size(V), "V->nb[0] == ggml_element_size(V)");
 
-    ggml.impl.assert(mask == null or mask.?.type == ggml.impl.ggml_c.GGML_TYPE_F16, "!mask || mask->type == GGML_TYPE_F16");
+    ggml.impl.assert(mask == null or mask.?.type == ggml.types.GGML_TYPE_F16, "!mask || mask->type == GGML_TYPE_F16");
 
     const pool = ctx.pool();
     const main_stream = ctx.stream();
@@ -348,7 +348,7 @@ pub fn launchFattn(
     var nb22: usize = V.nb[2];
     var nb23: usize = V.nb[3];
 
-    if (a.need_f16_K and K.type != ggml.impl.ggml_c.GGML_TYPE_F16) {
+    if (a.need_f16_K and K.type != ggml.types.GGML_TYPE_F16) {
         const bs: usize = @intCast(ggml.types.ggml_blck_size(K.type));
         const ts: usize = ggml.types.ggml_type_size(K.type);
 
@@ -385,7 +385,7 @@ pub fn launchFattn(
         K_data = @ptrCast(K_f16);
     }
 
-    if (a.need_f16_V and V.type != ggml.impl.ggml_c.GGML_TYPE_F16) {
+    if (a.need_f16_V and V.type != ggml.types.GGML_TYPE_F16) {
         if (V_is_K_view) {
             V_data = K_data;
             nb21 = nb11;

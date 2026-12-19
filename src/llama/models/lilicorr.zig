@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 const src = "models/lilicorr.cpp";
 
@@ -129,7 +130,7 @@ pub fn loadTensorsLilicorr(self: *llama.model.Model, ml: *llama.loader.Loader, e
 /// score the transitions from the previous position's candidates (from the
 /// block's anchor for the first), packed beside the candidate ids into the
 /// nextn output slot for the walk on the CPU.
-fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.Model, tok_embd: *llama.impl.llama_c.ggml_tensor, anchors_: ?*llama.impl.llama_c.ggml_tensor) void {
+fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.Model, tok_embd: *ggml.types.ggml_tensor, anchors_: ?*ggml.types.ggml_tensor) void {
     const ctx = b.ctx0;
     const res = b.res;
 
@@ -155,125 +156,125 @@ fn buildLilicorrScores(b: *const llama.graph.Builder, model: *const llama.model.
     const factor_dim: i64 = model.lilicorr_out_head.?.ne[1];
     llama.impl.assert(tokens_per_block == block_size, src, 99, "tokens_per_block == block_size");
 
-    var candidates: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_top_k(ctx, t_logits, @intCast(top_k));
-    const logits_rows: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, t_logits, 1, t_logits.ne[0], n_tokens);
-    const candidate_logits: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, logits_rows, candidates), top_k, n_tokens);
+    var candidates: *ggml.types.ggml_tensor = ggml.ops.ggml_top_k(ctx, t_logits, @intCast(top_k));
+    const logits_rows: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, t_logits, 1, t_logits.ne[0], n_tokens);
+    const candidate_logits: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_get_rows(ctx, logits_rows, candidates), top_k, n_tokens);
     // The rank features and embeddings need the candidates in descending
     // logit order.
-    const order: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_argsort(ctx, candidate_logits, llama.impl.llama_c.GGML_SORT_ORDER_DESC);
-    const candidate_rows: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, candidates, 1, top_k, n_tokens);
-    candidates = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, candidate_rows, order), top_k, n_tokens);
-    const prob_rows: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, llama.impl.llama_c.ggml_soft_max(ctx, t_logits), 1, t_logits.ne[0], n_tokens);
-    const probs: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_get_rows(ctx, prob_rows, candidates), top_k, n_tokens);
+    const order: *ggml.types.ggml_tensor = ggml.ops.ggml_argsort(ctx, candidate_logits, ggml.types.GGML_SORT_ORDER_DESC);
+    const candidate_rows: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, candidates, 1, top_k, n_tokens);
+    candidates = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_get_rows(ctx, candidate_rows, order), top_k, n_tokens);
+    const prob_rows: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, ggml.ops.ggml_soft_max(ctx, t_logits), 1, t_logits.ne[0], n_tokens);
+    const probs: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_get_rows(ctx, prob_rows, candidates), top_k, n_tokens);
 
-    var cand_run: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, candidates, top_k, @divTrunc(n_tokens, n_blocks), n_blocks);
-    var probs_run: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, probs, top_k, @divTrunc(n_tokens, n_blocks), n_blocks);
-    cand_run = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, cand_run, top_k, slots, n_blocks, cand_run.nb[1], cand_run.nb[2], cand_run.nb[1]));
-    probs_run = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, probs_run, top_k, slots, n_blocks, probs_run.nb[1], probs_run.nb[2], probs_run.nb[1]));
+    var cand_run: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, candidates, top_k, @divTrunc(n_tokens, n_blocks), n_blocks);
+    var probs_run: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, probs, top_k, @divTrunc(n_tokens, n_blocks), n_blocks);
+    cand_run = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, cand_run, top_k, slots, n_blocks, cand_run.nb[1], cand_run.nb[2], cand_run.nb[1]));
+    probs_run = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, probs_run, top_k, slots, n_blocks, probs_run.nb[1], probs_run.nb[2], probs_run.nb[1]));
 
-    const lp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_log(ctx, probs_run);
-    const lp_blk: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, lp, top_k, slots, n_blocks);
-    const top_lp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, lp_blk, 1, slots, n_blocks, lp_blk.nb[1], lp_blk.nb[2], 0);
-    const relative: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_sub(ctx, lp_blk, top_lp);
-    var feature: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, lp_blk, 1, top_k, slots, n_blocks);
+    const lp: *ggml.types.ggml_tensor = ggml.ops.ggml_log(ctx, probs_run);
+    const lp_blk: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, lp, top_k, slots, n_blocks);
+    const top_lp: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, lp_blk, 1, slots, n_blocks, lp_blk.nb[1], lp_blk.nb[2], 0);
+    const relative: *ggml.types.ggml_tensor = ggml.ops.ggml_sub(ctx, lp_blk, top_lp);
+    var feature: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, lp_blk, 1, top_k, slots, n_blocks);
 
-    var rank: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_arange(ctx, 0, @floatFromInt(top_k), 1);
-    rank = llama.impl.llama_c.ggml_repeat(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, rank, top_k, 1, 1), lp_blk);
-    const first: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale_bias(ctx, llama.impl.llama_c.ggml_step(ctx, rank), -1.0, 1.0);
+    var rank: *ggml.types.ggml_tensor = ggml.ops.ggml_arange(ctx, 0, @floatFromInt(top_k), 1);
+    rank = ggml.ops.ggml_repeat(ctx, ggml.ops.ggml_reshape_3d(ctx, rank, top_k, 1, 1), lp_blk);
+    const first: *ggml.types.ggml_tensor = ggml.ops.ggml_scale_bias(ctx, ggml.ops.ggml_step(ctx, rank), -1.0, 1.0);
 
     // The initializer list builds the scaled rank before any concat.
-    const items = [_]*llama.impl.llama_c.ggml_tensor{ probs_run, relative, llama.impl.llama_c.ggml_scale(ctx, rank, if (top_k == 1) 0.0 else 1.0 / @as(f32, @floatFromInt(top_k - 1))), first };
+    const items = [_]*ggml.types.ggml_tensor{ probs_run, relative, ggml.ops.ggml_scale(ctx, rank, if (top_k == 1) 0.0 else 1.0 / @as(f32, @floatFromInt(top_k - 1))), first };
     for (items) |item| {
-        feature = llama.impl.llama_c.ggml_concat(ctx, feature, llama.impl.llama_c.ggml_reshape_4d(ctx, item, 1, top_k, slots, n_blocks), 0);
+        feature = ggml.ops.ggml_concat(ctx, feature, ggml.ops.ggml_reshape_4d(ctx, item, 1, top_k, slots, n_blocks), 0);
     }
-    feature = llama.impl.llama_c.ggml_reshape_2d(ctx, feature, 5, nodes * n_blocks);
+    feature = ggml.ops.ggml_reshape_2d(ctx, feature, 5, nodes * n_blocks);
 
-    const embeds: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_rows(ctx, tok_embd, llama.impl.llama_c.ggml_reshape_1d(ctx, cand_run, nodes * n_blocks));
-    const token_states: *llama.impl.llama_c.ggml_tensor = if (n_embd == hidden) embeds else llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_token_proj.?, embeds), model.lilicorr_token_proj_b);
+    const embeds: *ggml.types.ggml_tensor = ggml.ops.ggml_get_rows(ctx, tok_embd, ggml.ops.ggml_reshape_1d(ctx, cand_run, nodes * n_blocks));
+    const token_states: *ggml.types.ggml_tensor = if (n_embd == hidden) embeds else ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_token_proj.?, embeds), model.lilicorr_token_proj_b.?);
 
-    const pass_blk: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, res.t_embd, n_embd, block_size, n_blocks);
-    const passes: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, pass_blk, n_embd, slots, n_blocks, pass_blk.nb[1], pass_blk.nb[2], pass_blk.nb[1])), n_embd, slots * n_blocks);
+    const pass_blk: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, res.t_embd.?, n_embd, block_size, n_blocks);
+    const passes: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, pass_blk, n_embd, slots, n_blocks, pass_blk.nb[1], pass_blk.nb[2], pass_blk.nb[1])), n_embd, slots * n_blocks);
 
-    var pass_states: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_pass_hidden_proj.?, passes), model.lilicorr_pass_hidden_proj_b);
+    var pass_states: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_pass_hidden_proj.?, passes), model.lilicorr_pass_hidden_proj_b.?);
 
-    pass_states = llama.impl.llama_c.ggml_reshape_4d(ctx, pass_states, hidden, 1, slots, n_blocks);
-    pass_states = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_repeat_4d(ctx, pass_states, hidden, top_k, slots, n_blocks), hidden, nodes * n_blocks);
+    pass_states = ggml.ops.ggml_reshape_4d(ctx, pass_states, hidden, 1, slots, n_blocks);
+    pass_states = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_repeat_4d(ctx, pass_states, hidden, top_k, slots, n_blocks), hidden, nodes * n_blocks);
 
-    var feature_states: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_norm(ctx, feature, 1.0e-5);
-    feature_states = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_mul(ctx, feature_states, model.lilicorr_feature_norm), model.lilicorr_feature_norm_b);
-    feature_states = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_feature_mlp_1.?, feature_states), model.lilicorr_feature_mlp_1_b));
-    feature_states = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_feature_mlp_3.?, feature_states), model.lilicorr_feature_mlp_3_b);
+    var feature_states: *ggml.types.ggml_tensor = ggml.ops.ggml_norm(ctx, feature, 1.0e-5);
+    feature_states = ggml.ops.ggml_add(ctx, ggml.ops.ggml_mul(ctx, feature_states, model.lilicorr_feature_norm.?), model.lilicorr_feature_norm_b.?);
+    feature_states = ggml.ops.ggml_silu(ctx, ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_feature_mlp_1.?, feature_states), model.lilicorr_feature_mlp_1_b.?));
+    feature_states = ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_feature_mlp_3.?, feature_states), model.lilicorr_feature_mlp_3_b.?);
 
-    const slot: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, model.lilicorr_slot_embedding, hidden, 1, slots, 1);
-    const rank_embd: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, model.lilicorr_rank_embedding, hidden, top_k, 1, 1);
-    var pos: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_repeat_4d(ctx, slot, hidden, top_k, slots, n_blocks), llama.impl.llama_c.ggml_repeat_4d(ctx, rank_embd, hidden, top_k, slots, n_blocks));
-    pos = llama.impl.llama_c.ggml_reshape_2d(ctx, pos, hidden, nodes * n_blocks);
+    const slot: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, model.lilicorr_slot_embedding.?, hidden, 1, slots, 1);
+    const rank_embd: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, model.lilicorr_rank_embedding.?, hidden, top_k, 1, 1);
+    var pos: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, ggml.ops.ggml_repeat_4d(ctx, slot, hidden, top_k, slots, n_blocks), ggml.ops.ggml_repeat_4d(ctx, rank_embd, hidden, top_k, slots, n_blocks));
+    pos = ggml.ops.ggml_reshape_2d(ctx, pos, hidden, nodes * n_blocks);
 
-    var x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_add(ctx, token_states, pass_states), feature_states);
-    x = llama.impl.llama_c.ggml_add(ctx, x, pos);
-    const anchor_blk: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, anchors, n_embd, block_size, n_blocks);
-    const anchor: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, anchor_blk, n_embd, 1, n_blocks, anchor_blk.nb[1], anchor_blk.nb[2], 0)), n_embd, n_blocks);
-    var anchor_state: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_context_proj.?, anchor), model.lilicorr_context_proj_b);
+    var x: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, ggml.ops.ggml_add(ctx, token_states, pass_states), feature_states);
+    x = ggml.ops.ggml_add(ctx, x, pos);
+    const anchor_blk: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, anchors, n_embd, block_size, n_blocks);
+    const anchor: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, anchor_blk, n_embd, 1, n_blocks, anchor_blk.nb[1], anchor_blk.nb[2], 0)), n_embd, n_blocks);
+    var anchor_state: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_context_proj.?, anchor), model.lilicorr_context_proj_b.?);
 
     const head_dim = @divTrunc(hidden, heads);
     var layer_i: u32 = 0;
     while (layer_i < hp.lilicorr_layers) : (layer_i += 1) {
         const weights = &model.layers[layer_i];
-        const attn_input: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, x, hp.f_norm_rms_eps), weights.lilicorr_attn_norm);
-        var qkv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_attn_in_proj.?, attn_input), weights.lilicorr_attn_in_proj_b);
-        qkv = llama.impl.llama_c.ggml_reshape_3d(ctx, qkv, 3 * hidden, nodes, n_blocks);
+        const attn_input: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, ggml.ops.ggml_rms_norm(ctx, x, hp.f_norm_rms_eps), weights.lilicorr_attn_norm.?);
+        var qkv: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_attn_in_proj.?, attn_input), weights.lilicorr_attn_in_proj_b.?);
+        qkv = ggml.ops.ggml_reshape_3d(ctx, qkv, 3 * hidden, nodes, n_blocks);
         const hd: usize = @intCast(head_dim);
         const hid: usize = @intCast(hidden);
-        const q: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_4d(ctx, qkv, head_dim, nodes, heads, n_blocks, qkv.nb[1], hd * qkv.nb[0], qkv.nb[2], 0));
-        const k: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_4d(ctx, qkv, head_dim, nodes, heads, n_blocks, qkv.nb[1], hd * qkv.nb[0], qkv.nb[2], hid * qkv.nb[0]));
-        const v: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, qkv, head_dim, nodes, heads, n_blocks, qkv.nb[1], hd * qkv.nb[0], qkv.nb[2], 2 * hid * qkv.nb[0]);
-        const attn: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_soft_max_ext(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, k, q), model.lilicorr_attention_bias, 1.0 / stdlib.libm.sqrtfInt(head_dim), 0.0);
-        var joined: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_out_prod(ctx, v, llama.impl.llama_c.ggml_transpose(ctx, attn));
-        joined = llama.impl.llama_c.ggml_permute(ctx, joined, 0, 2, 1, 3);
-        var attn_output: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont_2d(ctx, joined, hidden, nodes * n_blocks);
-        attn_output = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_attn_out_proj.?, attn_output), weights.lilicorr_attn_out_proj_b);
-        x = llama.impl.llama_c.ggml_add(ctx, x, attn_output);
-        var mlp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, x, hp.f_norm_rms_eps), weights.lilicorr_mlp_norm);
-        mlp = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_mlp_0.?, mlp), weights.lilicorr_mlp_0_b));
-        mlp = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_mlp_2.?, mlp), weights.lilicorr_mlp_2_b);
-        x = llama.impl.llama_c.ggml_add(ctx, x, mlp);
+        const q: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_4d(ctx, qkv, head_dim, nodes, heads, n_blocks, qkv.nb[1], hd * qkv.nb[0], qkv.nb[2], 0));
+        const k: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_4d(ctx, qkv, head_dim, nodes, heads, n_blocks, qkv.nb[1], hd * qkv.nb[0], qkv.nb[2], hid * qkv.nb[0]));
+        const v: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, qkv, head_dim, nodes, heads, n_blocks, qkv.nb[1], hd * qkv.nb[0], qkv.nb[2], 2 * hid * qkv.nb[0]);
+        const attn: *ggml.types.ggml_tensor = ggml.ops.ggml_soft_max_ext(ctx, ggml.ops.ggml_mul_mat(ctx, k, q), model.lilicorr_attention_bias, 1.0 / stdlib.libm.sqrtfInt(head_dim), 0.0);
+        var joined: *ggml.types.ggml_tensor = ggml.ops.ggml_out_prod(ctx, v, ggml.ops.ggml_transpose(ctx, attn));
+        joined = ggml.ops.ggml_permute(ctx, joined, 0, 2, 1, 3);
+        var attn_output: *ggml.types.ggml_tensor = ggml.ops.ggml_cont_2d(ctx, joined, hidden, nodes * n_blocks);
+        attn_output = ggml.ops.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_attn_out_proj.?, attn_output), weights.lilicorr_attn_out_proj_b.?);
+        x = ggml.ops.ggml_add(ctx, x, attn_output);
+        var mlp: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, ggml.ops.ggml_rms_norm(ctx, x, hp.f_norm_rms_eps), weights.lilicorr_mlp_norm.?);
+        mlp = ggml.ops.ggml_silu(ctx, ggml.ops.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_mlp_0.?, mlp), weights.lilicorr_mlp_0_b.?));
+        mlp = ggml.ops.ggml_add(ctx, b.buildLoraMm(weights.lilicorr_mlp_2.?, mlp), weights.lilicorr_mlp_2_b.?);
+        x = ggml.ops.ggml_add(ctx, x, mlp);
     }
 
-    x = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, x, hp.f_norm_rms_eps), model.lilicorr_output_norm);
-    anchor_state = llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, anchor_state, hp.f_norm_rms_eps), model.lilicorr_anchor_norm);
-    var anchor_nodes: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, anchor_state, hidden, 1, n_blocks);
-    anchor_nodes = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_repeat_4d(ctx, anchor_nodes, hidden, nodes, n_blocks, 1), hidden, nodes * n_blocks);
-    var factor_in: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, x, anchor_nodes, 0);
-    factor_in = llama.impl.llama_c.ggml_concat(ctx, factor_in, llama.impl.llama_c.ggml_mul(ctx, x, anchor_nodes), 0);
-    var factors: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_factor_input_proj.?, factor_in), model.lilicorr_factor_input_proj_b);
-    factors = llama.impl.llama_c.ggml_silu(ctx, factors);
+    x = ggml.ops.ggml_mul(ctx, ggml.ops.ggml_rms_norm(ctx, x, hp.f_norm_rms_eps), model.lilicorr_output_norm.?);
+    anchor_state = ggml.ops.ggml_mul(ctx, ggml.ops.ggml_rms_norm(ctx, anchor_state, hp.f_norm_rms_eps), model.lilicorr_anchor_norm.?);
+    var anchor_nodes: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, anchor_state, hidden, 1, n_blocks);
+    anchor_nodes = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_repeat_4d(ctx, anchor_nodes, hidden, nodes, n_blocks, 1), hidden, nodes * n_blocks);
+    var factor_in: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, x, anchor_nodes, 0);
+    factor_in = ggml.ops.ggml_concat(ctx, factor_in, ggml.ops.ggml_mul(ctx, x, anchor_nodes), 0);
+    var factors: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_factor_input_proj.?, factor_in), model.lilicorr_factor_input_proj_b.?);
+    factors = ggml.ops.ggml_silu(ctx, factors);
 
-    var out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_out_head.?, factors), model.lilicorr_out_head_b);
-    out = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_l2_norm(ctx, out, hp.lilicorr_vector_eps), factor_dim, top_k, slots, n_blocks);
+    var out: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_out_head.?, factors), model.lilicorr_out_head_b.?);
+    out = ggml.ops.ggml_reshape_4d(ctx, ggml.ops.ggml_l2_norm(ctx, out, hp.lilicorr_vector_eps), factor_dim, top_k, slots, n_blocks);
 
-    var in: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_in_head.?, factors), model.lilicorr_in_head_b);
-    in = llama.impl.llama_c.ggml_reshape_4d(ctx, llama.impl.llama_c.ggml_l2_norm(ctx, in, hp.lilicorr_vector_eps), factor_dim, top_k, slots, n_blocks);
+    var in: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_in_head.?, factors), model.lilicorr_in_head_b.?);
+    in = ggml.ops.ggml_reshape_4d(ctx, ggml.ops.ggml_l2_norm(ctx, in, hp.lilicorr_vector_eps), factor_dim, top_k, slots, n_blocks);
 
-    var anchor_out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(model.lilicorr_anchor_out_head.?, anchor_state), model.lilicorr_anchor_out_head_b);
-    anchor_out = llama.impl.llama_c.ggml_l2_norm(ctx, anchor_out, hp.lilicorr_vector_eps);
-    anchor_out = llama.impl.llama_c.ggml_reshape_3d(ctx, anchor_out, factor_dim, 1, n_blocks);
+    var anchor_out: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, b.buildLoraMm(model.lilicorr_anchor_out_head.?, anchor_state), model.lilicorr_anchor_out_head_b.?);
+    anchor_out = ggml.ops.ggml_l2_norm(ctx, anchor_out, hp.lilicorr_vector_eps);
+    anchor_out = ggml.ops.ggml_reshape_3d(ctx, anchor_out, factor_dim, 1, n_blocks);
 
-    const first_in: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_4d(ctx, in, factor_dim, top_k, 1, n_blocks, in.nb[1], in.nb[2], in.nb[3], 0));
-    const first_score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, first_in, llama.impl.llama_c.ggml_reshape_4d(ctx, anchor_out, factor_dim, 1, 1, n_blocks)), hp.lilicorr_logit_scale);
-    var scores: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_pad(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, first_score, top_k, 1, n_blocks), @intCast(top_k * top_k - top_k), 0, 0, 0);
+    const first_in: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_4d(ctx, in, factor_dim, top_k, 1, n_blocks, in.nb[1], in.nb[2], in.nb[3], 0));
+    const first_score: *ggml.types.ggml_tensor = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_mul_mat(ctx, first_in, ggml.ops.ggml_reshape_4d(ctx, anchor_out, factor_dim, 1, 1, n_blocks)), hp.lilicorr_logit_scale);
+    var scores: *ggml.types.ggml_tensor = ggml.ops.ggml_pad(ctx, ggml.ops.ggml_reshape_3d(ctx, first_score, top_k, 1, n_blocks), @intCast(top_k * top_k - top_k), 0, 0, 0);
     if (slots > 1) {
-        const next: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_4d(ctx, in, factor_dim, top_k, slots - 1, n_blocks, in.nb[1], in.nb[2], in.nb[3], in.nb[2]));
-        const previous: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_4d(ctx, out, factor_dim, top_k, slots - 1, n_blocks, out.nb[1], out.nb[2], out.nb[3], 0));
-        const score: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_mul_mat(ctx, next, previous), hp.lilicorr_logit_scale);
-        scores = llama.impl.llama_c.ggml_concat(ctx, scores, llama.impl.llama_c.ggml_reshape_3d(ctx, score, top_k * top_k, slots - 1, n_blocks), 1);
+        const next: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_4d(ctx, in, factor_dim, top_k, slots - 1, n_blocks, in.nb[1], in.nb[2], in.nb[3], in.nb[2]));
+        const previous: *ggml.types.ggml_tensor = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_4d(ctx, out, factor_dim, top_k, slots - 1, n_blocks, out.nb[1], out.nb[2], out.nb[3], 0));
+        const score: *ggml.types.ggml_tensor = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_mul_mat(ctx, next, previous), hp.lilicorr_logit_scale);
+        scores = ggml.ops.ggml_concat(ctx, scores, ggml.ops.ggml_reshape_3d(ctx, score, top_k * top_k, slots - 1, n_blocks), 1);
     }
 
-    const row: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_cast(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, cand_run, top_k, slots, n_blocks), llama.impl.llama_c.GGML_TYPE_F32), scores, 0);
-    var packed_: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_pad_ext(ctx, row, 0, @intCast(n_embd - row_used), 1, 0, 0, 0, 0, 0);
-    packed_ = llama.impl.llama_c.ggml_reshape_2d(ctx, packed_, n_embd, n_tokens);
+    const row: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, ggml.ops.ggml_cast(ctx, ggml.ops.ggml_reshape_3d(ctx, cand_run, top_k, slots, n_blocks), ggml.types.GGML_TYPE_F32), scores, 0);
+    var packed_: *ggml.types.ggml_tensor = ggml.ops.ggml_pad_ext(ctx, row, 0, @intCast(n_embd - row_used), 1, 0, 0, 0, 0, 0);
+    packed_ = ggml.ops.ggml_reshape_2d(ctx, packed_, n_embd, n_tokens);
     b.cb(packed_, "lilicorr_lattice", -1);
     res.t_h_nextn = packed_;
-    llama.impl.llama_c.ggml_build_forward_expand(b.gf, packed_);
+    ggml.graph.ggml_build_forward_expand(b.gf, packed_);
 }
 
 /// Ports the constructor of `llama_model_dflash`'s `graph_lilicorr`
@@ -300,19 +301,19 @@ pub fn buildGraphLilicorr(model: *const llama.model.Model, b: *const llama.graph
     // Only a full block per sequence has the anchors the scorer needs.
     const is_block = b.ubatch.embd_state != null and b.n_tokens == @as(i64, b.hparams.dflash_block_size) * @as(i64, b.ubatch.n_seqs_unq);
 
-    var inp_tokens: *llama.impl.llama_c.ggml_tensor = undefined;
-    var inp_anchor: ?*llama.impl.llama_c.ggml_tensor = null;
+    var inp_tokens: *ggml.types.ggml_tensor = undefined;
+    var inp_anchor: ?*ggml.types.ggml_tensor = null;
     if (is_block) {
-        inp_tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
-        llama.impl.llama_c.ggml_set_input(inp_tokens);
+        inp_tokens = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, b.n_tokens);
+        ggml.ops.ggml_set_input(inp_tokens);
         b.res.t_inp_tokens = inp_tokens;
 
         // inp_anchor passes the context features to the lattice scorer.
         const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch oom();
         inp.* = .{ .n_embd = b.n_embd, .n_embd_state = b.n_embd };
         inp.tokens = inp_tokens;
-        inp.h = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, b.n_embd, b.n_tokens);
-        llama.impl.llama_c.ggml_set_input(inp.h);
+        inp.h = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, b.n_embd, b.n_tokens);
+        ggml.ops.ggml_set_input(inp.h.?);
         inp_anchor = inp.h;
         _ = b.res.addInput(llama.graph.InpEmbdH, inp);
     } else {

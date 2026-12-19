@@ -42,6 +42,7 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
+const ggml = @import("ggml");
 
 /// Ports `LLAMA_QUANT_MAX_BUF_SIZE` (llama-quant.cpp:53 @1579b0254): the
 /// most tensor data kept in memory while quantizing one tensor.
@@ -51,12 +52,12 @@ fn oom() noreturn {
     mod.impl.abort("llama-quant.cpp", 0, "out of memory");
 }
 
-fn nameOf(t: *const mod.impl.llama_c.ggml_tensor) [:0]const u8 {
+fn nameOf(t: *const ggml.types.ggml_tensor) [:0]const u8 {
     return std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&t.name)), 0);
 }
 
-fn typeName(ty: mod.impl.llama_c.enum_ggml_type) [*:0]const u8 {
-    return mod.impl.llama_c.ggml_type_name(ty);
+fn typeName(ty: ggml.types.ggml_type) [*:0]const u8 {
+    return ggml.types.ggml_type_name(ty);
 }
 
 fn contains(haystack: []const u8, needle: []const u8) bool {
@@ -188,13 +189,13 @@ pub const Pattern = struct {
     /// The pattern's text, borrowed from the parameters.
     pattern: [*:0]const u8,
     re: mod.regex.Regex,
-    type: mod.impl.llama_c.enum_ggml_type,
+    type: ggml.types.ggml_type,
 };
 
 /// Ports `quantize_state_impl` (llama-quant.cpp:158 @1579b0254).
 pub const State = struct {
     model: *const mod.model.Model,
-    params: *const mod.impl.llama_c.llama_model_quantize_params,
+    params: *const mod.api.types.llama_model_quantize_params,
 
     n_attention_wv: c_int = 0,
     n_ffn_down: c_int = 0,
@@ -215,7 +216,7 @@ pub const State = struct {
     /// `tensorTypeOverrideFor`.
     tensor_type_patterns: std.ArrayList(Pattern) = .empty,
     /// The types `target_exclude` bars from the target search.
-    ignored_types: [mod.impl.llama_c.GGML_TYPE_COUNT]bool = @splat(false),
+    ignored_types: [ggml.types.GGML_TYPE_COUNT]bool = @splat(false),
     has_ignored_types: bool = false,
 
     /// Ports the constructor of `quantize_state_impl` (llama-quant.cpp:188
@@ -229,7 +230,7 @@ pub const State = struct {
     /// - `exc`: receives what is thrown.
     ///
     /// Return: the state; free it with `deinit`.
-    pub fn init(model: *const mod.model.Model, params: *const mod.impl.llama_c.llama_model_quantize_params, exc: *mod.impl.Exception) mod.impl.Thrown!State {
+    pub fn init(model: *const mod.model.Model, params: *const mod.api.types.llama_model_quantize_params, exc: *mod.impl.Exception) mod.impl.Thrown!State {
         var self: State = .{ .model = model, .params = params };
         errdefer self.deinit();
         if (params.tt_overrides != null) {
@@ -243,9 +244,9 @@ pub const State = struct {
 
         if (params.target_exclude != null) {
             var t = params.target_exclude;
-            while (t[0] != mod.impl.llama_c.GGML_TYPE_COUNT) : (t += 1) {
+            while (t[0] != ggml.types.GGML_TYPE_COUNT) : (t += 1) {
                 const v: c_int = @bitCast(t[0]);
-                if (v >= 0 and v < mod.impl.llama_c.GGML_TYPE_COUNT) {
+                if (v >= 0 and v < ggml.types.GGML_TYPE_COUNT) {
                     self.ignored_types[@intCast(v)] = true;
                     self.has_ignored_types = true;
                 }
@@ -266,7 +267,7 @@ pub const State = struct {
     /// - `t`: a type below `GGML_TYPE_COUNT`.
     ///
     /// Return: whether it is barred.
-    pub fn ignored(self: *const State, t: mod.impl.llama_c.enum_ggml_type) bool {
+    pub fn ignored(self: *const State, t: ggml.types.ggml_type) bool {
         return self.ignored_types[@intCast(t)];
     }
 };
@@ -280,8 +281,8 @@ pub const State = struct {
 /// - `exc`: receives a search's `regex_error`.
 ///
 /// Return: the override, or `GGML_TYPE_COUNT` when there is none.
-pub fn tensorTypeOverrideFor(qs: *const State, tensor_name: []const u8, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
-    if (qs.tensor_type_patterns.items.len == 0) return mod.impl.llama_c.GGML_TYPE_COUNT;
+pub fn tensorTypeOverrideFor(qs: *const State, tensor_name: []const u8, exc: *mod.impl.Exception) mod.impl.Thrown!ggml.types.ggml_type {
+    if (qs.tensor_type_patterns.items.len == 0) return ggml.types.GGML_TYPE_COUNT;
 
     for (qs.tensor_type_patterns.items) |*p| {
         var m = mod.regex.Match.init();
@@ -289,13 +290,13 @@ pub fn tensorTypeOverrideFor(qs: *const State, tensor_name: []const u8, exc: *mo
         if (p.re.trySearch(tensor_name, &m) catch |e| return exc.throw(.runtime_error, "{s}", .{mod.regex.errorText(e)})) return p.type;
     }
 
-    return mod.impl.llama_c.GGML_TYPE_COUNT;
+    return ggml.types.GGML_TYPE_COUNT;
 }
 
 /// Mirrors `tensor_metadata` (llama-quant.cpp:220 @1579b0254).
 const Metadata = struct {
     name: [:0]u8 = undefined,
-    target_type: mod.impl.llama_c.enum_ggml_type = 0,
+    target_type: ggml.types.ggml_type = 0,
     category: Category = .other,
     remapped_imatrix_name: []u8 = &[_]u8{},
     allows_quantization: bool = false,
@@ -407,7 +408,7 @@ pub fn remapImatrix(re: *const mod.regex.Regex, orig_name: [:0]const u8, mapped:
                 return std.fmt.allocPrint(std.heap.c_allocator, "{s}{d}{s}", .{ orig_name[0..pos], k, orig_name[pos + len ..] }) catch oom();
             }
         }
-        mod.impl.llama_c.ggml_abort("llama-quant.cpp", 98, "\n%s: imatrix mapping error for %s\n", "remap_imatrix", orig_name.ptr);
+        ggml.runtime.ggml_abort("llama-quant.cpp", 98, "\n%s: imatrix mapping error for %s\n", "remap_imatrix", orig_name.ptr);
     }
 
     return std.heap.c_allocator.dupe(u8, orig_name) catch oom();
@@ -419,13 +420,13 @@ pub fn remapImatrix(re: *const mod.regex.Regex, orig_name: [:0]const u8, mapped:
 /// Ports `llama_tensor_dequantize_impl` (llama-quant.cpp:230 @1579b0254):
 /// `nelements` of `type` at `data` as f32 in `f32_output`, split across
 /// `nthread` threads.
-fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_output: [*]f32, nelements: usize, nthread: c_int, exc: *mod.impl.Exception) mod.impl.Thrown!void {
-    const qtype = mod.impl.llama_c.ggml_get_type_traits(ty);
-    if (mod.impl.llama_c.ggml_is_quantized(ty) or mod.impl.llama_c.ggml_needs_scale(ty)) {
+fn dequantize(ty: ggml.types.ggml_type, data: *const anyopaque, f32_output: [*]f32, nelements: usize, nthread: c_int, exc: *mod.impl.Exception) mod.impl.Thrown!void {
+    const qtype = ggml.types.ggml_get_type_traits(ty);
+    if (ggml.types.ggml_is_quantized(ty) or ggml.types.ggml_needs_scale(ty)) {
         if (qtype.*.to_float == null) {
             return exc.throw(.runtime_error, "type {s} unsupported for integer quantization: no dequantization available", .{typeName(ty)});
         }
-    } else if (ty != mod.impl.llama_c.GGML_TYPE_F16 and ty != mod.impl.llama_c.GGML_TYPE_BF16) {
+    } else if (ty != ggml.types.GGML_TYPE_F16 and ty != ggml.types.GGML_TYPE_BF16) {
         return exc.throw(.runtime_error, "cannot dequantize/convert tensor type {s}", .{typeName(ty)});
     }
 
@@ -434,11 +435,11 @@ fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_o
         return;
     }
 
-    const block_size: usize = if (ty == mod.impl.llama_c.GGML_TYPE_F16 or ty == mod.impl.llama_c.GGML_TYPE_BF16)
+    const block_size: usize = if (ty == ggml.types.GGML_TYPE_F16 or ty == ggml.types.GGML_TYPE_BF16)
         1
     else
-        @intCast(mod.impl.llama_c.ggml_blck_size(ty));
-    const block_size_bytes = mod.impl.llama_c.ggml_type_size(ty);
+        @intCast(ggml.types.ggml_blck_size(ty));
+    const block_size_bytes = ggml.types.ggml_type_size(ty);
 
     mod.impl.assert(nelements % block_size == 0, "llama-quant.cpp", 261, "nelements % block_size == 0");
     const nt: usize = @intCast(nthread);
@@ -468,11 +469,11 @@ fn dequantize(ty: mod.impl.llama_c.enum_ggml_type, data: *const anyopaque, f32_o
 
 /// The `compute` lambda of `llama_tensor_dequantize_impl`
 /// (llama-quant.cpp:230 @1579b0254).
-fn convertRun(ty: mod.impl.llama_c.enum_ggml_type, to_float: mod.impl.llama_c.ggml_to_float_t, inbuf: [*]const u8, outbuf: [*]f32, nels: i64) void {
-    if (ty == mod.impl.llama_c.GGML_TYPE_F16) {
-        mod.impl.llama_c.ggml_fp16_to_fp32_row(@ptrCast(@alignCast(inbuf)), outbuf, nels);
-    } else if (ty == mod.impl.llama_c.GGML_TYPE_BF16) {
-        mod.impl.llama_c.ggml_bf16_to_fp32_row(@ptrCast(@alignCast(inbuf)), outbuf, nels);
+fn convertRun(ty: ggml.types.ggml_type, to_float: ggml.types.ggml_to_float_t, inbuf: [*]const u8, outbuf: [*]f32, nels: i64) void {
+    if (ty == ggml.types.GGML_TYPE_F16) {
+        ggml.runtime.ggml_fp16_to_fp32_row(@ptrCast(@alignCast(inbuf)), outbuf, nels);
+    } else if (ty == ggml.types.GGML_TYPE_BF16) {
+        ggml.runtime.ggml_bf16_to_fp32_row(@ptrCast(@alignCast(inbuf)), outbuf, nels);
     } else {
         to_float.?(inbuf, outbuf, nels);
     }
@@ -489,11 +490,11 @@ fn convertRun(ty: mod.impl.llama_c.enum_ggml_type, to_float: mod.impl.llama_c.gg
 /// - `tensor`: the tensor.
 ///
 /// Return: whether the tensor may be quantized.
-pub fn tensorAllowsQuantization(params: *const mod.impl.llama_c.llama_model_quantize_params, a: mod.arch_table.Arch, tensor: *const mod.impl.llama_c.ggml_tensor) bool {
+pub fn tensorAllowsQuantization(params: *const mod.api.types.llama_model_quantize_params, a: mod.arch_table.Arch, tensor: *const ggml.types.ggml_tensor) bool {
     if (params.only_copy) return false;
 
     // Only 2D+ tensors (matrices, experts, conv kernels).
-    if (mod.impl.llama_c.ggml_n_dims(tensor) < 2) return false;
+    if (ggml.types.ggml_n_dims(tensor) < 2) return false;
 
     const name = nameOf(tensor);
 
@@ -640,29 +641,29 @@ pub fn tensorAllowsQuantization(params: *const mod.impl.llama_c.llama_model_quan
 ///
 /// Return: the substitute, or `GGML_TYPE_COUNT` for a 32-block type, which
 /// has nothing smaller to demote to.
-pub fn fallbackTypeFor(target_type: mod.impl.llama_c.enum_ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
+pub fn fallbackTypeFor(target_type: ggml.types.ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!ggml.types.ggml_type {
     return switch (target_type) {
         // Block size 256 on the left, 32 on the right.
-        mod.impl.llama_c.GGML_TYPE_IQ1_S,
-        mod.impl.llama_c.GGML_TYPE_IQ1_M,
-        mod.impl.llama_c.GGML_TYPE_IQ2_XXS,
-        mod.impl.llama_c.GGML_TYPE_IQ2_XS,
-        mod.impl.llama_c.GGML_TYPE_IQ2_S,
-        mod.impl.llama_c.GGML_TYPE_IQ3_XXS,
-        mod.impl.llama_c.GGML_TYPE_IQ3_S,
-        mod.impl.llama_c.GGML_TYPE_IQ4_XS,
-        => mod.impl.llama_c.GGML_TYPE_IQ4_NL,
-        mod.impl.llama_c.GGML_TYPE_Q2_0,
-        mod.impl.llama_c.GGML_TYPE_Q2_K,
-        mod.impl.llama_c.GGML_TYPE_Q3_K,
-        mod.impl.llama_c.GGML_TYPE_TQ1_0,
-        mod.impl.llama_c.GGML_TYPE_TQ2_0,
-        => mod.impl.llama_c.GGML_TYPE_Q4_0,
-        mod.impl.llama_c.GGML_TYPE_Q4_K => mod.impl.llama_c.GGML_TYPE_Q5_0,
-        mod.impl.llama_c.GGML_TYPE_Q5_K => mod.impl.llama_c.GGML_TYPE_Q5_1,
-        mod.impl.llama_c.GGML_TYPE_Q6_K => mod.impl.llama_c.GGML_TYPE_Q8_0,
-        else => if (mod.impl.llama_c.ggml_blck_size(target_type) <= 32)
-            mod.impl.llama_c.GGML_TYPE_COUNT
+        ggml.types.GGML_TYPE_IQ1_S,
+        ggml.types.GGML_TYPE_IQ1_M,
+        ggml.types.GGML_TYPE_IQ2_XXS,
+        ggml.types.GGML_TYPE_IQ2_XS,
+        ggml.types.GGML_TYPE_IQ2_S,
+        ggml.types.GGML_TYPE_IQ3_XXS,
+        ggml.types.GGML_TYPE_IQ3_S,
+        ggml.types.GGML_TYPE_IQ4_XS,
+        => ggml.types.GGML_TYPE_IQ4_NL,
+        ggml.types.GGML_TYPE_Q2_0,
+        ggml.types.GGML_TYPE_Q2_K,
+        ggml.types.GGML_TYPE_Q3_K,
+        ggml.types.GGML_TYPE_TQ1_0,
+        ggml.types.GGML_TYPE_TQ2_0,
+        => ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_K => ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_K => ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q6_K => ggml.types.GGML_TYPE_Q8_0,
+        else => if (ggml.types.ggml_blck_size(target_type) <= 32)
+            ggml.types.GGML_TYPE_COUNT
         else
             exc.throw(.runtime_error, "no tensor type fallback is defined for type {s}", .{typeName(target_type)}),
     };
@@ -679,9 +680,9 @@ pub fn fallbackTypeFor(target_type: mod.impl.llama_c.enum_ggml_type, exc: *mod.i
 /// - `exc`: receives what `fallbackTypeFor` throws.
 ///
 /// Return: the type to write.
-pub fn typeFallback(qs: *State, t: *const mod.impl.llama_c.ggml_tensor, target_type: mod.impl.llama_c.enum_ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
+pub fn typeFallback(qs: *State, t: *const ggml.types.ggml_tensor, target_type: ggml.types.ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!ggml.types.ggml_type {
     const ncols = t.ne[0];
-    const qk_k = mod.impl.llama_c.ggml_blck_size(target_type);
+    const qk_k = ggml.types.ggml_blck_size(target_type);
     // This tensor's shape is compatible with this quant.
     if (@rem(ncols, qk_k) == 0) return target_type;
     qs.n_fallback += 1;
@@ -690,11 +691,11 @@ pub fn typeFallback(qs: *State, t: *const mod.impl.llama_c.ggml_tensor, target_t
     });
 
     var fallback_type = try fallbackTypeFor(target_type, exc);
-    if (fallback_type == mod.impl.llama_c.GGML_TYPE_COUNT or @rem(ncols, mod.impl.llama_c.ggml_blck_size(fallback_type)) != 0) {
+    if (fallback_type == ggml.types.GGML_TYPE_COUNT or @rem(ncols, ggml.types.ggml_blck_size(fallback_type)) != 0) {
         // The substitute does not fit either: most likely the first
         // dimension is not divisible by 32.
         mod.impl.logWarn("(WARNING: must use F16 due to unusual shape) ", .{});
-        fallback_type = mod.impl.llama_c.GGML_TYPE_F16;
+        fallback_type = ggml.types.GGML_TYPE_F16;
     }
     mod.impl.logWarn("-> falling back to %7s\n", .{typeName(fallback_type)});
 
@@ -730,13 +731,13 @@ fn layerInfo(n_expert: c_int, i_layer_in: c_int, n_layer: c_int, name: [:0]const
 }
 
 /// Ports `bits_per_weight` (llama-quant.cpp:512 @1579b0254).
-fn bitsPerWeight(t: mod.impl.llama_c.enum_ggml_type) f64 {
-    return 8.0 * @as(f64, @floatFromInt(mod.impl.llama_c.ggml_type_size(t))) / @as(f64, @floatFromInt(mod.impl.llama_c.ggml_blck_size(t)));
+fn bitsPerWeight(t: ggml.types.ggml_type) f64 {
+    return 8.0 * @as(f64, @floatFromInt(ggml.types.ggml_type_size(t))) / @as(f64, @floatFromInt(ggml.types.ggml_blck_size(t)));
 }
 
 /// Ports `llama_tensor_get_type_impl` (llama-quant.cpp:517 @1579b0254): the
 /// standard mixture for a file type, by category, layer and architecture.
-fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor: *const mod.impl.llama_c.ggml_tensor, ftype: mod.impl.llama_c.enum_llama_ftype, category: Category, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
+fn getTypeImpl(qs: *State, new_type_in: ggml.types.ggml_type, tensor: *const ggml.types.ggml_tensor, ftype: mod.api.types.llama_ftype, category: Category, exc: *mod.impl.Exception) mod.impl.Thrown!ggml.types.ggml_type {
     var new_type = new_type_in;
     const name = nameOf(tensor);
     const a = qs.model.arch;
@@ -745,7 +746,7 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
     const n_expert: c_int = @max(1, @as(c_int, @bitCast(hp.n_expert)));
 
     const F = struct {
-        fn in(f: mod.impl.llama_c.enum_llama_ftype, comptime list: anytype) bool {
+        fn in(f: mod.api.types.llama_ftype, comptime list: anytype) bool {
             inline for (list) |x| if (f == x) return true;
             return false;
         }
@@ -754,8 +755,8 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
     // GLM5-Next keeps these at Q8_0 or above by default.
     if (a == .glm5_next and (contains(name, "attn_q_a") or contains(name, "attn_q_b") or contains(name, "nextn.eh_proj"))) {
         switch (new_type) {
-            mod.impl.llama_c.GGML_TYPE_F32, mod.impl.llama_c.GGML_TYPE_BF16, mod.impl.llama_c.GGML_TYPE_F16 => {},
-            else => return mod.impl.llama_c.GGML_TYPE_Q8_0,
+            ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_F16 => {},
+            else => return ggml.types.GGML_TYPE_Q8_0,
         }
     }
 
@@ -763,7 +764,7 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
     // MLA latent projections keep their source precision (quantizing them
     // costs +5.8% mean KL in Q8_0 for 44 MB). --pure and --tensor-type
     // bypass this, as they do the floors.
-    if (a == .raon1_mini and (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q6_K or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q8_0) and
+    if (a == .raon1_mini and (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q6_K or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q8_0) and
         (contains(name, "attn_kv_a_mqa.weight") or contains(name, "attn_k_b.weight") or contains(name, "attn_v_b.weight")))
     {
         return tensor.type;
@@ -775,230 +776,230 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
     // Widening the guard is likely a win there too, but it changes their
     // files, so it wants a perplexity comparison per architecture first.
     if (a == .muse_spark and (category == .ffn_latent or category == .attention_gate)) {
-        if (mod.impl.llama_c.ggml_is_quantized(new_type) and bitsPerWeight(new_type) < bitsPerWeight(mod.impl.llama_c.GGML_TYPE_Q8_0)) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q8_0;
+        if (ggml.types.ggml_is_quantized(new_type) and bitsPerWeight(new_type) < bitsPerWeight(ggml.types.GGML_TYPE_Q8_0)) {
+            new_type = ggml.types.GGML_TYPE_Q8_0;
         }
     }
 
     if (category == .output or (qs.has_tied_embeddings and category == .token_embd)) {
         // Tied embeddings take the output tensor's quantization.
-        if (qs.params.output_tensor_type < mod.impl.llama_c.GGML_TYPE_COUNT) {
+        if (qs.params.output_tensor_type < ggml.types.GGML_TYPE_COUNT) {
             new_type = qs.params.output_tensor_type;
         } else {
             const nx = tensor.ne[0];
-            const qk_k = mod.impl.llama_c.ggml_blck_size(new_type);
+            const qk_k = ggml.types.ggml_blck_size(new_type);
 
-            if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_MXFP4_MOE) {
-                new_type = mod.impl.llama_c.GGML_TYPE_Q8_0;
+            if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_MXFP4_MOE) {
+                new_type = ggml.types.GGML_TYPE_Q8_0;
             } else if (a == .falcon or @rem(nx, qk_k) != 0) {
-                new_type = mod.impl.llama_c.GGML_TYPE_Q8_0;
+                new_type = ggml.types.GGML_TYPE_Q8_0;
             } else if (F.in(ftype, .{
-                mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XXS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS,
-                mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_S,   mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S,  mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_M,
-                mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_M,
+                mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XXS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS,
+                mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_S,   mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_S,  mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_M,
+                mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_M,
             })) {
-                new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
-            } else if (new_type != mod.impl.llama_c.GGML_TYPE_Q8_0) {
-                new_type = mod.impl.llama_c.GGML_TYPE_Q6_K;
+                new_type = ggml.types.GGML_TYPE_Q5_K;
+            } else if (new_type != ggml.types.GGML_TYPE_Q8_0) {
+                new_type = ggml.types.GGML_TYPE_Q6_K;
             }
         }
-    } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_MXFP4_MOE) {
+    } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_MXFP4_MOE) {
         // MoE tensors to MXFP4, the rest to Q8_0.
         if (isExpert(name)) {
-            new_type = mod.impl.llama_c.GGML_TYPE_MXFP4;
+            new_type = ggml.types.GGML_TYPE_MXFP4;
         } else {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q8_0;
+            new_type = ggml.types.GGML_TYPE_Q8_0;
         }
     } else if (category == .token_embd) {
-        if (qs.params.token_embedding_type < mod.impl.llama_c.GGML_TYPE_COUNT) {
+        if (qs.params.token_embedding_type < ggml.types.GGML_TYPE_COUNT) {
             new_type = qs.params.token_embedding_type;
         } else {
-            if (F.in(ftype, .{ mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XXS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_M })) {
-                new_type = mod.impl.llama_c.GGML_TYPE_Q2_K;
-            } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_M) {
-                new_type = mod.impl.llama_c.GGML_TYPE_IQ3_S;
-            } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
-                new_type = mod.impl.llama_c.GGML_TYPE_IQ3_S;
-            } else if (F.in(ftype, .{ mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_TQ1_0, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_TQ2_0, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_0 })) {
-                new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
+            if (F.in(ftype, .{ mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XXS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_S, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_M })) {
+                new_type = ggml.types.GGML_TYPE_Q2_K;
+            } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_S or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_M) {
+                new_type = ggml.types.GGML_TYPE_IQ3_S;
+            } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
+                new_type = ggml.types.GGML_TYPE_IQ3_S;
+            } else if (F.in(ftype, .{ mod.api.types.LLAMA_FTYPE_MOSTLY_TQ1_0, mod.api.types.LLAMA_FTYPE_MOSTLY_TQ2_0, mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_0 })) {
+                new_type = ggml.types.GGML_TYPE_Q4_K;
             }
         }
     } else if (F.in(ftype, .{
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XXS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_S,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S,   mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_M,  mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_M,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XXS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_S,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_S,   mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_M,  mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_M,
     })) {
-        const is_s_or_m = ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_M;
+        const is_s_or_m = ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_S or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_M;
         if (categoryIsAttnV(category)) {
             if (hp.nGqa(0) >= 4 or hp.n_expert >= 4) {
-                new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
+                new_type = ggml.types.GGML_TYPE_Q4_K;
             } else {
-                new_type = if (is_s_or_m) mod.impl.llama_c.GGML_TYPE_IQ3_S else mod.impl.llama_c.GGML_TYPE_Q2_K;
+                new_type = if (is_s_or_m) ggml.types.GGML_TYPE_IQ3_S else ggml.types.GGML_TYPE_Q2_K;
             }
             qs.i_attention_wv += 1;
         } else if (hp.n_expert == 8 and category == .attention_k) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
+            new_type = ggml.types.GGML_TYPE_Q4_K;
         } else if (category == .ffn_down) {
             if (qs.i_ffn_down < @divTrunc(qs.n_ffn_down, 8)) {
-                new_type = if (is_s_or_m) mod.impl.llama_c.GGML_TYPE_IQ3_S else mod.impl.llama_c.GGML_TYPE_Q2_K;
+                new_type = if (is_s_or_m) ggml.types.GGML_TYPE_IQ3_S else ggml.types.GGML_TYPE_Q2_K;
             }
             qs.i_ffn_down += 1;
         } else if (category == .attention_output) {
             if (hp.n_expert == 8) {
-                new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
+                new_type = ggml.types.GGML_TYPE_Q5_K;
             } else {
-                if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_S or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_M) {
-                    new_type = mod.impl.llama_c.GGML_TYPE_IQ2_XXS;
+                if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_S or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_M) {
+                    new_type = ggml.types.GGML_TYPE_IQ2_XXS;
                 } else if (is_s_or_m) {
-                    new_type = mod.impl.llama_c.GGML_TYPE_IQ3_S;
+                    new_type = ggml.types.GGML_TYPE_IQ3_S;
                 }
             }
         }
     } else if (categoryIsAttnV(category)) {
-        if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K) {
-            new_type = if (hp.nGqa(0) >= 4) mod.impl.llama_c.GGML_TYPE_Q4_K else mod.impl.llama_c.GGML_TYPE_Q3_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K_S and hp.nGqa(0) >= 4) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
-            new_type = if (hp.nGqa(0) >= 4) mod.impl.llama_c.GGML_TYPE_Q4_K else if (!qs.has_imatrix) mod.impl.llama_c.GGML_TYPE_IQ3_S else mod.impl.llama_c.GGML_TYPE_IQ3_XXS;
-        } else if ((ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_S) and hp.nGqa(0) >= 4) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M) {
-            new_type = if (qs.i_attention_wv < 2) mod.impl.llama_c.GGML_TYPE_Q5_K else mod.impl.llama_c.GGML_TYPE_Q4_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
-        } else if ((ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_NL or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_XS) and hp.nGqa(0) >= 4) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
-        } else if ((ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_M) and
+        if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K) {
+            new_type = if (hp.nGqa(0) >= 4) ggml.types.GGML_TYPE_Q4_K else ggml.types.GGML_TYPE_Q3_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K_S and hp.nGqa(0) >= 4) {
+            new_type = ggml.types.GGML_TYPE_Q4_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
+            new_type = if (hp.nGqa(0) >= 4) ggml.types.GGML_TYPE_Q4_K else if (!qs.has_imatrix) ggml.types.GGML_TYPE_IQ3_S else ggml.types.GGML_TYPE_IQ3_XXS;
+        } else if ((ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_S) and hp.nGqa(0) >= 4) {
+            new_type = ggml.types.GGML_TYPE_Q4_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M) {
+            new_type = ggml.types.GGML_TYPE_Q4_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M) {
+            new_type = if (qs.i_attention_wv < 2) ggml.types.GGML_TYPE_Q5_K else ggml.types.GGML_TYPE_Q4_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_L) {
+            new_type = ggml.types.GGML_TYPE_Q5_K;
+        } else if ((ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_NL or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_XS) and hp.nGqa(0) >= 4) {
+            new_type = ggml.types.GGML_TYPE_Q5_K;
+        } else if ((ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_M) and
             useMoreBits(qs.i_attention_wv, qs.n_attention_wv))
         {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q6_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_S and qs.i_attention_wv < 4) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
+            new_type = ggml.types.GGML_TYPE_Q6_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_S and qs.i_attention_wv < 4) {
+            new_type = ggml.types.GGML_TYPE_Q5_K;
         }
         if (qs.model.type == .@"70b") {
             // Eight heads share attn_v in the 70B model, so it is 8x
             // smaller than attn_q: more bits cost almost nothing.
-            if (new_type == mod.impl.llama_c.GGML_TYPE_Q3_K or new_type == mod.impl.llama_c.GGML_TYPE_Q4_K) new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
+            if (new_type == ggml.types.GGML_TYPE_Q3_K or new_type == ggml.types.GGML_TYPE_Q4_K) new_type = ggml.types.GGML_TYPE_Q5_K;
         }
         if (hp.n_expert == 8) {
             // For the 8-expert model, Q8_0 trades just ~128MB.
-            new_type = mod.impl.llama_c.GGML_TYPE_Q8_0;
+            new_type = ggml.types.GGML_TYPE_Q8_0;
         }
         qs.i_attention_wv += 1;
     } else if (category == .attention_k) {
         if (hp.n_expert == 8) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q8_0;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS) {
-            new_type = mod.impl.llama_c.GGML_TYPE_IQ3_XXS;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
-            new_type = mod.impl.llama_c.GGML_TYPE_IQ2_S;
+            new_type = ggml.types.GGML_TYPE_Q8_0;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS) {
+            new_type = ggml.types.GGML_TYPE_IQ3_XXS;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
+            new_type = ggml.types.GGML_TYPE_IQ2_S;
         }
     } else if (category == .attention_q) {
-        if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS) {
-            new_type = mod.impl.llama_c.GGML_TYPE_IQ3_XXS;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
-            new_type = mod.impl.llama_c.GGML_TYPE_IQ2_S;
+        if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS) {
+            new_type = ggml.types.GGML_TYPE_IQ3_XXS;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
+            new_type = ggml.types.GGML_TYPE_IQ2_S;
         }
     } else if (category == .ffn_down) {
         const info = try layerInfo(n_expert, qs.i_ffn_down, qs.n_ffn_down, name, exc);
         const i_layer = info[0];
         const n_layer = info[1];
-        if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q3_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K_S) {
-            if (i_layer < @divTrunc(n_layer, 8)) new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS and !qs.has_imatrix) {
-            new_type = if (i_layer < @divTrunc(n_layer, 8)) mod.impl.llama_c.GGML_TYPE_Q4_K else mod.impl.llama_c.GGML_TYPE_Q3_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M) {
+        if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K) {
+            new_type = ggml.types.GGML_TYPE_Q3_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K_S) {
+            if (i_layer < @divTrunc(n_layer, 8)) new_type = ggml.types.GGML_TYPE_Q4_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS and !qs.has_imatrix) {
+            new_type = if (i_layer < @divTrunc(n_layer, 8)) ggml.types.GGML_TYPE_Q4_K else ggml.types.GGML_TYPE_Q3_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M) {
             new_type = if (i_layer < @divTrunc(n_layer, 16))
-                mod.impl.llama_c.GGML_TYPE_Q5_K
+                ggml.types.GGML_TYPE_Q5_K
             else if (a != .falcon or useMoreBits(i_layer, n_layer))
-                mod.impl.llama_c.GGML_TYPE_Q4_K
+                ggml.types.GGML_TYPE_Q4_K
             else
-                mod.impl.llama_c.GGML_TYPE_Q3_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M and (i_layer < @divTrunc(n_layer, 8) or
+                ggml.types.GGML_TYPE_Q3_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M and (i_layer < @divTrunc(n_layer, 8) or
             (hp.n_expert == 8 and useMoreBits(i_layer, n_layer))))
         {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L) {
-            new_type = if (a == .falcon) mod.impl.llama_c.GGML_TYPE_Q4_K else mod.impl.llama_c.GGML_TYPE_Q5_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M) {
+            new_type = ggml.types.GGML_TYPE_Q4_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_L) {
+            new_type = if (a == .falcon) ggml.types.GGML_TYPE_Q4_K else ggml.types.GGML_TYPE_Q5_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M) {
             if (a == .falcon) {
                 new_type = if (i_layer < @divTrunc(n_layer, 16))
-                    mod.impl.llama_c.GGML_TYPE_Q6_K
+                    ggml.types.GGML_TYPE_Q6_K
                 else if (useMoreBits(i_layer, n_layer))
-                    mod.impl.llama_c.GGML_TYPE_Q5_K
+                    ggml.types.GGML_TYPE_Q5_K
                 else
-                    mod.impl.llama_c.GGML_TYPE_Q4_K;
+                    ggml.types.GGML_TYPE_Q4_K;
             } else {
-                if (useMoreBits(i_layer, n_layer)) new_type = mod.impl.llama_c.GGML_TYPE_Q6_K;
+                if (useMoreBits(i_layer, n_layer)) new_type = ggml.types.GGML_TYPE_Q6_K;
             }
         } else if (i_layer < @divTrunc(n_layer, 8) and
-            (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_NL or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_XS) and !qs.has_imatrix)
+            (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_NL or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_XS) and !qs.has_imatrix)
         {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_M and useMoreBits(i_layer, n_layer)) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q6_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_S and a != .falcon and i_layer < @divTrunc(n_layer, 8)) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
-        } else if ((ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_0 or ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_0) and
+            new_type = ggml.types.GGML_TYPE_Q5_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_M and useMoreBits(i_layer, n_layer)) {
+            new_type = ggml.types.GGML_TYPE_Q6_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_S and a != .falcon and i_layer < @divTrunc(n_layer, 8)) {
+            new_type = ggml.types.GGML_TYPE_Q5_K;
+        } else if ((ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_0 or ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_0) and
             qs.has_imatrix and i_layer < @divTrunc(n_layer, 8))
         {
             // Guard the first ffn_down layers, only with an imatrix.
-            new_type = if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_0) mod.impl.llama_c.GGML_TYPE_Q4_1 else mod.impl.llama_c.GGML_TYPE_Q5_1;
+            new_type = if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_0) ggml.types.GGML_TYPE_Q4_1 else ggml.types.GGML_TYPE_Q5_1;
         }
         qs.i_ffn_down += 1;
     } else if (category == .attention_output) {
         if (a != .falcon) {
             if (hp.n_expert == 8) {
                 if (F.in(ftype, .{
-                    mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K,   mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS,
-                    mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_NL,
-                    mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_S,
-                    mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M,  mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_XS,
+                    mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K,   mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS,
+                    mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_NL,
+                    mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_S,
+                    mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M,  mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_XS,
                 })) {
-                    new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
+                    new_type = ggml.types.GGML_TYPE_Q5_K;
                 }
             } else {
-                if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K) {
-                    new_type = mod.impl.llama_c.GGML_TYPE_Q3_K;
-                } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
-                    new_type = mod.impl.llama_c.GGML_TYPE_IQ3_S;
-                } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M) {
-                    new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
-                } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L) {
-                    new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
-                } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M) {
-                    new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
+                if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K) {
+                    new_type = ggml.types.GGML_TYPE_Q3_K;
+                } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS) {
+                    new_type = ggml.types.GGML_TYPE_IQ3_S;
+                } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M) {
+                    new_type = ggml.types.GGML_TYPE_Q4_K;
+                } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_L) {
+                    new_type = ggml.types.GGML_TYPE_Q5_K;
+                } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M) {
+                    new_type = ggml.types.GGML_TYPE_Q4_K;
                 }
             }
         } else {
-            if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L) new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
+            if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_L) new_type = ggml.types.GGML_TYPE_Q4_K;
         }
     } else if (category == .attention_qkv) {
-        if (F.in(ftype, .{ mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M })) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q4_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q5_K;
-        } else if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_M) {
-            new_type = mod.impl.llama_c.GGML_TYPE_Q6_K;
+        if (F.in(ftype, .{ mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M, mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_L, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M })) {
+            new_type = ggml.types.GGML_TYPE_Q4_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M) {
+            new_type = ggml.types.GGML_TYPE_Q5_K;
+        } else if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_M) {
+            new_type = ggml.types.GGML_TYPE_Q6_K;
         }
     } else if (category == .ffn_gate) {
         const info = try layerInfo(n_expert, qs.i_ffn_gate, qs.n_ffn_gate, name, exc);
         const i_layer = info[0];
         const n_layer = info[1];
-        if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS and (i_layer >= @divTrunc(n_layer, 8) and i_layer < @divTrunc(7 * n_layer, 8))) {
-            new_type = mod.impl.llama_c.GGML_TYPE_IQ3_XXS;
+        if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS and (i_layer >= @divTrunc(n_layer, 8) and i_layer < @divTrunc(7 * n_layer, 8))) {
+            new_type = ggml.types.GGML_TYPE_IQ3_XXS;
         }
         qs.i_ffn_gate += 1;
     } else if (category == .ffn_up) {
         const info = try layerInfo(n_expert, qs.i_ffn_up, qs.n_ffn_up, name, exc);
         const i_layer = info[0];
         const n_layer = info[1];
-        if (ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS and (i_layer >= @divTrunc(n_layer, 8) and i_layer < @divTrunc(7 * n_layer, 8))) {
-            new_type = mod.impl.llama_c.GGML_TYPE_IQ3_XXS;
+        if (ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS and (i_layer >= @divTrunc(n_layer, 8) and i_layer < @divTrunc(7 * n_layer, 8))) {
+            new_type = ggml.types.GGML_TYPE_IQ3_XXS;
         }
         qs.i_ffn_up += 1;
     }
@@ -1007,36 +1008,36 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
     // carry most of the low-bit loss, attn_output and attn_gate most of all.
     // Only raised to a floor, after the counters above moved, so the rest of
     // the mixture does not change.
-    if (a == .raon1_mini and mod.impl.llama_c.ggml_is_quantized(new_type)) {
+    if (a == .raon1_mini and ggml.types.ggml_is_quantized(new_type)) {
         const k_4_5 = F.in(ftype, .{
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_M,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_M,
         });
         // IQ4_XS/NL and the 1-3 bit K and IQ mixtures (not Q2_0, TQ1_0,
         // TQ2_0 or Q1_0).
         const low = F.in(ftype, .{
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_NL,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_S,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M,  mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XXS,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_M,  mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_S,
-            mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_M,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_XS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_NL,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_L, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_S,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M,  mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XXS,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XS, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_S,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_M,  mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_S,
+            mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_M,
         });
-        var floor_type: mod.impl.llama_c.enum_ggml_type = mod.impl.llama_c.GGML_TYPE_COUNT;
+        var floor_type: ggml.types.ggml_type = ggml.types.GGML_TYPE_COUNT;
         if (category == .attention_output or category == .attention_gate) {
-            floor_type = if (k_4_5) mod.impl.llama_c.GGML_TYPE_Q8_0 else if (low) mod.impl.llama_c.GGML_TYPE_Q6_K else mod.impl.llama_c.GGML_TYPE_COUNT;
+            floor_type = if (k_4_5) ggml.types.GGML_TYPE_Q8_0 else if (low) ggml.types.GGML_TYPE_Q6_K else ggml.types.GGML_TYPE_COUNT;
         } else if (contains(name, "attn_q_a.weight") or contains(name, "attn_q_b.weight") or
             contains(name, "attn_k_b.weight") or contains(name, "attn_kv_a_mqa.weight") or
             contains(name, "attn_v_b.weight") or contains(name, "_shexp.weight"))
         {
-            floor_type = if (k_4_5 or low) mod.impl.llama_c.GGML_TYPE_Q6_K else mod.impl.llama_c.GGML_TYPE_COUNT;
+            floor_type = if (k_4_5 or low) ggml.types.GGML_TYPE_Q6_K else ggml.types.GGML_TYPE_COUNT;
         } else if (category == .attention_q or category == .attention_k or category == .attention_v or contains(name, "ssm_g.weight")) {
-            floor_type = if (k_4_5) mod.impl.llama_c.GGML_TYPE_Q6_K else mod.impl.llama_c.GGML_TYPE_COUNT;
+            floor_type = if (k_4_5) ggml.types.GGML_TYPE_Q6_K else ggml.types.GGML_TYPE_COUNT;
         }
-        if (floor_type != mod.impl.llama_c.GGML_TYPE_COUNT and bitsPerWeight(new_type) < bitsPerWeight(floor_type)) {
+        if (floor_type != ggml.types.GGML_TYPE_COUNT and bitsPerWeight(new_type) < bitsPerWeight(floor_type)) {
             new_type = floor_type;
         }
     }
@@ -1048,25 +1049,25 @@ fn getTypeImpl(qs: *State, new_type_in: mod.impl.llama_c.enum_ggml_type, tensor:
 /// a tensor is written as -- the user's overrides, else the mixture, then
 /// the fallback for its shape. With a size or bpw target every tensor keeps
 /// its type here; `target_bpw_type` chooses later.
-fn getType(qs: *State, params: *const mod.impl.llama_c.llama_model_quantize_params, tensor: *const mod.impl.llama_c.ggml_tensor, default_type: mod.impl.llama_c.enum_ggml_type, category: Category, exc: *mod.impl.Exception) mod.impl.Thrown!mod.impl.llama_c.enum_ggml_type {
+fn getType(qs: *State, params: *const mod.api.types.llama_model_quantize_params, tensor: *const ggml.types.ggml_tensor, default_type: ggml.types.ggml_type, category: Category, exc: *mod.impl.Exception) mod.impl.Thrown!ggml.types.ggml_type {
     if (params.target_bpw != -1.0 or params.target_size != -1) return tensor.type;
     if (!tensorAllowsQuantization(params, qs.model.arch, tensor)) return tensor.type;
-    if (params.token_embedding_type < mod.impl.llama_c.GGML_TYPE_COUNT and category == .token_embd) {
+    if (params.token_embedding_type < ggml.types.GGML_TYPE_COUNT and category == .token_embd) {
         // `per_layer_token_embd` follows `--token-embedding-type` by default,
         // but it is a large separate table, so an explicit `--tensor-type`
         // may name it.
         const named = std.mem.eql(u8, nameOf(tensor), "per_layer_token_embd.weight") and
-            try tensorTypeOverrideFor(qs, nameOf(tensor), exc) != mod.impl.llama_c.GGML_TYPE_COUNT;
+            try tensorTypeOverrideFor(qs, nameOf(tensor), exc) != ggml.types.GGML_TYPE_COUNT;
         if (!named) return params.token_embedding_type;
     }
-    if (params.output_tensor_type < mod.impl.llama_c.GGML_TYPE_COUNT and category == .output) return params.output_tensor_type;
+    if (params.output_tensor_type < ggml.types.GGML_TYPE_COUNT and category == .output) return params.output_tensor_type;
 
     var new_type = default_type;
 
-    if (mod.impl.llama_c.ggml_is_quantized(default_type)) {
+    if (ggml.types.ggml_is_quantized(default_type)) {
         // The user's tensor types come first.
         const manual_type = try tensorTypeOverrideFor(qs, nameOf(tensor), exc);
-        const manual = manual_type != mod.impl.llama_c.GGML_TYPE_COUNT;
+        const manual = manual_type != ggml.types.GGML_TYPE_COUNT;
         if (manual and manual_type != new_type) {
             mod.impl.logWarn("%s: %-36s - applying manual override: %s -> %s\n", .{
                 "llama_tensor_get_type", @as([*:0]const u8, @ptrCast(&tensor.name)), typeName(new_type), typeName(manual_type),
@@ -1093,7 +1094,7 @@ const QuantizeJob = struct {
     counter: std.atomic.Value(i64) = .init(0),
     new_size: std.atomic.Value(usize) = .init(0),
     valid: std.atomic.Value(bool) = .init(true),
-    new_type: mod.impl.llama_c.enum_ggml_type,
+    new_type: ggml.types.ggml_type,
     f32_data: [*]const f32,
     new_data: [*]u8,
     chunk_size: i64,
@@ -1136,11 +1137,11 @@ const QuantizeJob = struct {
             const row_global = job.first_row + row;
 
             const this_data = job.new_data + @as(usize, @intCast(row)) * job.row_size;
-            const this_size = mod.impl.llama_c.ggml_quantize_chunk(job.new_type, job.f32_data + @as(usize, @intCast(row * job.n_per_row)), this_data, 0, this_nrow, job.n_per_row, imatrixForRow(job.imatrix, row_global, job.nrows_per_expert, job.n_per_row));
+            const this_size = ggml.quantize.ggml_quantize_chunk(job.new_type, job.f32_data + @as(usize, @intCast(row * job.n_per_row)), this_data, 0, this_nrow, job.n_per_row, imatrixForRow(job.imatrix, row_global, job.nrows_per_expert, job.n_per_row));
             local_size += this_size;
 
             // Validate the quantized data.
-            if (!mod.impl.llama_c.ggml_validate_row_data(job.new_type, this_data, this_size)) {
+            if (!ggml.quants.validate.ggml_validate_row_data(job.new_type, this_data, this_size)) {
                 job.valid.store(false, .seq_cst);
                 break;
             }
@@ -1160,8 +1161,8 @@ const QuantizeJob = struct {
 /// - `nrows_per_expert`: the rows of one expert's matrix, `ne[1]`.
 ///
 /// Return: the size written, or `error.Thrown` when validation fails.
-fn quantizeRows(new_type: mod.impl.llama_c.enum_ggml_type, f32_data: [*]const f32, new_data: [*]u8, chunk_size: i64, first_row: i64, nrows: i64, nrows_per_expert: i64, n_per_row: i64, imatrix: ?[*]const f32, nthread: i64, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
-    const row_size = mod.impl.llama_c.ggml_row_size(new_type, n_per_row);
+fn quantizeRows(new_type: ggml.types.ggml_type, f32_data: [*]const f32, new_data: [*]u8, chunk_size: i64, first_row: i64, nrows: i64, nrows_per_expert: i64, n_per_row: i64, imatrix: ?[*]const f32, nthread: i64, exc: *mod.impl.Exception) mod.impl.Thrown!usize {
+    const row_size = ggml.types.ggml_row_size(new_type, n_per_row);
 
     if (nthread < 2) {
         var new_size: usize = 0;
@@ -1170,8 +1171,8 @@ fn quantizeRows(new_type: mod.impl.llama_c.enum_ggml_type, f32_data: [*]const f3
             const row_global = first_row + row;
             const this_nrow = @min(nrows - row, nrows_per_expert - @rem(row_global, nrows_per_expert));
             const this_data = new_data + @as(usize, @intCast(row)) * row_size;
-            const this_size = mod.impl.llama_c.ggml_quantize_chunk(new_type, f32_data + @as(usize, @intCast(row * n_per_row)), this_data, 0, this_nrow, n_per_row, QuantizeJob.imatrixForRow(imatrix, row_global, nrows_per_expert, n_per_row));
-            if (!mod.impl.llama_c.ggml_validate_row_data(new_type, this_data, this_size)) {
+            const this_size = ggml.quantize.ggml_quantize_chunk(new_type, f32_data + @as(usize, @intCast(row * n_per_row)), this_data, 0, this_nrow, n_per_row, QuantizeJob.imatrixForRow(imatrix, row_global, nrows_per_expert, n_per_row));
+            if (!ggml.quants.validate.ggml_validate_row_data(new_type, this_data, this_size)) {
                 return exc.throw(.runtime_error, "quantized data validation failed", .{});
             }
             new_size += this_size;
@@ -1211,18 +1212,18 @@ fn quantizeRows(new_type: mod.impl.llama_c.enum_ggml_type, f32_data: [*]const f3
 /// - `ftype`: the file type.
 ///
 /// Return: whether quantizing it needs an imatrix.
-pub fn requiresImatrix(tensor_name: []const u8, dst_type: mod.impl.llama_c.enum_ggml_type, ftype: mod.impl.llama_c.enum_llama_ftype) bool {
+pub fn requiresImatrix(tensor_name: []const u8, dst_type: ggml.types.ggml_type, ftype: mod.api.types.llama_ftype) bool {
     if (nameMatchTokenEmbd(tensor_name) or nameMatchOutputWeight(tensor_name)) return false;
     return switch (dst_type) {
-        mod.impl.llama_c.GGML_TYPE_IQ3_XXS,
-        mod.impl.llama_c.GGML_TYPE_IQ2_XXS,
-        mod.impl.llama_c.GGML_TYPE_IQ2_XS,
-        mod.impl.llama_c.GGML_TYPE_IQ2_S,
-        mod.impl.llama_c.GGML_TYPE_IQ1_M,
-        mod.impl.llama_c.GGML_TYPE_IQ1_S,
+        ggml.types.GGML_TYPE_IQ3_XXS,
+        ggml.types.GGML_TYPE_IQ2_XXS,
+        ggml.types.GGML_TYPE_IQ2_XS,
+        ggml.types.GGML_TYPE_IQ2_S,
+        ggml.types.GGML_TYPE_IQ1_M,
+        ggml.types.GGML_TYPE_IQ1_S,
         => true,
         // Only Q2_K tensors in a Q2_K_S file need one.
-        mod.impl.llama_c.GGML_TYPE_Q2_K => ftype == mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K_S,
+        ggml.types.GGML_TYPE_Q2_K => ftype == mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K_S,
         else => false,
     };
 }
@@ -1233,42 +1234,42 @@ pub fn requiresImatrix(tensor_name: []const u8, dst_type: mod.impl.llama_c.enum_
 /// - `ftype`: the file type.
 ///
 /// Return: its default tensor type, `GGML_TYPE_COUNT` when there is none.
-pub fn ftypeGetDefaultType(ftype: mod.impl.llama_c.enum_llama_ftype) mod.impl.llama_c.enum_ggml_type {
+pub fn ftypeGetDefaultType(ftype: mod.api.types.llama_ftype) ggml.types.ggml_type {
     return switch (ftype) {
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_0 => mod.impl.llama_c.GGML_TYPE_Q4_0,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_1 => mod.impl.llama_c.GGML_TYPE_Q4_1,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_0 => mod.impl.llama_c.GGML_TYPE_Q5_0,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_1 => mod.impl.llama_c.GGML_TYPE_Q5_1,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q8_0 => mod.impl.llama_c.GGML_TYPE_Q8_0,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_F16 => mod.impl.llama_c.GGML_TYPE_F16,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_BF16 => mod.impl.llama_c.GGML_TYPE_BF16,
-        mod.impl.llama_c.LLAMA_FTYPE_ALL_F32 => mod.impl.llama_c.GGML_TYPE_F32,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q1_0 => mod.impl.llama_c.GGML_TYPE_Q1_0,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_0 => mod.impl.llama_c.GGML_TYPE_Q2_0,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_0 => ggml.types.GGML_TYPE_Q4_0,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_1 => ggml.types.GGML_TYPE_Q4_1,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_0 => ggml.types.GGML_TYPE_Q5_0,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_1 => ggml.types.GGML_TYPE_Q5_1,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q8_0 => ggml.types.GGML_TYPE_Q8_0,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_F16 => ggml.types.GGML_TYPE_F16,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_BF16 => ggml.types.GGML_TYPE_BF16,
+        mod.api.types.LLAMA_FTYPE_ALL_F32 => ggml.types.GGML_TYPE_F32,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q1_0 => ggml.types.GGML_TYPE_Q1_0,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_0 => ggml.types.GGML_TYPE_Q2_0,
 
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_MXFP4_MOE => mod.impl.llama_c.GGML_TYPE_MXFP4,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_MXFP4_MOE => ggml.types.GGML_TYPE_MXFP4,
 
         // K-quants
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K => mod.impl.llama_c.GGML_TYPE_Q2_K,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS => mod.impl.llama_c.GGML_TYPE_IQ3_S,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L => mod.impl.llama_c.GGML_TYPE_Q3_K,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M => mod.impl.llama_c.GGML_TYPE_Q4_K,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_M => mod.impl.llama_c.GGML_TYPE_Q5_K,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q6_K => mod.impl.llama_c.GGML_TYPE_Q6_K,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_TQ1_0 => mod.impl.llama_c.GGML_TYPE_TQ1_0,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_TQ2_0 => mod.impl.llama_c.GGML_TYPE_TQ2_0,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XXS => mod.impl.llama_c.GGML_TYPE_IQ2_XXS,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XS => mod.impl.llama_c.GGML_TYPE_IQ2_XS,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S => mod.impl.llama_c.GGML_TYPE_IQ2_XS,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_M => mod.impl.llama_c.GGML_TYPE_IQ2_S,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS => mod.impl.llama_c.GGML_TYPE_IQ3_XXS,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_S => mod.impl.llama_c.GGML_TYPE_IQ1_S,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_M => mod.impl.llama_c.GGML_TYPE_IQ1_M,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_NL => mod.impl.llama_c.GGML_TYPE_IQ4_NL,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_XS => mod.impl.llama_c.GGML_TYPE_IQ4_XS,
-        mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_S, mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M => mod.impl.llama_c.GGML_TYPE_IQ3_S,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q2_K => ggml.types.GGML_TYPE_Q2_K,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS => ggml.types.GGML_TYPE_IQ3_S,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M, mod.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_L => ggml.types.GGML_TYPE_Q3_K,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M => ggml.types.GGML_TYPE_Q4_K,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_S, mod.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_M => ggml.types.GGML_TYPE_Q5_K,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_Q6_K => ggml.types.GGML_TYPE_Q6_K,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_TQ1_0 => ggml.types.GGML_TYPE_TQ1_0,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_TQ2_0 => ggml.types.GGML_TYPE_TQ2_0,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XXS => ggml.types.GGML_TYPE_IQ2_XXS,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XS => ggml.types.GGML_TYPE_IQ2_XS,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_S => ggml.types.GGML_TYPE_IQ2_XS,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_M => ggml.types.GGML_TYPE_IQ2_S,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS => ggml.types.GGML_TYPE_IQ3_XXS,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_S => ggml.types.GGML_TYPE_IQ1_S,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ1_M => ggml.types.GGML_TYPE_IQ1_M,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_NL => ggml.types.GGML_TYPE_IQ4_NL,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ4_XS => ggml.types.GGML_TYPE_IQ4_XS,
+        mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_S, mod.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M => ggml.types.GGML_TYPE_IQ3_S,
 
-        else => mod.impl.llama_c.GGML_TYPE_COUNT,
+        else => ggml.types.GGML_TYPE_COUNT,
     };
 }
 
@@ -1287,10 +1288,10 @@ fn initCounters(qs: *State, names: []const []const u8, categories: []Category) v
 }
 
 /// Ports `llama_format_tensor_shape` for a tensor (llama-impl.cpp:132 @1579b0254).
-fn formatTensorShape(t: *const mod.impl.llama_c.ggml_tensor, buf: *[256]u8) [*:0]const u8 {
+fn formatTensorShape(t: *const ggml.types.ggml_tensor, buf: *[256]u8) [*:0]const u8 {
     var len: usize = @intCast(stdlib.libc.snprintf(buf, buf.len, "%6lld", @as(c_longlong, t.ne[0])));
     var i: usize = 1;
-    while (i < mod.impl.llama_c.GGML_MAX_DIMS) : (i += 1) {
+    while (i < ggml.types.GGML_MAX_DIMS) : (i += 1) {
         len += @intCast(stdlib.libc.snprintf(buf[len..].ptr, buf.len - len, ", %6lld", @as(c_longlong, t.ne[i])));
     }
     return @ptrCast(buf);
@@ -1359,7 +1360,7 @@ fn mib(n: usize) f64 {
 
 /// Fills one side-data map from a `name`-terminated list, `emplace` keeping
 /// the first of a repeated name.
-fn fillSideData(map: *mod.quant_bpw.SideData, list: [*c]const mod.impl.llama_c.llama_model_imatrix_data) void {
+fn fillSideData(map: *mod.quant_bpw.SideData, list: [*c]const mod.api.types.llama_model_imatrix_data) void {
     var p = list;
     while (p[0].name != null) : (p += 1) {
         const data: []const f32 = if (p[0].size == 0) &.{} else p[0].data[0..p[0].size];
@@ -1391,20 +1392,20 @@ fn checkFinite(map: *const mod.quant_bpw.SideData, comptime what: []const u8, ex
 /// - `exc`: receives what is thrown.
 ///
 /// Return: nothing, or `error.Thrown`.
-pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const mod.impl.llama_c.llama_model_quantize_params, exc: *mod.impl.Exception) mod.impl.Thrown!void {
-    var ftype: mod.impl.llama_c.enum_llama_ftype = params.ftype;
+pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const mod.api.types.llama_model_quantize_params, exc: *mod.impl.Exception) mod.impl.Thrown!void {
+    var ftype: mod.api.types.llama_ftype = params.ftype;
 
     var nthread: c_int = params.nthread;
     if (nthread <= 0) nthread = @intCast(stdlib.thread.hardwareConcurrency());
 
     const default_type = ftypeGetDefaultType(ftype);
-    if (default_type == mod.impl.llama_c.GGML_TYPE_COUNT) {
+    if (default_type == ggml.types.GGML_TYPE_COUNT) {
         return exc.throw(.runtime_error, "invalid output file type {d}\n", .{@as(c_int, @bitCast(ftype))});
     }
 
     // mmap consistently increases speed on Linux, and also on Windows with a
     // hot cache; it may cause a slowdown on macOS.
-    const load_mode = if (builtin.os.tag == .linux or builtin.os.tag == .windows) mod.impl.llama_c.LLAMA_LOAD_MODE_MMAP else mod.impl.llama_c.LLAMA_LOAD_MODE_NONE;
+    const load_mode = if (builtin.os.tag == .linux or builtin.os.tag == .windows) mod.api.types.LLAMA_LOAD_MODE_MMAP else mod.api.types.LLAMA_LOAD_MODE_NONE;
 
     var splits: std.ArrayList([:0]const u8) = .empty;
     defer {
@@ -1469,10 +1470,10 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
     }
     mod.impl.logInfo("\n", .{});
 
-    const alignment: usize = mod.impl.llama_c.GGUF_DEFAULT_ALIGNMENT;
-    const ctx_out = mod.impl.llama_c.gguf_init_empty().?;
+    const alignment: usize = ggml.gguf.GGUF_DEFAULT_ALIGNMENT;
+    const ctx_out = ggml.gguf.gguf_init_empty().?;
     var ctx_out_owned = true;
-    defer if (ctx_out_owned) mod.impl.llama_c.gguf_free(ctx_out);
+    defer if (ctx_out_owned) ggml.gguf.gguf_free(ctx_out);
 
     var prune_list: std.ArrayList(c_int) = .empty;
     defer prune_list.deinit(std.heap.c_allocator);
@@ -1484,25 +1485,25 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
     const a = ml.meta.arch;
 
     // The input's key-value pairs.
-    mod.impl.llama_c.gguf_set_kv(ctx_out, ml.meta.ctx);
-    mod.impl.llama_c.gguf_set_val_u32(ctx_out, KeyZ.init(a, .general_quantization_version).ptr(), mod.impl.llama_c.GGML_QNT_VERSION);
-    mod.impl.llama_c.gguf_set_val_u32(ctx_out, KeyZ.init(a, .general_file_type).ptr(), ftype);
+    ggml.gguf.gguf_set_kv(ctx_out, ml.meta.ctx);
+    ggml.gguf.gguf_set_val_u32(ctx_out, KeyZ.init(a, .general_quantization_version).ptr(), ggml.types.GGML_QNT_VERSION);
+    ggml.gguf.gguf_set_val_u32(ctx_out, KeyZ.init(a, .general_file_type).ptr(), ftype);
 
     // No split metadata.
-    _ = mod.impl.llama_c.gguf_remove_key(ctx_out, KeyZ.init(a, .split_no).ptr());
-    _ = mod.impl.llama_c.gguf_remove_key(ctx_out, KeyZ.init(a, .split_count).ptr());
-    _ = mod.impl.llama_c.gguf_remove_key(ctx_out, KeyZ.init(a, .split_tensors_count).ptr());
+    _ = ggml.gguf.gguf_remove_key(ctx_out, KeyZ.init(a, .split_no).ptr());
+    _ = ggml.gguf.gguf_remove_key(ctx_out, KeyZ.init(a, .split_count).ptr());
+    _ = ggml.gguf.gguf_remove_key(ctx_out, KeyZ.init(a, .split_tensors_count).ptr());
 
     if (params.kv_overrides != null) {
         var o = params.kv_overrides;
         while (o[0].key[0] != 0) : (o += 1) {
             const key: [*:0]const u8 = @ptrCast(&o[0].key);
             switch (o[0].tag) {
-                mod.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_FLOAT => mod.impl.llama_c.gguf_set_val_f32(ctx_out, key, @floatCast(o[0].unnamed_0.val_f64)),
+                mod.api.types.LLAMA_KV_OVERRIDE_TYPE_FLOAT => ggml.gguf.gguf_set_val_f32(ctx_out, key, @floatCast(o[0].unnamed_0.val_f64)),
                 // Written as UINT32 (llama.cpp#14182).
-                mod.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_INT => mod.impl.llama_c.gguf_set_val_u32(ctx_out, key, @truncate(@abs(o[0].unnamed_0.val_i64))),
-                mod.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_BOOL => mod.impl.llama_c.gguf_set_val_bool(ctx_out, key, o[0].unnamed_0.val_bool),
-                mod.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_STR => mod.impl.llama_c.gguf_set_val_str(ctx_out, key, @ptrCast(&o[0].unnamed_0.val_str)),
+                mod.api.types.LLAMA_KV_OVERRIDE_TYPE_INT => ggml.gguf.gguf_set_val_u32(ctx_out, key, @truncate(@abs(o[0].unnamed_0.val_i64))),
+                mod.api.types.LLAMA_KV_OVERRIDE_TYPE_BOOL => ggml.gguf.gguf_set_val_bool(ctx_out, key, o[0].unnamed_0.val_bool),
+                mod.api.types.LLAMA_KV_OVERRIDE_TYPE_STR => ggml.gguf.gguf_set_val_str(ctx_out, key, @ptrCast(&o[0].unnamed_0.val_str)),
                 else => mod.impl.logWarn("%s: unknown KV override type for key %s\n", .{ "llama_model_quantize_impl", key }),
             }
         }
@@ -1547,8 +1548,8 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         if (!std.mem.eql(u8, remapped, orig)) {
             const z = std.heap.c_allocator.dupeSentinel(u8, remapped, 0) catch oom();
             defer std.heap.c_allocator.free(z);
-            _ = mod.impl.llama_c.ggml_set_name(w.tensor, z.ptr);
-            mod.impl.logDebug("%s: tensor %s remapped to %s\n", .{ "llama_model_quantize_impl", orig.ptr, mod.impl.llama_c.ggml_get_name(w.tensor) });
+            _ = ggml.context.ggml_set_name(w.tensor, z.ptr);
+            mod.impl.logDebug("%s: tensor %s remapped to %s\n", .{ "llama_model_quantize_impl", orig.ptr, ggml.context.ggml_get_name(w.tensor) });
         }
         if (try nameMatchUnusedKv(&re_unused_kv, orig, n_unused_kv_from, exc)) {
             const gop = unused_kv_tensors.getOrPut(std.heap.c_allocator, remapped) catch oom();
@@ -1558,7 +1559,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         tensors.appendAssumeCapacity(w);
     }
     if (prune_list.items.len != 0) {
-        mod.impl.llama_c.gguf_set_val_u32(ctx_out, KeyZ.init(a, .block_count).ptr(), @bitCast(blk_id));
+        ggml.gguf.gguf_set_val_u32(ctx_out, KeyZ.init(a, .block_count).ptr(), @bitCast(blk_id));
     }
 
     // keep_split needs the weights in split order.
@@ -1597,10 +1598,10 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
     if (params.keep_split) {
         for (tensors.items) |w| n_split = @max(w.idx +% 1, n_split);
     }
-    const ctx_outs = std.heap.c_allocator.alloc(?*mod.impl.llama_c.gguf_context, n_split) catch oom();
+    const ctx_outs = std.heap.c_allocator.alloc(?*ggml.gguf.gguf_context, n_split) catch oom();
     for (ctx_outs) |*x| x.* = null;
     defer {
-        for (ctx_outs) |x| if (x) |ctx| mod.impl.llama_c.gguf_free(ctx);
+        for (ctx_outs) |x| if (x) |ctx| ggml.gguf.gguf_free(ctx);
         std.heap.c_allocator.free(ctx_outs);
     }
     ctx_outs[0] = ctx_out;
@@ -1614,8 +1615,8 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         const tensor = w.tensor;
 
         const i_split: u16 = if (params.keep_split) w.idx else 0;
-        if (ctx_outs[i_split] == null) ctx_outs[i_split] = mod.impl.llama_c.gguf_init_empty();
-        mod.impl.llama_c.gguf_add_tensor(ctx_outs[i_split], tensor);
+        if (ctx_outs[i_split] == null) ctx_outs[i_split] = ggml.gguf.gguf_init_empty();
+        ggml.gguf.gguf_add_tensor(ctx_outs[i_split], tensor);
 
         m.allows_quantization = tensorAllowsQuantization(params, model.arch, tensor);
 
@@ -1626,13 +1627,13 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         }
 
         if (m.allows_quantization and unused_kv_tensors.contains(m.name)) {
-            m.target_type = try typeFallback(&qs, tensor, mod.impl.llama_c.GGML_TYPE_Q4_0, exc);
+            m.target_type = try typeFallback(&qs, tensor, ggml.types.GGML_TYPE_Q4_0, exc);
             mod.impl.logInfo("%s: unused tensor (%s shares an earlier layer's kv cache) - converting to %s\n", .{
                 "llama_model_quantize_impl", m.name.ptr, typeName(m.target_type),
             });
         }
 
-        if (m.target_type != tensor.type and mod.impl.llama_c.ggml_needs_scale(m.target_type)) {
+        if (m.target_type != tensor.type and ggml.types.ggml_needs_scale(m.target_type)) {
             return exc.throw(.runtime_error, "cannot quantize {s} to {s}: this type needs a weight scale that llama-quantize does not compute", .{ m.name, typeName(m.target_type) });
         }
 
@@ -1673,9 +1674,9 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
     // Split info.
     if (n_split > 1) {
         for (ctx_outs, 0..) |ctx, i| {
-            mod.impl.llama_c.gguf_set_val_u16(ctx, KeyZ.init(a, .split_no).ptr(), @intCast(i));
-            mod.impl.llama_c.gguf_set_val_u16(ctx, KeyZ.init(a, .split_count).ptr(), n_split);
-            mod.impl.llama_c.gguf_set_val_i32(ctx, KeyZ.init(a, .split_tensors_count).ptr(), @intCast(tensors.items.len));
+            ggml.gguf.gguf_set_val_u16(ctx, KeyZ.init(a, .split_no).ptr(), @intCast(i));
+            ggml.gguf.gguf_set_val_u16(ctx, KeyZ.init(a, .split_count).ptr(), n_split);
+            ggml.gguf.gguf_set_val_i32(ctx, KeyZ.init(a, .split_tensors_count).ptr(), @intCast(tensors.items.len));
         }
     }
 
@@ -1721,19 +1722,19 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 
             // Pinned types take precedence over ignored ones.
             for (qs.tensor_type_patterns.items) |*p| {
-                if (p.type < mod.impl.llama_c.GGML_TYPE_COUNT and qs.ignored(p.type)) {
+                if (p.type < ggml.types.GGML_TYPE_COUNT and qs.ignored(p.type)) {
                     mod.impl.logWarn("%s: --tensor-type pattern '%s' pins type %s which is ignored by --target-exclude, keeping the pinned type\n", .{
                         "llama_model_quantize_impl", p.pattern, typeName(p.type),
                     });
                 }
             }
 
-            const type_flags = [_]struct { [*:0]const u8, mod.impl.llama_c.enum_ggml_type }{
+            const type_flags = [_]struct { [*:0]const u8, ggml.types.ggml_type }{
                 .{ "--token-embedding-type", params.token_embedding_type },
                 .{ "--output-tensor-type", params.output_tensor_type },
             };
             for (type_flags) |tf| {
-                if (tf[1] < mod.impl.llama_c.GGML_TYPE_COUNT and qs.ignored(tf[1])) {
+                if (tf[1] < ggml.types.GGML_TYPE_COUNT and qs.ignored(tf[1])) {
                     mod.impl.logWarn("%s: %s pins type %s which is ignored by --target-exclude, keeping the pinned type\n", .{ "llama_model_quantize_impl", tf[0], typeName(tf[1]) });
                 }
             }
@@ -1748,19 +1749,19 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
             const name = nameOf(w.tensor);
             var locked = try tensorTypeOverrideFor(&qs, name, exc);
             if (m.category == .token_embd) {
-                const named = locked != mod.impl.llama_c.GGML_TYPE_COUNT and std.mem.eql(u8, name, "per_layer_token_embd.weight");
-                if (params.token_embedding_type < mod.impl.llama_c.GGML_TYPE_COUNT and !named) {
+                const named = locked != ggml.types.GGML_TYPE_COUNT and std.mem.eql(u8, name, "per_layer_token_embd.weight");
+                if (params.token_embedding_type < ggml.types.GGML_TYPE_COUNT and !named) {
                     locked = params.token_embedding_type;
-                } else if (locked == mod.impl.llama_c.GGML_TYPE_COUNT and qs.has_tied_embeddings and params.output_tensor_type < mod.impl.llama_c.GGML_TYPE_COUNT) {
+                } else if (locked == ggml.types.GGML_TYPE_COUNT and qs.has_tied_embeddings and params.output_tensor_type < ggml.types.GGML_TYPE_COUNT) {
                     // Tied embeddings take the output type, as in
                     // llama_tensor_get_type_impl.
                     locked = params.output_tensor_type;
                 }
-            } else if (m.category == .output and params.output_tensor_type < mod.impl.llama_c.GGML_TYPE_COUNT) {
+            } else if (m.category == .output and params.output_tensor_type < ggml.types.GGML_TYPE_COUNT) {
                 locked = params.output_tensor_type;
             }
 
-            if (locked != mod.impl.llama_c.GGML_TYPE_COUNT) locked_tensors.put(std.heap.c_allocator, name, locked) catch oom();
+            if (locked != ggml.types.GGML_TYPE_COUNT) locked_tensors.put(std.heap.c_allocator, name, locked) catch oom();
         }
 
         // No budget for the KV tensors no layer runs.
@@ -1787,19 +1788,19 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
     const Files = struct {
         /// The `close_ofstream` lambda: the metadata goes in front, now
         /// that every tensor's offset is known.
-        fn close(f: *OutFile, ctxs: []?*mod.impl.llama_c.gguf_context, cur: c_int) void {
+        fn close(f: *OutFile, ctxs: []?*ggml.gguf.gguf_context, cur: c_int) void {
             if (!f.isOpen()) return;
             f.seekStart();
             const ctx = ctxs[@intCast(cur)];
-            const data = std.heap.c_allocator.alloc(u8, mod.impl.llama_c.gguf_get_meta_size(ctx)) catch oom();
+            const data = std.heap.c_allocator.alloc(u8, ggml.gguf.gguf_get_meta_size(ctx)) catch oom();
             defer std.heap.c_allocator.free(data);
-            mod.impl.llama_c.gguf_get_meta_data(ctx, data.ptr);
+            ggml.gguf.gguf_get_meta_data(ctx, data.ptr);
             f.write(data.ptr, data.len);
             f.close();
         }
 
         /// The `new_ofstream` lambda.
-        fn open(f: *OutFile, ctxs: []?*mod.impl.llama_c.gguf_context, cur: *c_int, index: c_int, out: [:0]const u8, keep_split: bool, n: u16, exc_: *mod.impl.Exception) mod.impl.Thrown!void {
+        fn open(f: *OutFile, ctxs: []?*ggml.gguf.gguf_context, cur: *c_int, index: c_int, out: [:0]const u8, keep_split: bool, n: u16, exc_: *mod.impl.Exception) mod.impl.Thrown!void {
             cur.* = index;
             mod.impl.assert(ctxs[@intCast(index)] != null, "llama-quant.cpp", 3584, "ctx_outs[cur_split] && \"Find uninitialized gguf_context\"");
             var path_buf: ?[]u8 = null;
@@ -1815,7 +1816,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
                 fname = @ptrCast(b.ptr);
             }
             f.* = try OutFile.open(fname, exc_);
-            const meta_size = mod.impl.llama_c.gguf_get_meta_size(ctxs[@intCast(index)]);
+            const meta_size = ggml.gguf.gguf_get_meta_size(ctxs[@intCast(index)]);
             // A placeholder for the metadata.
             f.zeros(meta_size);
         }
@@ -1836,12 +1837,12 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
             try Files.open(&fout, ctx_outs, &cur_split, weight.idx, fname_out, params.keep_split, n_split, exc);
         }
 
-        const tensor_size = mod.impl.llama_c.ggml_nbytes(tensor);
+        const tensor_size = ggml.types.ggml_nbytes(tensor);
 
         idx += 1;
         var shape: [256]u8 = undefined;
         mod.impl.logInfo("[%4d/%4d] %-36s - [%s], type = %6s, ", .{
-            idx, ml.n_tensors, mod.impl.llama_c.ggml_get_name(tensor), formatTensorShape(tensor, &shape), typeName(tensor.type),
+            idx, ml.n_tensors, ggml.context.ggml_get_name(tensor), formatTensorShape(tensor, &shape), typeName(tensor.type),
         });
 
         const cur_type = tensor.type;
@@ -1855,7 +1856,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
         if (params.dry_run) {
             // The size the quantization would have, without quantizing.
             if (do_quantize) {
-                new_size = @as(usize, @intCast(mod.impl.llama_c.ggml_nrows(tensor))) * mod.impl.llama_c.ggml_row_size(new_type, tensor.ne[0]);
+                new_size = @as(usize, @intCast(ggml.types.ggml_nrows(tensor))) * ggml.types.ggml_row_size(new_type, tensor.ne[0]);
                 mod.impl.logInfo("size = %.2f MiB -> %.2f MiB (%s)\n", .{ mib(tensor_size), mib(new_size), typeName(new_type) });
                 if (!will_require_imatrix and tm.requires_imatrix) will_require_imatrix = true;
             } else {
@@ -1872,7 +1873,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
             mod.impl.logInfo("size = %.2f MiB\n", .{mib(tensor_size)});
 
             // Copy in slabs of whole rows, so that each slab can be validated.
-            const row_size = mod.impl.llama_c.ggml_row_size(tensor.type, tensor.ne[0]);
+            const row_size = ggml.types.ggml_row_size(tensor.type, tensor.ne[0]);
             const slab_size = @max(row_size, (max_buf_size / row_size) * row_size);
 
             var offs: usize = 0;
@@ -1891,7 +1892,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
                         const got: c_int = @truncate(@as(i64, @intCast(entry.*.len)));
                         const size_int: c_int = @as(c_int, @truncate(tensor.ne[0])) *% @as(c_int, @truncate(tensor.ne[2])) *% @as(c_int, @truncate(tensor.ne[3]));
                         mod.impl.logInfo("\n====== %s: imatrix size %d is different from tensor size %d for %s\n", .{
-                            "llama_model_quantize_impl", got, size_int, mod.impl.llama_c.ggml_get_name(tensor),
+                            "llama_model_quantize_impl", got, size_int, ggml.context.ggml_get_name(tensor),
                         });
                         // An old split Mixtral with a new imatrix lands
                         // here; tok_embd always does, and is let through.
@@ -1900,18 +1901,18 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
                         }
                     }
                 } else {
-                    mod.impl.logInfo("\n====== %s: did not find imatrix data for %s\n", .{ "llama_model_quantize_impl", mod.impl.llama_c.ggml_get_name(tensor) });
+                    mod.impl.logInfo("\n====== %s: did not find imatrix data for %s\n", .{ "llama_model_quantize_impl", ggml.context.ggml_get_name(tensor) });
                 }
             }
             if (imatrix == null and tm.requires_imatrix) {
                 mod.impl.logError("\n\n============================================================\n", .{});
-                mod.impl.logError("Missing importance matrix for tensor %s in a very low-bit quantization\n", .{mod.impl.llama_c.ggml_get_name(tensor)});
+                mod.impl.logError("Missing importance matrix for tensor %s in a very low-bit quantization\n", .{ggml.context.ggml_get_name(tensor)});
                 mod.impl.logError("The result will be garbage, so bailing out\n", .{});
                 mod.impl.logError("============================================================\n\n", .{});
                 return exc.throw(.runtime_error, "Missing importance matrix for tensor {s} in a very low-bit quantization", .{nameOf(tensor)});
             }
 
-            if (mod.impl.llama_c.ggml_is_quantized(tensor.type) and !params.allow_requantize) {
+            if (ggml.types.ggml_is_quantized(tensor.type) and !params.allow_requantize) {
                 return exc.throw(.runtime_error, "requantizing from type {s} is disabled", .{typeName(tensor.type)});
             }
 
@@ -1922,14 +1923,14 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 
             const n_per_row = tensor.ne[0];
             const nrows_per_expert = tensor.ne[1];
-            const nrows_total = mod.impl.llama_c.ggml_nrows(tensor);
+            const nrows_total = ggml.types.ggml_nrows(tensor);
 
-            const row_size_src = mod.impl.llama_c.ggml_row_size(tensor.type, n_per_row);
-            const row_size_dst = mod.impl.llama_c.ggml_row_size(new_type, n_per_row);
+            const row_size_src = ggml.types.ggml_row_size(tensor.type, n_per_row);
+            const row_size_dst = ggml.types.ggml_row_size(new_type, n_per_row);
 
             // The rows go in slabs, so that the buffers stay below
             // `max_buf_size`.
-            const bytes_per_row = row_size_src + row_size_dst + (if (tensor.type == mod.impl.llama_c.GGML_TYPE_F32) 0 else @as(usize, @intCast(n_per_row)) * @sizeOf(f32));
+            const bytes_per_row = row_size_src + row_size_dst + (if (tensor.type == ggml.types.GGML_TYPE_F32) 0 else @as(usize, @intCast(n_per_row)) * @sizeOf(f32));
             const nrows_slab: i64 = @max(1, @min(nrows_total, @as(i64, @bitCast(max_buf_size / bytes_per_row))));
 
             const min_chunk_size: i64 = 32 * 512;
@@ -1946,7 +1947,7 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
                 const src = try loadRange(&ml, weight, &read_data, @as(usize, @intCast(ir)) * row_size_src, nrows_cur_u * row_size_src, exc);
 
                 var f32_data: [*]const f32 = undefined;
-                if (tensor.type == mod.impl.llama_c.GGML_TYPE_F32) {
+                if (tensor.type == ggml.types.GGML_TYPE_F32) {
                     f32_data = @ptrCast(@alignCast(src));
                 } else {
                     if (f32_conv_buf.items.len < @as(usize, @intCast(nelements_cur))) f32_conv_buf.resize(std.heap.c_allocator, @intCast(nelements_cur)) catch oom();
@@ -1971,8 +1972,8 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 
         // The metadata, as we go.
         const ctx = ctx_outs[@intCast(cur_split)];
-        mod.impl.llama_c.gguf_set_tensor_type(ctx, tm.name.ptr, new_type);
-        mod.impl.assert(mod.impl.llama_c.gguf_get_tensor_size(ctx, mod.impl.llama_c.gguf_find_tensor(ctx, tm.name.ptr)) == new_size, "llama-quant.cpp", 3752, "gguf_get_tensor_size(ctx_outs[cur_split].get(), gguf_find_tensor(ctx_outs[cur_split].get(), metadata[i].name.c_str())) == new_size");
+        ggml.gguf.gguf_set_tensor_type(ctx, tm.name.ptr, new_type);
+        mod.impl.assert(ggml.gguf.gguf_get_tensor_size(ctx, ggml.gguf.gguf_find_tensor(ctx, tm.name.ptr)) == new_size, "llama-quant.cpp", 3752, "gguf_get_tensor_size(ctx_outs[cur_split].get(), gguf_find_tensor(ctx_outs[cur_split].get(), metadata[i].name.c_str())) == new_size");
 
         // The data is already written; add the padding.
         fout.zeros(std.mem.alignForward(usize, new_size, alignment) - new_size);
@@ -1999,12 +2000,12 @@ pub fn quantize(fname_inp: [:0]const u8, fname_out: [:0]const u8, params: *const
 /// Ports `llama_model_quantize_default_params` (llama-quant.cpp:3777 @1579b0254).
 ///
 /// Return: the default parameters.
-pub fn defaultParams() mod.impl.llama_c.llama_model_quantize_params {
+pub fn defaultParams() mod.api.types.llama_model_quantize_params {
     return .{
         .nthread = 0,
-        .ftype = mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q8_0,
-        .output_tensor_type = mod.impl.llama_c.GGML_TYPE_COUNT,
-        .token_embedding_type = mod.impl.llama_c.GGML_TYPE_COUNT,
+        .ftype = mod.api.types.LLAMA_FTYPE_MOSTLY_Q8_0,
+        .output_tensor_type = ggml.types.GGML_TYPE_COUNT,
+        .token_embedding_type = ggml.types.GGML_TYPE_COUNT,
         .allow_requantize = false,
         .quantize_output_tensor = true,
         .only_copy = false,
@@ -2052,7 +2053,7 @@ pub const ModelDesc = extern struct {
 /// - `exc`: receives a pattern's `regex_error`.
 ///
 /// Return: the state, owned by the caller; free it with `quantFree`.
-pub fn quantInit(model: *const mod.model.Model, params: *const mod.impl.llama_c.llama_model_quantize_params, exc: *mod.impl.Exception) mod.impl.Thrown!*State {
+pub fn quantInit(model: *const mod.model.Model, params: *const mod.api.types.llama_model_quantize_params, exc: *mod.impl.Exception) mod.impl.Thrown!*State {
     const qs = std.heap.c_allocator.create(State) catch oom();
     errdefer std.heap.c_allocator.destroy(qs);
     qs.* = try State.init(model, params, exc);
@@ -2108,7 +2109,7 @@ pub fn modelFromMetadata(desc: *const ModelDesc, exc: *mod.impl.Exception) mod.i
 /// @1579b0254).
 ///
 /// Return: whether `tensor` may be quantized under `qs`'s parameters.
-pub fn quantTensorAllowsQuantization(qs: *const State, tensor: *const mod.impl.llama_c.ggml_tensor) bool {
+pub fn quantTensorAllowsQuantization(qs: *const State, tensor: *const ggml.types.ggml_tensor) bool {
     return tensorAllowsQuantization(qs.params, qs.model.arch, tensor);
 }
 
@@ -2123,7 +2124,7 @@ pub fn quantTensorAllowsQuantization(qs: *const State, tensor: *const mod.impl.l
 /// - `exc`: receives what type selection throws.
 ///
 /// Return: nothing, or `error.Thrown`.
-pub fn quantComputeTypes(qs: *State, ftype: mod.impl.llama_c.enum_llama_ftype, tensors: []const *mod.impl.llama_c.ggml_tensor, result_types: []mod.impl.llama_c.enum_ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!void {
+pub fn quantComputeTypes(qs: *State, ftype: mod.api.types.llama_ftype, tensors: []const *ggml.types.ggml_tensor, result_types: []ggml.types.ggml_type, exc: *mod.impl.Exception) mod.impl.Thrown!void {
     qs.n_attention_wv = 0;
     qs.n_ffn_down = 0;
     qs.n_ffn_gate = 0;
@@ -2182,6 +2183,6 @@ test "use_more_bits truncates as C does" {
 }
 
 test "default types" {
-    try std.testing.expectEqual(@as(mod.impl.llama_c.enum_ggml_type, mod.impl.llama_c.GGML_TYPE_IQ2_XS), ftypeGetDefaultType(mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S));
-    try std.testing.expectEqual(@as(mod.impl.llama_c.enum_ggml_type, mod.impl.llama_c.GGML_TYPE_COUNT), ftypeGetDefaultType(mod.impl.llama_c.LLAMA_FTYPE_MOSTLY_NVFP4));
+    try std.testing.expectEqual(@as(ggml.types.ggml_type, ggml.types.GGML_TYPE_IQ2_XS), ftypeGetDefaultType(mod.api.types.LLAMA_FTYPE_MOSTLY_IQ2_S));
+    try std.testing.expectEqual(@as(ggml.types.ggml_type, ggml.types.GGML_TYPE_COUNT), ftypeGetDefaultType(mod.api.types.LLAMA_FTYPE_MOSTLY_NVFP4));
 }

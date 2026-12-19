@@ -7,7 +7,7 @@
 //! needs a target context (`ctx_other`) the harness never creates. This
 //! builds both models from metadata alone through
 //! `llama_model_init_from_user`, with the same deterministic tensor data on
-//! both sides, and runs one script through the C++ (`libllama-ref.a`) and
+//! both sides, and runs one script through the C++ (`llama-ref.o`) and
 //! through the port's `api` functions of the same names:
 //!
 //! - a Gemma 4 target of six layers -- SWA pattern `[1,1,1,0,1,0]`, two
@@ -29,6 +29,13 @@
 const std = @import("std");
 const input_tensor_order = @import("input_tensor_order.zig");
 const llama = @import("llama");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 /// The port, under the C names.
 const P = struct {
@@ -51,20 +58,20 @@ const P = struct {
 /// The C++, under the C names. The next-token embedding calls are in
 /// `llama.h`, so they are C symbols too.
 const R = struct {
-    pub const llama_model_init_from_user = llama.impl.llama_c.llama_model_init_from_user;
-    pub const llama_model_free = llama.impl.llama_c.llama_model_free;
-    pub const llama_model_load_from_file = llama.impl.llama_c.llama_model_load_from_file;
-    pub const llama_model_n_layer = llama.impl.llama_c.llama_model_n_layer;
-    pub const llama_init_from_model = llama.impl.llama_c.llama_init_from_model;
-    pub const llama_free = llama.impl.llama_c.llama_free;
-    pub const llama_n_ctx = llama.impl.llama_c.llama_n_ctx;
-    pub const llama_decode = llama.impl.llama_c.llama_decode;
-    pub const llama_get_logits_ith = llama.impl.llama_c.llama_get_logits_ith;
-    pub const llama_get_memory = llama.impl.llama_c.llama_get_memory;
-    pub const llama_memory_seq_pos_min = llama.impl.llama_c.llama_memory_seq_pos_min;
-    pub const llama_memory_seq_pos_max = llama.impl.llama_c.llama_memory_seq_pos_max;
-    pub const llama_set_embeddings_nextn = llama.impl.llama_c.llama_set_embeddings_nextn;
-    pub const llama_get_embeddings_nextn_ith = llama.impl.llama_c.llama_get_embeddings_nextn_ith;
+    pub const llama_model_init_from_user = reference.c("llama_model_init_from_user");
+    pub const llama_model_free = reference.c("llama_model_free");
+    pub const llama_model_load_from_file = reference.c("llama_model_load_from_file");
+    pub const llama_model_n_layer = reference.c("llama_model_n_layer");
+    pub const llama_init_from_model = reference.c("llama_init_from_model");
+    pub const llama_free = reference.c("llama_free");
+    pub const llama_n_ctx = reference.c("llama_n_ctx");
+    pub const llama_decode = reference.c("llama_decode");
+    pub const llama_get_logits_ith = reference.c("llama_get_logits_ith");
+    pub const llama_get_memory = reference.c("llama_get_memory");
+    pub const llama_memory_seq_pos_min = reference.c("llama_memory_seq_pos_min");
+    pub const llama_memory_seq_pos_max = reference.c("llama_memory_seq_pos_max");
+    pub const llama_set_embeddings_nextn = reference.c("llama_set_embeddings_nextn");
+    pub const llama_get_embeddings_nextn_ith = reference.c("llama_get_embeddings_nextn_ith");
 };
 
 // -----------------------------------------------------------------------------
@@ -77,7 +84,7 @@ fn note(comptime fmt: []const u8, args: anytype) void {
     r.print(std.heap.c_allocator, fmt ++ "\n", args) catch unreachable;
 }
 
-fn logCb(_: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(_: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     const r = rec orelse return;
     r.appendSlice(std.heap.c_allocator, std.mem.span(@as([*:0]const u8, @ptrCast(text)))) catch unreachable;
 }
@@ -89,31 +96,31 @@ fn hashBytes(p: [*]const u8, n: usize) u64 {
 var scratch: std.ArrayList(u8) = .empty;
 var n_nodes: usize = 0;
 
-fn nodeCb(t: [*c]llama.impl.llama_c.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
+fn nodeCb(t: [*c]ggml.types.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
     if (ask) return true;
-    const node: *llama.impl.llama_c.ggml_tensor = t;
+    const node: *ggml.types.ggml_tensor = t;
     n_nodes += 1;
     const r = rec orelse return true;
     r.print(std.heap.c_allocator, "node {s} {s} {s} [{d},{d},{d},{d}] [{d},{d},{d},{d}] p", .{
-        std.mem.sliceTo(&node.name, 0), llama.impl.llama_c.ggml_op_desc(node), llama.impl.llama_c.ggml_type_name(node.type),
-        node.ne[0],                     node.ne[1],                            node.ne[2],
-        node.ne[3],                     node.nb[0],                            node.nb[1],
+        std.mem.sliceTo(&node.name, 0), reference.c("ggml_op_desc")(node), reference.c("ggml_type_name")(node.type),
+        node.ne[0],                     node.ne[1],                        node.ne[2],
+        node.ne[3],                     node.nb[0],                        node.nb[1],
         node.nb[2],                     node.nb[3],
     }) catch unreachable;
     for (node.op_params) |w| r.print(std.heap.c_allocator, " {x}", .{@as(u32, @bitCast(w))}) catch unreachable;
     r.appendSlice(std.heap.c_allocator, " src") catch unreachable;
     for (node.src) |s| {
         if (s == null) continue;
-        const src: *llama.impl.llama_c.ggml_tensor = s;
-        r.print(std.heap.c_allocator, " {s}:{s}", .{ std.mem.sliceTo(&src.name, 0), llama.impl.llama_c.ggml_op_desc(src) }) catch unreachable;
+        const src: *ggml.types.ggml_tensor = s;
+        r.print(std.heap.c_allocator, " {s}:{s}", .{ std.mem.sliceTo(&src.name, 0), reference.c("ggml_op_desc")(src) }) catch unreachable;
     }
     if (node.view_src != null) {
-        const v: *llama.impl.llama_c.ggml_tensor = node.view_src;
+        const v: *ggml.types.ggml_tensor = node.view_src;
         r.print(std.heap.c_allocator, " view {s}+{d}", .{ std.mem.sliceTo(&v.name, 0), node.view_offs }) catch unreachable;
     }
-    const n = llama.impl.llama_c.ggml_nbytes(node);
+    const n = reference.c("ggml_nbytes")(node);
     scratch.resize(std.heap.c_allocator, n) catch unreachable;
-    llama.impl.llama_c.ggml_backend_tensor_get(node, scratch.items.ptr, 0, n);
+    reference.c("ggml_backend_tensor_get")(node, scratch.items.ptr, 0, n);
     r.print(std.heap.c_allocator, " flags {x} h {x}\n", .{ node.flags, hashBytes(scratch.items.ptr, n) }) catch unreachable;
     return true;
 }
@@ -196,22 +203,22 @@ fn firstDiff(a: []const u8, b: []const u8) bool {
 const n_vocab = 128;
 const n_ctx_train = 256;
 
-fn setU32(g: *llama.impl.llama_c.gguf_context, comptime arch: []const u8, comptime key: []const u8, v: u32) void {
-    llama.impl.llama_c.gguf_set_val_u32(g, arch ++ "." ++ key, v);
+fn setU32(g: *ggml.gguf.gguf_context, comptime arch: []const u8, comptime key: []const u8, v: u32) void {
+    reference.c("gguf_set_val_u32")(g, arch ++ "." ++ key, v);
 }
-fn setF32(g: *llama.impl.llama_c.gguf_context, comptime arch: []const u8, comptime key: []const u8, v: f32) void {
-    llama.impl.llama_c.gguf_set_val_f32(g, arch ++ "." ++ key, v);
+fn setF32(g: *ggml.gguf.gguf_context, comptime arch: []const u8, comptime key: []const u8, v: f32) void {
+    reference.c("gguf_set_val_f32")(g, arch ++ "." ++ key, v);
 }
-fn setPattern(g: *llama.impl.llama_c.gguf_context, comptime arch: []const u8, pattern: []const bool) void {
-    llama.impl.llama_c.gguf_set_arr_data(g, arch ++ ".attention.sliding_window_pattern", llama.impl.llama_c.GGUF_TYPE_BOOL, pattern.ptr, pattern.len);
+fn setPattern(g: *ggml.gguf.gguf_context, comptime arch: []const u8, pattern: []const bool) void {
+    reference.c("gguf_set_arr_data")(g, arch ++ ".attention.sliding_window_pattern", ggml.gguf.GGUF_TYPE_BOOL, pattern.ptr, pattern.len);
 }
 
 /// A Gemma 4 target: six layers, two of them reading earlier layers' KV.
-fn targetMeta() *llama.impl.llama_c.gguf_context {
-    const g: *llama.impl.llama_c.gguf_context = llama.impl.llama_c.gguf_init_empty().?;
+fn targetMeta() *ggml.gguf.gguf_context {
+    const g: *ggml.gguf.gguf_context = reference.c("gguf_init_empty")().?;
     const a = "gemma4";
-    llama.impl.llama_c.gguf_set_val_str(g, "general.architecture", a);
-    llama.impl.llama_c.gguf_set_val_str(g, "tokenizer.ggml.model", "no_vocab");
+    reference.c("gguf_set_val_str")(g, "general.architecture", a);
+    reference.c("gguf_set_val_str")(g, "tokenizer.ggml.model", "no_vocab");
     setU32(g, a, "vocab_size", n_vocab);
     setU32(g, a, "context_length", n_ctx_train);
     setU32(g, a, "embedding_length", 128);
@@ -237,11 +244,11 @@ fn targetMeta() *llama.impl.llama_c.gguf_context {
 }
 
 /// A Gemma 4 assistant for that target: two next-token layers.
-fn assistantMeta() *llama.impl.llama_c.gguf_context {
-    const g: *llama.impl.llama_c.gguf_context = llama.impl.llama_c.gguf_init_empty().?;
+fn assistantMeta() *ggml.gguf.gguf_context {
+    const g: *ggml.gguf.gguf_context = reference.c("gguf_init_empty")().?;
     const a = "gemma4-assistant";
-    llama.impl.llama_c.gguf_set_val_str(g, "general.architecture", a);
-    llama.impl.llama_c.gguf_set_val_str(g, "tokenizer.ggml.model", "no_vocab");
+    reference.c("gguf_set_val_str")(g, "general.architecture", a);
+    reference.c("gguf_set_val_str")(g, "tokenizer.ggml.model", "no_vocab");
     setU32(g, a, "vocab_size", n_vocab);
     setU32(g, a, "context_length", n_ctx_train);
     setU32(g, a, "embedding_length", 64);
@@ -267,36 +274,36 @@ fn assistantMeta() *llama.impl.llama_c.gguf_context {
 
 /// Deterministic data from the tensor's name: uniform in [-0.25, 0.25),
 /// norms near one so activations keep their scale.
-fn setTensorData(t_: [*c]llama.impl.llama_c.ggml_tensor, ud: ?*anyopaque) callconv(.c) void {
-    const t: *llama.impl.llama_c.ggml_tensor = t_;
+fn setTensorData(t_: [*c]ggml.types.ggml_tensor, ud: ?*anyopaque) callconv(.c) void {
+    const t: *ggml.types.ggml_tensor = t_;
     const seed: *const u64 = @ptrCast(@alignCast(ud.?));
     const name = std.mem.sliceTo(&t.name, 0);
     var rng = std.Random.DefaultPrng.init(seed.* ^ std.hash.Wyhash.hash(0, name));
     const r = rng.random();
     const is_norm = std.mem.find(u8, name, "norm") != null or std.mem.find(u8, name, "out_scale") != null or std.mem.find(u8, name, "rope_freqs") != null;
-    const n: usize = @intCast(llama.impl.llama_c.ggml_nelements(t));
+    const n: usize = @intCast(reference.c("ggml_nelements")(t));
     const vals = std.heap.c_allocator.alloc(f32, n) catch unreachable;
     defer std.heap.c_allocator.free(vals);
     for (vals) |*v| v.* = if (is_norm) 1.0 + (r.float(f32) - 0.5) * 0.2 else (r.float(f32) - 0.5) * 0.5;
     switch (t.type) {
-        llama.impl.llama_c.GGML_TYPE_F32 => llama.impl.llama_c.ggml_backend_tensor_set(t, vals.ptr, 0, llama.impl.llama_c.ggml_nbytes(t)),
-        llama.impl.llama_c.GGML_TYPE_F16 => {
-            const h = std.heap.c_allocator.alloc(llama.impl.llama_c.ggml_fp16_t, n) catch unreachable;
+        ggml.types.GGML_TYPE_F32 => reference.c("ggml_backend_tensor_set")(t, vals.ptr, 0, reference.c("ggml_nbytes")(t)),
+        ggml.types.GGML_TYPE_F16 => {
+            const h = std.heap.c_allocator.alloc(ggml.types.ggml_fp16_t, n) catch unreachable;
             defer std.heap.c_allocator.free(h);
-            for (vals, h) |v, *o| o.* = llama.impl.llama_c.ggml_fp32_to_fp16(v);
-            llama.impl.llama_c.ggml_backend_tensor_set(t, h.ptr, 0, llama.impl.llama_c.ggml_nbytes(t));
+            for (vals, h) |v, *o| o.* = reference.c("ggml_fp32_to_fp16")(v);
+            reference.c("ggml_backend_tensor_set")(t, h.ptr, 0, reference.c("ggml_nbytes")(t));
         },
         else => @panic("tensor type"),
     }
 }
 
 /// Fills `t`'s host data as `setTensorData` fills a device tensor.
-fn fillHost(t: *llama.impl.llama_c.ggml_tensor, seed: u64) void {
+fn fillHost(t: *ggml.types.ggml_tensor, seed: u64) void {
     const name = std.mem.sliceTo(&t.name, 0);
     var rng = std.Random.DefaultPrng.init(seed ^ std.hash.Wyhash.hash(0, name));
     const r = rng.random();
     const is_norm = std.mem.find(u8, name, "norm") != null or std.mem.find(u8, name, "out_scale") != null or std.mem.find(u8, name, "rope_freqs") != null;
-    const n: usize = @intCast(llama.impl.llama_c.ggml_nelements(t));
+    const n: usize = @intCast(reference.c("ggml_nelements")(t));
     const data: [*]f32 = @ptrCast(@alignCast(t.data.?));
     for (data[0..n]) |*v| v.* = if (is_norm) 1.0 + (r.float(f32) - 0.5) * 0.2 else (r.float(f32) - 0.5) * 0.5;
 }
@@ -306,9 +313,9 @@ fn fillHost(t: *llama.impl.llama_c.ggml_tensor, seed: u64) void {
 /// shape and the C++ aborts in `ggml_new_tensor`.
 fn writeAssistant(path: [:0]const u8, seed: u64) void {
     const meta = assistantMeta();
-    defer llama.impl.llama_c.gguf_free(meta);
-    const gctx: *llama.impl.llama_c.ggml_context = llama.impl.llama_c.ggml_init(.{ .mem_size = 8 << 20, .mem_buffer = null, .no_alloc = false }).?;
-    defer llama.impl.llama_c.ggml_free(gctx);
+    defer reference.c("gguf_free")(meta);
+    const gctx: *ggml.types.ggml_context = reference.c("ggml_init")(.{ .mem_size = 8 << 20, .mem_buffer = null, .no_alloc = false }).?;
+    defer reference.c("ggml_free")(gctx);
     const n_embd = 64;
     const n_ff = 96;
     Add.t(gctx, meta, seed, .token_embd, "weight", -1, &.{ n_embd, n_vocab });
@@ -331,18 +338,18 @@ fn writeAssistant(path: [:0]const u8, seed: u64) void {
         Add.t(gctx, meta, seed, .ffn_down, "weight", i, &.{ n_ff, n_embd });
         Add.t(gctx, meta, seed, .ffn_post_norm, "weight", i, &.{n_embd});
     }
-    if (!llama.impl.llama_c.gguf_write_to_file(meta, path.ptr, false)) @panic("gguf_write_to_file");
+    if (!reference.c("gguf_write_to_file")(meta, path.ptr, false)) @panic("gguf_write_to_file");
 }
 
 const Add = struct {
-    fn t(g: *llama.impl.llama_c.ggml_context, m: *llama.impl.llama_c.gguf_context, seed_: u64, tensor: llama.arch_table.Tensor, suffix: ?[]const u8, bid: i32, ne: []const i64) void {
+    fn t(g: *ggml.types.ggml_context, m: *ggml.gguf.gguf_context, seed_: u64, tensor: llama.arch_table.Tensor, suffix: ?[]const u8, bid: i32, ne: []const i64) void {
         const nm = llama.arch.tensorName(tensor, suffix, bid, -1);
-        const x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_new_tensor(g, llama.impl.llama_c.GGML_TYPE_F32, @intCast(ne.len), ne.ptr);
+        const x: *ggml.types.ggml_tensor = reference.c("ggml_new_tensor")(g, ggml.types.GGML_TYPE_F32, @intCast(ne.len), ne.ptr);
         var buf: [128]u8 = undefined;
         const z = std.fmt.bufPrintSentinel(&buf, "{s}", .{nm.slice()}, 0) catch unreachable;
-        _ = llama.impl.llama_c.ggml_set_name(x, z.ptr);
+        _ = reference.c("ggml_set_name")(x, z.ptr);
         fillHost(x, seed_);
-        llama.impl.llama_c.gguf_add_tensor(m, x);
+        reference.c("gguf_add_tensor")(m, x);
     }
 };
 
@@ -353,12 +360,12 @@ const Add = struct {
 /// tensors, so this variant cannot come from metadata alone.
 fn writeTarget(path: [:0]const u8, seed: u64) void {
     const meta = targetMeta();
-    defer llama.impl.llama_c.gguf_free(meta);
+    defer reference.c("gguf_free")(meta);
     setU32(meta, "gemma4", "expert_count", 4);
     setU32(meta, "gemma4", "expert_used_count", 2);
     setU32(meta, "gemma4", "expert_feed_forward_length", 64);
-    const gctx: *llama.impl.llama_c.ggml_context = llama.impl.llama_c.ggml_init(.{ .mem_size = 32 << 20, .mem_buffer = null, .no_alloc = false }).?;
-    defer llama.impl.llama_c.ggml_free(gctx);
+    const gctx: *ggml.types.ggml_context = reference.c("ggml_init")(.{ .mem_size = 32 << 20, .mem_buffer = null, .no_alloc = false }).?;
+    defer reference.c("ggml_free")(gctx);
     const n_embd = 128;
     const n_ff = 192;
     const n_pl = 32;
@@ -411,7 +418,7 @@ fn writeTarget(path: [:0]const u8, seed: u64) void {
         Add.t(gctx, meta, seed, .per_layer_proj, "weight", i, &.{ n_pl, n_embd });
         Add.t(gctx, meta, seed, .per_layer_post_norm, "weight", i, &.{n_embd});
     }
-    if (!llama.impl.llama_c.gguf_write_to_file(meta, path.ptr, false)) @panic("gguf_write_to_file");
+    if (!reference.c("gguf_write_to_file")(meta, path.ptr, false)) @panic("gguf_write_to_file");
 }
 
 var assistant_path: [:0]const u8 = "";
@@ -441,11 +448,11 @@ const n_prompt = 20;
 
 fn script(comptime A: type, gpu: bool) void {
     var seed: u64 = 42;
-    var mp = llama.impl.llama_c.llama_model_default_params();
+    var mp = reference.c("llama_model_default_params")();
     if (!gpu) mp.n_gpu_layers = 0;
 
     const meta_t = targetMeta();
-    defer llama.impl.llama_c.gguf_free(meta_t);
+    defer reference.c("gguf_free")(meta_t);
     const target_ = if (target_path) |tp| A.llama_model_load_from_file(tp.ptr, mp) else A.llama_model_init_from_user(meta_t, setTensorData, &seed, mp);
     const target = target_ orelse {
         note("target: init failed", .{});
@@ -454,7 +461,7 @@ fn script(comptime A: type, gpu: bool) void {
     defer A.llama_model_free(target);
     note("target n_layer {d}", .{A.llama_model_n_layer(target)});
 
-    var cp = llama.impl.llama_c.llama_context_default_params();
+    var cp = reference.c("llama_context_default_params")();
     cp.n_ctx = 128;
     cp.n_ubatch = 64;
     cp.cb_eval = nodeCb;
@@ -466,8 +473,8 @@ fn script(comptime A: type, gpu: bool) void {
     defer A.llama_free(tctx);
     A.llama_set_embeddings_nextn(tctx, true, false);
 
-    var tb = llama.impl.llama_c.llama_batch_init(64, 0, 1);
-    defer llama.impl.llama_c.llama_batch_free(tb);
+    var tb = reference.c("llama_batch_init")(64, 0, 1);
+    defer reference.c("llama_batch_free")(tb);
     var tokens: [n_prompt]i32 = undefined;
     for (&tokens, 0..) |*t, k| t.* = @intCast((k * 37 + 11) % n_vocab);
     for (tokens, 0..) |t, k| {
@@ -496,10 +503,10 @@ fn script(comptime A: type, gpu: bool) void {
     defer A.llama_model_free(assistant);
 
     // Without a target the C++ refuses the context.
-    var dcp = llama.impl.llama_c.llama_context_default_params();
+    var dcp = reference.c("llama_context_default_params")();
     dcp.cb_eval = nodeCb;
     dcp.no_perf = true;
-    dcp.ctx_type = llama.impl.llama_c.LLAMA_CONTEXT_TYPE_MTP;
+    dcp.ctx_type = llama.api.types.LLAMA_CONTEXT_TYPE_MTP;
     dcp.n_ctx = A.llama_n_ctx(tctx);
     dcp.n_ubatch = 64;
     dcp.n_rs_seq = 0;
@@ -520,16 +527,16 @@ fn script(comptime A: type, gpu: bool) void {
 
     // llama_batch_init allocates only one of token and embd; the assistant
     // needs both.
-    var db = llama.impl.llama_c.llama_batch_init(8, n_embd_tgt, 1);
+    var db = reference.c("llama_batch_init")(8, n_embd_tgt, 1);
     defer {
         std.c.free(db.token);
         db.token = null;
-        llama.impl.llama_c.llama_batch_free(db);
+        reference.c("llama_batch_free")(db);
     }
     db.token = @ptrCast(@alignCast(std.c.malloc(8 * @sizeOf(i32)).?));
 
     const Draft = struct {
-        fn steps(dctx_: anytype, db_: *llama.impl.llama_c.llama_batch, id_: *i32, h_: *[n_embd_tgt]f32, pos: i32, n: usize) void {
+        fn steps(dctx_: anytype, db_: *llama.api.types.llama_batch, id_: *i32, h_: *[n_embd_tgt]f32, pos: i32, n: usize) void {
             for (0..n) |s| {
                 db_.n_tokens = 0;
                 db_.token[0] = id_.*;
@@ -594,10 +601,10 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const gpu = !(args.len > 1 and std.mem.eql(u8, args[1], "cpu"));
 
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.ggml_log_set(logCb, null);
-    llama.impl.llama_c.llama_backend_init();
+    reference.c("ggml_log_set")(logCb, null);
+    reference.c("llama_backend_init")();
 
     const dir = if (std.c.getenv("ASSISTANT_DIFF_TMP")) |d| std.mem.span(d) else "/tmp";
     var path_buf: [512]u8 = undefined;

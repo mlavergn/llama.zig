@@ -1,5 +1,5 @@
 // Not a port. The twelve `common` symbols `llama.cpp/tests/test-llama-archs.cpp`
-// reaches, so that file can be compiled unmodified against `libllama-ref.a`
+// reaches, so that file can be compiled unmodified against `llama-ref.o`
 // alone, without upstream's `common` library -- which llama.cpp.zmake builds
 // as an intermediate and does not install, and which drags in httplib, the
 // chat parsers and jinja for twelve functions.

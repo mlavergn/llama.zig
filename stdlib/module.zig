@@ -38,6 +38,8 @@ pub const libcxx = @import("libcxx.zig");
 pub const libm = @import("libm.zig");
 pub const strict = @import("strict.zig");
 pub const libc = @import("libc.zig");
+/// Darwin only: the Objective-C runtime is libobjc's.
+pub const objc = if (@import("builtin").os.tag.isDarwin()) @import("objc.zig") else struct {};
 pub const thread = @import("thread.zig");
 pub const tty = @import("tty.zig");
 pub const subproc = @import("subproc.zig");

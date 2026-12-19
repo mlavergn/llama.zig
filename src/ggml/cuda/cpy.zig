@@ -32,7 +32,7 @@ const block_nm = 8;
 const block_rows = 8;
 
 const int_max = std.math.maxInt(c_int);
-const max_dims: usize = ggml.impl.ggml_c.GGML_MAX_DIMS;
+const max_dims: usize = ggml.types.GGML_MAX_DIMS;
 const ushrt_max = std.math.maxInt(c_ushort);
 
 /// A `dim3` member from an `int64_t`: C++ converts modulo 2^32.
@@ -184,7 +184,7 @@ const Memcpy2d = struct {
 /// Ports `ggml_cuda_cpy_as_memcpy_2d` (cpy.cu:391 @1579b0254): whether a
 /// same-type copy reduces to `height` rows of `width` contiguous bytes, so
 /// it can use `cudaMemcpy2DAsync` instead of the scalar kernel.
-fn cpyAsMemcpy2d(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, m: *Memcpy2d) bool {
+fn cpyAsMemcpy2d(src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, m: *Memcpy2d) bool {
     // require matching shape: a reshaped copy maps elements by flat order,
     // which the prefix walk below does not handle
     if (src0.type != src1.type or !ggml.types.ggml_are_same_shape(src0, src1)) {
@@ -228,7 +228,7 @@ fn cpyAsMemcpy2d(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.im
 /// - `ctx`: the backend context whose stream is used.
 /// - `src0`: the tensor copied from.
 /// - `src1`: the tensor copied into; same element count as `src0`.
-pub fn cpy(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn cpy(ctx: *ggml.cuda.common.Context, src0: *const ggml.types.ggml_tensor, src1: *ggml.types.ggml_tensor) void {
     const ne = ggml.types.ggml_nelements(src0);
     ggml.impl.assert(ne == ggml.types.ggml_nelements(src1), "ne == ggml_nelements(src1)");
 
@@ -282,12 +282,12 @@ pub fn cpy(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_te
 
     const t0 = src0.type;
     const t1 = src1.type;
-    const F32 = ggml.impl.ggml_c.GGML_TYPE_F32;
-    const F16 = ggml.impl.ggml_c.GGML_TYPE_F16;
-    const BF16 = ggml.impl.ggml_c.GGML_TYPE_BF16;
-    const I32 = ggml.impl.ggml_c.GGML_TYPE_I32;
-    const I16 = ggml.impl.ggml_c.GGML_TYPE_I16;
-    const F8 = ggml.impl.ggml_c.GGML_TYPE_F8_E4M3;
+    const F32 = ggml.types.GGML_TYPE_F32;
+    const F16 = ggml.types.GGML_TYPE_F16;
+    const BF16 = ggml.types.GGML_TYPE_BF16;
+    const I32 = ggml.types.GGML_TYPE_I32;
+    const I16 = ggml.types.GGML_TYPE_I16;
+    const F8 = ggml.types.GGML_TYPE_F8_E4M3;
 
     if (t0 == t1 and contiguous_srcs) {
         ggml.impl.assert(ggml.types.ggml_nbytes(src0) == ggml.types.ggml_nbytes(src1), "ggml_nbytes(src0) == ggml_nbytes(src1)");
@@ -338,27 +338,27 @@ pub fn cpy(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_te
         } else {
             cpyScalarCuda(f32, ggml.cuda.kernels.half, false, src0_ddc, src1_ddc, a, main_stream);
         }
-    } else if (t0 == F32 and t1 == ggml.impl.ggml_c.GGML_TYPE_Q8_0) {
+    } else if (t0 == F32 and t1 == ggml.types.GGML_TYPE_Q8_0) {
         cpyF32QCuda("cpy_blck_f32_q8_0", 32, "QK8_0", src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == ggml.impl.ggml_c.GGML_TYPE_Q8_0 and t1 == F32) {
+    } else if (t0 == ggml.types.GGML_TYPE_Q8_0 and t1 == F32) {
         cpyQF32Cuda("cpy_blck_q8_0_f32", 32, src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == F32 and t1 == ggml.impl.ggml_c.GGML_TYPE_Q4_0) {
+    } else if (t0 == F32 and t1 == ggml.types.GGML_TYPE_Q4_0) {
         cpyF32QCuda("cpy_blck_f32_q4_0", 32, "QK4_0", src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == ggml.impl.ggml_c.GGML_TYPE_Q4_0 and t1 == F32) {
+    } else if (t0 == ggml.types.GGML_TYPE_Q4_0 and t1 == F32) {
         cpyQF32Cuda(comptime blckQF32("dequantize_q4_0"), 32, src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == F32 and t1 == ggml.impl.ggml_c.GGML_TYPE_Q4_1) {
+    } else if (t0 == F32 and t1 == ggml.types.GGML_TYPE_Q4_1) {
         cpyF32QCuda("cpy_blck_f32_q4_1", 32, "QK4_1", src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == ggml.impl.ggml_c.GGML_TYPE_Q4_1 and t1 == F32) {
+    } else if (t0 == ggml.types.GGML_TYPE_Q4_1 and t1 == F32) {
         cpyQF32Cuda(comptime blckQF32("dequantize_q4_1"), 32, src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == F32 and t1 == ggml.impl.ggml_c.GGML_TYPE_Q5_0) {
+    } else if (t0 == F32 and t1 == ggml.types.GGML_TYPE_Q5_0) {
         cpyF32QCuda("cpy_blck_f32_q5_0", 32, "QK5_0", src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == ggml.impl.ggml_c.GGML_TYPE_Q5_0 and t1 == F32) {
+    } else if (t0 == ggml.types.GGML_TYPE_Q5_0 and t1 == F32) {
         cpyQF32Cuda(comptime blckQF32("dequantize_q5_0"), 32, src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == F32 and t1 == ggml.impl.ggml_c.GGML_TYPE_IQ4_NL) {
+    } else if (t0 == F32 and t1 == ggml.types.GGML_TYPE_IQ4_NL) {
         cpyF32QCuda("cpy_blck_f32_iq4_nl", 32, "QK4_NL", src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == F32 and t1 == ggml.impl.ggml_c.GGML_TYPE_Q5_1) {
+    } else if (t0 == F32 and t1 == ggml.types.GGML_TYPE_Q5_1) {
         cpyF32QCuda("cpy_blck_f32_q5_1", 32, "QK5_1", src0_ddc, src1_ddc, a, main_stream);
-    } else if (t0 == ggml.impl.ggml_c.GGML_TYPE_Q5_1 and t1 == F32) {
+    } else if (t0 == ggml.types.GGML_TYPE_Q5_1 and t1 == F32) {
         cpyQF32Cuda(comptime blckQF32("dequantize_q5_1"), 32, src0_ddc, src1_ddc, a, main_stream);
     } else if (t0 == F16 and t1 == F16) {
         if (can_be_transposed) {
@@ -421,13 +421,13 @@ pub fn cpy(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_te
             cpyScalarCuda(i32, f32, false, src0_ddc, src1_ddc, a, main_stream);
         }
     } else {
-        ggml.impl.ggml_c.ggml_abort(@src().file.ptr, @intCast(@src().line), "%s: unsupported type combination (%s to %s)\n", "ggml_cuda_cpy", ggml.types.ggml_type_name(t0), ggml.types.ggml_type_name(t1));
+        ggml.runtime.ggml_abort(@src().file.ptr, @intCast(@src().line), "%s: unsupported type combination (%s to %s)\n", "ggml_cuda_cpy", ggml.types.ggml_type_name(t0), ggml.types.ggml_type_name(t1));
     }
 }
 
 /// Ports `ggml_cuda_dup` (cpy.cu:658 @1579b0254), which serves `DUP` and
 /// `CONT`.
-pub fn dup(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn dup(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
     cpy(ctx, src0, dst);
 }

@@ -27,6 +27,7 @@ pub const iq_dequant = @import("iq_dequant.zig");
 pub const iq4 = @import("iq4.zig");
 pub const chunks = @import("chunks.zig");
 pub const grids = @import("grids.zig");
+pub const tables = @import("tables.zig"); // ggml-common.h's tables, generated
 pub const codebook = @import("codebook.zig");
 pub const validate = @import("validate.zig");
 pub const iq1 = @import("iq1.zig");

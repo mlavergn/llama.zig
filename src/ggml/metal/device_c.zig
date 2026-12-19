@@ -1,4 +1,6 @@
-//! The Metal host layer's internal C surface, hand-declared.
+//! The Metal host layer's internal C surface: the handles and structs of
+//! its headers, and their functions, which `device.zig` and `context.zig`
+//! define.
 //!
 //! # Provenance
 //!
@@ -14,9 +16,8 @@
 //! # Why these are hand-written rather than imported
 //!
 //! All three headers **do** import cleanly — measured, not assumed; they
-//! are `extern "C"` and include only `ggml.h`, with the Objective-C behind
-//! them in the `.m` files. Putting them in `impl.zig`'s `cImport` was
-//! tried and works.
+//! are `extern "C"` and include only `ggml.h`. Putting them in
+//! `impl.zig`'s `cImport` was tried and works.
 //!
 //! It was reverted deliberately. That `cImport` is shared by every ported
 //! file, so adding the Metal headers to it widens the `c` namespace the
@@ -72,7 +73,8 @@ pub const DeviceId = enum(c_uint) {
 };
 
 /// Mirrors `ggml_metal_device_t` (ggml-metal-device.h:14 @1579b0254): an
-/// opaque handle whose definition lives in the Objective-C.
+/// opaque handle; `device.zig` defines the struct behind it, as the
+/// handles below.
 pub const Device = opaque {};
 /// Mirrors `ggml_metal_buffer_t` (ggml-metal-device.h:361 @1579b0254).
 pub const Buffer = opaque {};
@@ -150,31 +152,27 @@ pub const DeviceProps = extern struct {
 // -----------------------------------------------------------------------------
 // ggml-metal-device.h
 
-pub extern fn ggml_metal_device_id_token(id: DeviceId) [*c]const u8;
-pub extern fn ggml_metal_device_get_props(dev: *Device) *const DeviceProps;
+pub const ggml_metal_device_id_token = ggml.metal.device.ggml_metal_device_id_token;
+pub const ggml_metal_device_get_props = ggml.metal.device.ggml_metal_device_get_props;
 /// `ggml_metal_device_get_fusion_info` (ggml-metal-device.h:355
 /// @1579b0254): the device-owned fusion info, defined in `fusion.zig` and
-/// created by `ggml-metal-device.m`.
-pub extern fn ggml_metal_device_get_fusion_info(dev: *Device) ?*ggml.metal.fusion.Info;
-pub extern fn ggml_metal_device_event_init(dev: *Device) ?*Event;
-pub extern fn ggml_metal_device_event_free(dev: *Device, ev: *Event) void;
-pub extern fn ggml_metal_device_event_synchronize(dev: *Device, ev: *Event) void;
-pub extern fn ggml_metal_device_get_memory(dev: *Device, free: *usize, total: *usize) void;
-pub extern fn ggml_metal_device_supports_op(dev: *Device, op: *const ggml.impl.ggml_c.ggml_tensor) bool;
+/// created by `ggml_metal_device_init`.
+pub const ggml_metal_device_get_fusion_info = ggml.metal.device.ggml_metal_device_get_fusion_info;
+pub const ggml_metal_device_event_init = ggml.metal.device.ggml_metal_device_event_init;
+pub const ggml_metal_device_event_free = ggml.metal.device.ggml_metal_device_event_free;
+pub const ggml_metal_device_event_synchronize = ggml.metal.device.ggml_metal_device_event_synchronize;
+pub const ggml_metal_device_get_memory = ggml.metal.device.ggml_metal_device_get_memory;
+pub const ggml_metal_device_supports_op = ggml.metal.device.ggml_metal_device_supports_op;
 
-pub extern fn ggml_metal_device_init(device: c_int, n_devices: c_int) ?*Device;
-pub extern fn ggml_metal_device_free(dev: *Device) void;
+pub const ggml_metal_device_init = ggml.metal.device.ggml_metal_device_init;
+pub const ggml_metal_device_free = ggml.metal.device.ggml_metal_device_free;
 
-pub extern fn ggml_metal_cv_init() ?*Cv;
-pub extern fn ggml_metal_cv_free(cv: *Cv) void;
-pub extern fn ggml_metal_cv_set_int16(cv: *Cv, value: i16, idx: i32) void;
-pub extern fn ggml_metal_cv_set_int32(cv: *Cv, value: i32, idx: i32) void;
-pub extern fn ggml_metal_cv_set_bool(cv: *Cv, value: bool, idx: i32) void;
+pub const ggml_metal_cv_init = ggml.metal.device.ggml_metal_cv_init;
+pub const ggml_metal_cv_free = ggml.metal.device.ggml_metal_cv_free;
+pub const ggml_metal_cv_set_int16 = ggml.metal.device.ggml_metal_cv_set_int16;
+pub const ggml_metal_cv_set_int32 = ggml.metal.device.ggml_metal_cv_set_int32;
+pub const ggml_metal_cv_set_bool = ggml.metal.device.ggml_metal_cv_set_bool;
 
-/// `ggml_metal_pipeline_init` (ggml-metal-device.h:35 @1579b0254).
-///
-/// Lives in the `.m`; it only `calloc`s the wrapper and leaves `obj` nil,
-/// which is why the unit tests can make real handles without a device.
 /// `struct ggml_metal_buffer_id` (ggml-metal-device.h:9 @1579b0254).
 ///
 /// A Metal buffer handle and a byte offset into it. 16 bytes, which is one
@@ -196,70 +194,69 @@ pub const CmdBuf = ?*anyopaque;
 /// `ggml_metal_encoder_t` (ggml-metal-device.h:73 @1579b0254).
 pub const Encoder = opaque {};
 
-// The encoder surface `ggml-metal-ops.cpp` drives. All of it lives in
-// `ggml-metal-device.m`, which stays Objective-C.
+// The encoder surface `ggml-metal-ops.cpp` drives, ported in `device.zig`.
 
-pub extern fn ggml_metal_encoder_init(cmd_buf_raw: CmdBuf, concurrent: bool) ?*Encoder;
-pub extern fn ggml_metal_encoder_free(encoder: *Encoder) void;
-pub extern fn ggml_metal_encoder_debug_group_push(encoder: *Encoder, name: [*:0]const u8) void;
-pub extern fn ggml_metal_encoder_debug_group_pop(encoder: *Encoder) void;
-pub extern fn ggml_metal_encoder_set_pipeline(encoder: *Encoder, pipeline: PipelineWithParams) void;
-pub extern fn ggml_metal_encoder_set_bytes(encoder: *Encoder, data: ?*anyopaque, size: usize, idx: c_int) void;
-pub extern fn ggml_metal_encoder_set_buffer(encoder: *Encoder, buffer: BufferId, idx: c_int) void;
-pub extern fn ggml_metal_encoder_set_threadgroup_memory_size(encoder: *Encoder, size: usize, idx: c_int) void;
-pub extern fn ggml_metal_encoder_dispatch_threadgroups(encoder: *Encoder, tg0: c_int, tg1: c_int, tg2: c_int, tptg0: c_int, tptg1: c_int, tptg2: c_int) void;
-pub extern fn ggml_metal_encoder_memory_barrier(encoder: *Encoder) void;
-pub extern fn ggml_metal_encoder_end_encoding(encoder: *Encoder) void;
+pub const ggml_metal_encoder_init = ggml.metal.device.ggml_metal_encoder_init;
+pub const ggml_metal_encoder_free = ggml.metal.device.ggml_metal_encoder_free;
+pub const ggml_metal_encoder_debug_group_push = ggml.metal.device.ggml_metal_encoder_debug_group_push;
+pub const ggml_metal_encoder_debug_group_pop = ggml.metal.device.ggml_metal_encoder_debug_group_pop;
+pub const ggml_metal_encoder_set_pipeline = ggml.metal.device.ggml_metal_encoder_set_pipeline;
+pub const ggml_metal_encoder_set_bytes = ggml.metal.device.ggml_metal_encoder_set_bytes;
+pub const ggml_metal_encoder_set_buffer = ggml.metal.device.ggml_metal_encoder_set_buffer;
+pub const ggml_metal_encoder_set_threadgroup_memory_size = ggml.metal.device.ggml_metal_encoder_set_threadgroup_memory_size;
+pub const ggml_metal_encoder_dispatch_threadgroups = ggml.metal.device.ggml_metal_encoder_dispatch_threadgroups;
+pub const ggml_metal_encoder_memory_barrier = ggml.metal.device.ggml_metal_encoder_memory_barrier;
+pub const ggml_metal_encoder_end_encoding = ggml.metal.device.ggml_metal_encoder_end_encoding;
 
 /// `ggml_metal_pipeline_max_theads_per_threadgroup`
 /// (ggml-metal-device.h:61 @1579b0254). The misspelling is upstream's.
-pub extern fn ggml_metal_pipeline_max_theads_per_threadgroup(pipeline: PipelineWithParams) c_int;
+pub const ggml_metal_pipeline_max_theads_per_threadgroup = ggml.metal.device.ggml_metal_pipeline_max_theads_per_threadgroup;
 
 /// `ggml_metal_device_get_library` (ggml-metal-device.h:336 @1579b0254).
-pub extern fn ggml_metal_device_get_library(dev: *Device) ?*Library;
+pub const ggml_metal_device_get_library = ggml.metal.device.ggml_metal_device_get_library;
 
 /// `ggml_metal_buffer_get_id` (ggml-metal-device.h:383 @1579b0254).
-pub extern fn ggml_metal_buffer_get_id(buf: *Buffer, t: *const ggml.impl.ggml_c.ggml_tensor) BufferId;
+pub const ggml_metal_buffer_get_id = ggml.metal.device.ggml_metal_buffer_get_id;
 
-pub extern fn ggml_metal_pipeline_init() ?*Pipeline;
-pub extern fn ggml_metal_pipeline_free(pipeline: *Pipeline) void;
+pub const ggml_metal_pipeline_init = ggml.metal.device.ggml_metal_pipeline_init;
+pub const ggml_metal_pipeline_free = ggml.metal.device.ggml_metal_pipeline_free;
 
-pub extern fn ggml_metal_library_get_pipeline(lib: *Library, name: [*:0]const u8) PipelineWithParams;
-pub extern fn ggml_metal_library_compile_pipeline(lib: *Library, base: [*:0]const u8, name: [*:0]const u8, cv: ?*Cv) PipelineWithParams;
-pub extern fn ggml_metal_library_get_device(lib: *Library) *Device;
+pub const ggml_metal_library_get_pipeline = ggml.metal.device.ggml_metal_library_get_pipeline;
+pub const ggml_metal_library_compile_pipeline = ggml.metal.device.ggml_metal_library_compile_pipeline;
+pub const ggml_metal_library_get_device = ggml.metal.device.ggml_metal_library_get_device;
 
-pub extern fn ggml_metal_buffer_init(dev: *Device, size: usize, shared: bool) ?*Buffer;
-pub extern fn ggml_metal_buffer_map(dev: *Device, ptr: ?*anyopaque, size: usize, max_tensor_size: usize) ?*Buffer;
-pub extern fn ggml_metal_buffer_free(buf: *Buffer) void;
-pub extern fn ggml_metal_buffer_get_base(buf: *Buffer) ?*anyopaque;
-pub extern fn ggml_metal_buffer_is_shared(buf: *Buffer) bool;
-pub extern fn ggml_metal_buffer_memset_tensor(buf: *Buffer, tensor: *ggml.impl.ggml_c.ggml_tensor, value: u8, offset: usize, size: usize) void;
-pub extern fn ggml_metal_buffer_set_tensor(buf: *Buffer, tensor: *ggml.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) void;
-pub extern fn ggml_metal_buffer_get_tensor(buf: *Buffer, tensor: *const ggml.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) void;
-pub extern fn ggml_metal_buffer_set_tensor_n(buf: *Buffer, tensors: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) void;
-pub extern fn ggml_metal_buffer_get_tensor_n(buf: *Buffer, tensors: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) void;
-pub extern fn ggml_metal_buffer_cpy_tensor(buf: *Buffer, src: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) bool;
-pub extern fn ggml_metal_buffer_cpy_tensor_n(buf: *Buffer, srcs: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, dsts: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, n_tensors: usize) bool;
-pub extern fn ggml_metal_buffer_clear(buf: *Buffer, value: u8) void;
+pub const ggml_metal_buffer_init = ggml.metal.device.ggml_metal_buffer_init;
+pub const ggml_metal_buffer_map = ggml.metal.device.ggml_metal_buffer_map;
+pub const ggml_metal_buffer_free = ggml.metal.device.ggml_metal_buffer_free;
+pub const ggml_metal_buffer_get_base = ggml.metal.device.ggml_metal_buffer_get_base;
+pub const ggml_metal_buffer_is_shared = ggml.metal.device.ggml_metal_buffer_is_shared;
+pub const ggml_metal_buffer_memset_tensor = ggml.metal.device.ggml_metal_buffer_memset_tensor;
+pub const ggml_metal_buffer_set_tensor = ggml.metal.device.ggml_metal_buffer_set_tensor;
+pub const ggml_metal_buffer_get_tensor = ggml.metal.device.ggml_metal_buffer_get_tensor;
+pub const ggml_metal_buffer_set_tensor_n = ggml.metal.device.ggml_metal_buffer_set_tensor_n;
+pub const ggml_metal_buffer_get_tensor_n = ggml.metal.device.ggml_metal_buffer_get_tensor_n;
+pub const ggml_metal_buffer_cpy_tensor = ggml.metal.device.ggml_metal_buffer_cpy_tensor;
+pub const ggml_metal_buffer_cpy_tensor_n = ggml.metal.device.ggml_metal_buffer_cpy_tensor_n;
+pub const ggml_metal_buffer_clear = ggml.metal.device.ggml_metal_buffer_clear;
 
 // -----------------------------------------------------------------------------
 // ggml-metal-context.h
 
-pub extern fn ggml_metal_init(dev: *Device) ?*Context;
-pub extern fn ggml_metal_free(ctx: *Context) void;
-pub extern fn ggml_metal_get_name(ctx: *Context) [*c]const u8;
-pub extern fn ggml_metal_synchronize(ctx: *Context) void;
-pub extern fn ggml_metal_set_tensor_async(ctx: *Context, tensor: *ggml.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) void;
-pub extern fn ggml_metal_get_tensor_async(ctx: *Context, tensor: *const ggml.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) void;
-pub extern fn ggml_metal_cpy_tensor_async(ctx_src: *Context, ctx_dst: *Context, src: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) bool;
-pub extern fn ggml_metal_graph_compute(ctx: *Context, gf: *ggml.impl.ggml_c.ggml_cgraph) ggml.impl.ggml_c.enum_ggml_status;
-pub extern fn ggml_metal_graph_optimize(ctx: *Context, gf: *ggml.impl.ggml_c.ggml_cgraph) void;
-pub extern fn ggml_metal_event_record(ctx: *Context, ev: *Event) void;
-pub extern fn ggml_metal_event_wait(ctx: *Context, ev: *Event) void;
-pub extern fn ggml_metal_set_n_cb(ctx: *Context, n_cb: c_int) void;
-pub extern fn ggml_metal_set_abort_callback(ctx: *Context, abort_callback: ggml.impl.ggml_c.ggml_abort_callback, user_data: ?*anyopaque) void;
-pub extern fn ggml_metal_supports_family(ctx: *Context, family: c_int) bool;
-pub extern fn ggml_metal_capture_next_compute(ctx: *Context) void;
+pub const ggml_metal_init = ggml.metal.context.ggml_metal_init;
+pub const ggml_metal_free = ggml.metal.context.ggml_metal_free;
+pub const ggml_metal_get_name = ggml.metal.context.ggml_metal_get_name;
+pub const ggml_metal_synchronize = ggml.metal.context.ggml_metal_synchronize;
+pub const ggml_metal_set_tensor_async = ggml.metal.context.ggml_metal_set_tensor_async;
+pub const ggml_metal_get_tensor_async = ggml.metal.context.ggml_metal_get_tensor_async;
+pub const ggml_metal_cpy_tensor_async = ggml.metal.context.ggml_metal_cpy_tensor_async;
+pub const ggml_metal_graph_compute = ggml.metal.context.ggml_metal_graph_compute;
+pub const ggml_metal_graph_optimize = ggml.metal.context.ggml_metal_graph_optimize;
+pub const ggml_metal_event_record = ggml.metal.context.ggml_metal_event_record;
+pub const ggml_metal_event_wait = ggml.metal.context.ggml_metal_event_wait;
+pub const ggml_metal_set_n_cb = ggml.metal.context.ggml_metal_set_n_cb;
+pub const ggml_metal_set_abort_callback = ggml.metal.context.ggml_metal_set_abort_callback;
+pub const ggml_metal_supports_family = ggml.metal.context.ggml_metal_supports_family;
+pub const ggml_metal_capture_next_compute = ggml.metal.context.ggml_metal_capture_next_compute;
 
 // -----------------------------------------------------------------------------
 // ggml-metal-ops.h

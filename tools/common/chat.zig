@@ -25,6 +25,7 @@ const std = @import("std");
 const llama = @import("llama");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// `CHATML_TEMPLATE_SRC` (chat.cpp:845 @1579b0254).
 const chatml_template_src =
@@ -86,13 +87,13 @@ pub const Templates = struct {
     /// Ports `common_chat_templates_init` (chat.cpp:1003 @1579b0254).
     ///
     /// Return: the templates, every string `a`'s.
-    pub fn init(a: std.mem.Allocator, model: ?*const llama.impl.llama_c.llama_model, chat_template_override: []const u8) !Templates {
+    pub fn init(a: std.mem.Allocator, model: ?*const llama.api.types.llama_model, chat_template_override: []const u8) !Templates {
         var default_template_src: []const u8 = "";
         var template_tool_use_src: []const u8 = "";
 
         var has_explicit_template = chat_template_override.len != 0;
         if (chat_template_override.len == 0) {
-            if (model == null) _ = llama.impl.llama_c.ggml_abort("chat.cpp", 1012, "GGML_ASSERT(%s) failed", "model != nullptr");
+            if (model == null) _ = ggml.runtime.ggml_abort("chat.cpp", 1012, "GGML_ASSERT(%s) failed", "model != nullptr");
             if (llama.api.model.llama_model_chat_template(model, null)) |str| {
                 default_template_src = std.mem.span(str);
                 has_explicit_template = true;
@@ -145,8 +146,8 @@ pub const Templates = struct {
 
     /// The lambda of `common_chat_templates_init` named `get_token` (chat.cpp:1052
     /// @1579b0254).
-    fn getToken(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, token: llama.impl.llama_c.llama_token, comptime name: [*:0]const u8, jinja_variable_name: []const u8, default_src: []const u8, tool_use_src: []const u8) ![]const u8 {
-        if (token == llama.impl.llama_c.LLAMA_TOKEN_NULL) {
+    fn getToken(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, token: llama.api.types.llama_token, comptime name: [*:0]const u8, jinja_variable_name: []const u8, default_src: []const u8, tool_use_src: []const u8) ![]const u8 {
+        if (token == llama.api.types.LLAMA_TOKEN_NULL) {
             if (std.mem.indexOf(u8, default_src, jinja_variable_name) != null or
                 std.mem.indexOf(u8, tool_use_src, jinja_variable_name) != null)
             {
@@ -164,7 +165,7 @@ pub const Templates = struct {
     /// Return: the prompt, `a`'s.
     fn applyLegacy(self: *const Templates, a: std.mem.Allocator, messages: []const Msg, add_generation_prompt: bool) ![]const u8 {
         var alloc_size: usize = 0;
-        const chat = try a.alloc(llama.impl.llama_c.llama_chat_message, messages.len);
+        const chat = try a.alloc(llama.api.types.llama_chat_message, messages.len);
         for (messages, 0..) |msg, i| {
             chat[i] = .{
                 .role = (try a.dupeSentinel(u8, msg.role, 0)).ptr,

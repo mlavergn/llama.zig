@@ -40,13 +40,13 @@ const dp4a_max_batch_size = 64;
 const tile_ne_k = 32;
 
 /// Ports `QK8_1_MMQ` (mmq.cuh:28 @1579b0254).
-pub const qk8_1_mmq = 4 * ggml.impl.ggml_c.QK8_1;
+pub const qk8_1_mmq = 4 * ggml.quants.blocks.QK8_1;
 
 /// Ports `QK_FP4_MMQ` (mmq.cuh:29 @1579b0254).
 pub const qk_fp4_mmq = 2 * qk8_1_mmq;
 
 /// `sizeof(block_q8_1)`: two halves and `QK8_1` bytes (ggml-common.h:269 @1579b0254).
-pub const sizeof_block_q8_1 = 2 * 2 + ggml.impl.ggml_c.QK8_1;
+pub const sizeof_block_q8_1 = 2 * 2 + ggml.quants.blocks.QK8_1;
 
 /// The size of `block_q8_1_mmq` (mmq.cuh:60 @1579b0254): `QK8_1_MMQ + 4*sizeof(half2)`.
 pub const sizeof_block_q8_1_mmq = qk8_1_mmq + 4 * 4;
@@ -58,21 +58,21 @@ pub const sizeof_block_fp4_mmq = sizeof_block_q8_1_mmq;
 pub const Q8_1DsLayout = enum(c_int) { d4 = 0, ds4 = 1, d2s6 = 2 };
 
 /// Ports `mmq_get_q8_1_ds_layout` (mmq.cuh:64 @1579b0254).
-pub fn getQ8_1DsLayout(type_x: ggml.impl.ggml_c.enum_ggml_type) Q8_1DsLayout {
+pub fn getQ8_1DsLayout(type_x: ggml.types.ggml_type) Q8_1DsLayout {
     return switch (type_x) {
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_0 => .d4,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0, ggml.impl.ggml_c.GGML_TYPE_Q4_1 => .ds4,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0 => .d4,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1 => .ds4,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0 => .d4,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4 => .d4,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => .d4,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K => .d2s6,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K => .d4,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K, ggml.impl.ggml_c.GGML_TYPE_Q5_K => .ds4,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K, ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS, ggml.impl.ggml_c.GGML_TYPE_IQ2_XS, ggml.impl.ggml_c.GGML_TYPE_IQ2_S, ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS, ggml.impl.ggml_c.GGML_TYPE_IQ3_S => .d4,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S => .ds4,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, ggml.impl.ggml_c.GGML_TYPE_IQ4_NL => .d4,
+        ggml.types.GGML_TYPE_Q1_0, ggml.types.GGML_TYPE_Q2_0 => .d4,
+        ggml.types.GGML_TYPE_Q4_0, ggml.types.GGML_TYPE_Q4_1 => .ds4,
+        ggml.types.GGML_TYPE_Q5_0 => .d4,
+        ggml.types.GGML_TYPE_Q5_1 => .ds4,
+        ggml.types.GGML_TYPE_Q8_0 => .d4,
+        ggml.types.GGML_TYPE_MXFP4 => .d4,
+        ggml.types.GGML_TYPE_NVFP4 => .d4,
+        ggml.types.GGML_TYPE_Q2_K => .d2s6,
+        ggml.types.GGML_TYPE_Q3_K => .d4,
+        ggml.types.GGML_TYPE_Q4_K, ggml.types.GGML_TYPE_Q5_K => .ds4,
+        ggml.types.GGML_TYPE_Q6_K, ggml.types.GGML_TYPE_IQ2_XXS, ggml.types.GGML_TYPE_IQ2_XS, ggml.types.GGML_TYPE_IQ2_S, ggml.types.GGML_TYPE_IQ3_XXS, ggml.types.GGML_TYPE_IQ3_S => .d4,
+        ggml.types.GGML_TYPE_IQ1_S => .ds4,
+        ggml.types.GGML_TYPE_IQ4_XS, ggml.types.GGML_TYPE_IQ4_NL => .d4,
         else => ggml.impl.abort("fatal error"),
     };
 }
@@ -96,7 +96,7 @@ fn getSramStride(layout: SramLayout) c_int {
 
 /// Ports `ggml_cuda_mmq_config` (mmq.cuh:168 @1579b0254).
 pub const Config = struct {
-    type: ggml.impl.ggml_c.enum_ggml_type,
+    type: ggml.types.ggml_type,
     nthreads: c_int,
     occupancy: c_int,
     I: c_int,
@@ -113,7 +113,7 @@ pub const Config = struct {
     }
 };
 
-fn lookup(t: *const ggml.cuda.mmq_config_table.Table, ty: ggml.impl.ggml_c.enum_ggml_type, J: c_int, fallback: bool) Config {
+fn lookup(t: *const ggml.cuda.mmq_config_table.Table, ty: ggml.types.ggml_type, J: c_int, fallback: bool) Config {
     for (t.cases) |e| {
         if (e.type == ty and e.J == J and e.fallback == fallback) return e;
     }
@@ -125,10 +125,10 @@ fn lookup(t: *const ggml.cuda.mmq_config_table.Table, ty: ggml.impl.ggml_c.enum_
 /// NVIDIA arms. The AMD arms -- GCN, CDNA, RDNA2/3/3.5/4 and RDNA4_M -- are taken only
 /// for an AMD compute capability, which a CUDA device never has.
 /// `prec_src1` has no default: every caller passes it (#30168).
-pub fn getConfig(ty: ggml.impl.ggml_c.enum_ggml_type, J: c_int, fallback: bool, x: c_int, prec_src1: ggml.impl.ggml_c.enum_ggml_prec) Config {
+pub fn getConfig(ty: ggml.types.ggml_type, J: c_int, fallback: bool, x: c_int, prec_src1: ggml.types.ggml_prec) Config {
     if (ggml.cuda.common.blackwellMmaAvailable(x)) {
         // only src1 at Q4 uses the native FP4 config, higher precisions keep src1 at Q8_1
-        if (prec_src1 != ggml.impl.ggml_c.GGML_PREC_Q4 and (ty == ggml.impl.ggml_c.GGML_TYPE_NVFP4 or ty == ggml.impl.ggml_c.GGML_TYPE_MXFP4)) {
+        if (prec_src1 != ggml.types.GGML_PREC_Q4 and (ty == ggml.types.GGML_TYPE_NVFP4 or ty == ggml.types.GGML_TYPE_MXFP4)) {
             return lookup(&ggml.cuda.mmq_config_table.ampere, ty, J, fallback);
         }
         return lookup(&ggml.cuda.mmq_config_table.blackwell, ty, J, fallback);
@@ -149,7 +149,7 @@ const TileXSizes = struct { qs: c_int, dm: c_int, sc: c_int };
 
 /// Ports `mmq_get_dp4a_tile_x_sizes` (mmq.cuh:399 @1579b0254) with the
 /// `MMQ_DP4A_TXS_*` macros, from `MMQ_DP4A_TXS_Q4_0` (mmq.cuh:388 @1579b0254).
-fn getDp4aTileXSizes(ty: ggml.impl.ggml_c.enum_ggml_type, I: c_int) TileXSizes {
+fn getDp4aTileXSizes(ty: ggml.types.ggml_type, I: c_int) TileXSizes {
     const K = tile_ne_k;
     const q4_0: TileXSizes = .{ .qs = I * K + I, .dm = @divTrunc(I * K, ggml.cuda.common.q.QI4_0) + @divTrunc(I, ggml.cuda.common.q.QI4_0), .sc = 0 };
     const q4_1: TileXSizes = .{ .qs = I * K + I, .dm = @divTrunc(I * K, ggml.cuda.common.q.QI4_1) + @divTrunc(I, ggml.cuda.common.q.QI4_1), .sc = 0 };
@@ -162,22 +162,22 @@ fn getDp4aTileXSizes(ty: ggml.impl.ggml_c.enum_ggml_type, I: c_int) TileXSizes {
     const q5_k: TileXSizes = .{ .qs = I * K * 2 + I, .dm = @divTrunc(I * K, ggml.cuda.common.q.QI5_K) + @divTrunc(I, ggml.cuda.common.q.QI5_K), .sc = @divTrunc(I * K, 8) + @divTrunc(I, 8) };
     const q6_k: TileXSizes = .{ .qs = I * K * 2 + I, .dm = @divTrunc(I * K, ggml.cuda.common.q.QI6_K) + @divTrunc(I, ggml.cuda.common.q.QI6_K), .sc = @divTrunc(I * K, 8) + @divTrunc(I, 8) };
     return switch (ty) {
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_0 => q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0 => q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1 => q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0 => q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1 => q8_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0 => q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4 => q8_1,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => q8_0_16,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K => q2_k,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K => q3_k,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K => q4_k,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K => q5_k,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K => q6_k,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS => q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS, ggml.impl.ggml_c.GGML_TYPE_IQ2_S => q8_0_16,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS, ggml.impl.ggml_c.GGML_TYPE_IQ3_S, ggml.impl.ggml_c.GGML_TYPE_IQ1_S, ggml.impl.ggml_c.GGML_TYPE_IQ4_XS, ggml.impl.ggml_c.GGML_TYPE_IQ4_NL => q8_0,
+        ggml.types.GGML_TYPE_Q1_0, ggml.types.GGML_TYPE_Q2_0 => q8_0,
+        ggml.types.GGML_TYPE_Q4_0 => q4_0,
+        ggml.types.GGML_TYPE_Q4_1 => q4_1,
+        ggml.types.GGML_TYPE_Q5_0 => q8_0,
+        ggml.types.GGML_TYPE_Q5_1 => q8_1,
+        ggml.types.GGML_TYPE_Q8_0 => q8_0,
+        ggml.types.GGML_TYPE_MXFP4 => q8_1,
+        ggml.types.GGML_TYPE_NVFP4 => q8_0_16,
+        ggml.types.GGML_TYPE_Q2_K => q2_k,
+        ggml.types.GGML_TYPE_Q3_K => q3_k,
+        ggml.types.GGML_TYPE_Q4_K => q4_k,
+        ggml.types.GGML_TYPE_Q5_K => q5_k,
+        ggml.types.GGML_TYPE_Q6_K => q6_k,
+        ggml.types.GGML_TYPE_IQ2_XXS => q8_0,
+        ggml.types.GGML_TYPE_IQ2_XS, ggml.types.GGML_TYPE_IQ2_S => q8_0_16,
+        ggml.types.GGML_TYPE_IQ3_XXS, ggml.types.GGML_TYPE_IQ3_S, ggml.types.GGML_TYPE_IQ1_S, ggml.types.GGML_TYPE_IQ4_XS, ggml.types.GGML_TYPE_IQ4_NL => q8_0,
         else => .{ .qs = 0, .dm = 0, .sc = 0 },
     };
 }
@@ -200,9 +200,9 @@ fn getNbytesShared(config: Config, x: c_int) usize {
 }
 
 /// Ports `ggml_cuda_mmq_fusion_supported` (mmq.cuh:439 @1579b0254): the weight types with a fused gate/up/GLU path.
-pub fn fusionSupported(ty: ggml.impl.ggml_c.enum_ggml_type) bool {
-    return ty == ggml.impl.ggml_c.GGML_TYPE_Q4_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q5_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q6_K or ty == ggml.impl.ggml_c.GGML_TYPE_Q8_0 or ty == ggml.impl.ggml_c.GGML_TYPE_IQ4_XS or
-        ty == ggml.impl.ggml_c.GGML_TYPE_NVFP4;
+pub fn fusionSupported(ty: ggml.types.ggml_type) bool {
+    return ty == ggml.types.GGML_TYPE_Q4_K or ty == ggml.types.GGML_TYPE_Q5_K or ty == ggml.types.GGML_TYPE_Q6_K or ty == ggml.types.GGML_TYPE_Q8_0 or ty == ggml.types.GGML_TYPE_IQ4_XS or
+        ty == ggml.types.GGML_TYPE_NVFP4;
 }
 
 /// Ports `mmq_args` (mmq.cuh:1464 @1579b0254). It carries the tile specs instead of the expert
@@ -210,7 +210,7 @@ pub fn fusionSupported(ty: ggml.impl.ggml_c.enum_ggml_type) bool {
 /// column count.
 pub const Args = struct {
     x: ?*const anyopaque,
-    type_x: ggml.impl.ggml_c.enum_ggml_type,
+    type_x: ggml.types.ggml_type,
     y: ?*const anyopaque,
     ids_dst: ?*const i32,
     tile_spec: ?*const ggml.cuda.mmid.TileSpec,
@@ -242,30 +242,30 @@ pub const Args = struct {
 };
 
 /// The `.cu` stem of a type's template instances.
-fn instanceTu(comptime ty: ggml.impl.ggml_c.enum_ggml_type) []const u8 {
+fn instanceTu(comptime ty: ggml.types.ggml_type) []const u8 {
     return switch (ty) {
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0 => "mmq-instance-q1_0",
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0 => "mmq-instance-q2_0",
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0 => "mmq-instance-q4_0",
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1 => "mmq-instance-q4_1",
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0 => "mmq-instance-q5_0",
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1 => "mmq-instance-q5_1",
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0 => "mmq-instance-q8_0",
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K => "mmq-instance-q2_k",
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K => "mmq-instance-q3_k",
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K => "mmq-instance-q4_k",
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K => "mmq-instance-q5_k",
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K => "mmq-instance-q6_k",
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S => "mmq-instance-iq1_s",
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS => "mmq-instance-iq2_xxs",
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS => "mmq-instance-iq2_xs",
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S => "mmq-instance-iq2_s",
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS => "mmq-instance-iq3_xxs",
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S => "mmq-instance-iq3_s",
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS => "mmq-instance-iq4_xs",
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL => "mmq-instance-iq4_nl",
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4 => "mmq-instance-mxfp4",
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => "mmq-instance-nvfp4",
+        ggml.types.GGML_TYPE_Q1_0 => "mmq-instance-q1_0",
+        ggml.types.GGML_TYPE_Q2_0 => "mmq-instance-q2_0",
+        ggml.types.GGML_TYPE_Q4_0 => "mmq-instance-q4_0",
+        ggml.types.GGML_TYPE_Q4_1 => "mmq-instance-q4_1",
+        ggml.types.GGML_TYPE_Q5_0 => "mmq-instance-q5_0",
+        ggml.types.GGML_TYPE_Q5_1 => "mmq-instance-q5_1",
+        ggml.types.GGML_TYPE_Q8_0 => "mmq-instance-q8_0",
+        ggml.types.GGML_TYPE_Q2_K => "mmq-instance-q2_k",
+        ggml.types.GGML_TYPE_Q3_K => "mmq-instance-q3_k",
+        ggml.types.GGML_TYPE_Q4_K => "mmq-instance-q4_k",
+        ggml.types.GGML_TYPE_Q5_K => "mmq-instance-q5_k",
+        ggml.types.GGML_TYPE_Q6_K => "mmq-instance-q6_k",
+        ggml.types.GGML_TYPE_IQ1_S => "mmq-instance-iq1_s",
+        ggml.types.GGML_TYPE_IQ2_XXS => "mmq-instance-iq2_xxs",
+        ggml.types.GGML_TYPE_IQ2_XS => "mmq-instance-iq2_xs",
+        ggml.types.GGML_TYPE_IQ2_S => "mmq-instance-iq2_s",
+        ggml.types.GGML_TYPE_IQ3_XXS => "mmq-instance-iq3_xxs",
+        ggml.types.GGML_TYPE_IQ3_S => "mmq-instance-iq3_s",
+        ggml.types.GGML_TYPE_IQ4_XS => "mmq-instance-iq4_xs",
+        ggml.types.GGML_TYPE_IQ4_NL => "mmq-instance-iq4_nl",
+        ggml.types.GGML_TYPE_MXFP4 => "mmq-instance-mxfp4",
+        ggml.types.GGML_TYPE_NVFP4 => "mmq-instance-nvfp4",
         else => @compileError("no MMQ instance for this type"),
     };
 }
@@ -273,11 +273,11 @@ fn instanceTu(comptime ty: ggml.impl.ggml_c.enum_ggml_type) []const u8 {
 /// `mul_mat_q`'s sixth template argument, `force_tiling`, defaults to false
 /// and is only set on GCN and CDNA (see `launchMulMatQ`), but a defaulted
 /// argument is still part of the instance's name.
-fn mulMatQKernel(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime J: comptime_int, comptime fallback: bool, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec, comptime has_fusion: bool) ggml.cuda.kernels.Kernel {
+fn mulMatQKernel(comptime ty: ggml.types.ggml_type, comptime J: comptime_int, comptime fallback: bool, comptime prec_src1: ggml.types.ggml_prec, comptime has_fusion: bool) ggml.cuda.kernels.Kernel {
     return ggml.cuda.kernels.get(instanceTu(ty), ggml.cuda.kernels.tmpl("mul_mat_q", &.{ ggml.cuda.kernels.ggmlType(ty), ggml.cuda.kernels.int(J), ggml.cuda.kernels.boolean(fallback), ggml.cuda.kernels.ggmlPrec(prec_src1), ggml.cuda.kernels.boolean(has_fusion), ggml.cuda.kernels.boolean(false) }));
 }
 
-fn fixupKernel(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime J: comptime_int, comptime fallback: bool, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec) ggml.cuda.kernels.Kernel {
+fn fixupKernel(comptime ty: ggml.types.ggml_type, comptime J: comptime_int, comptime fallback: bool, comptime prec_src1: ggml.types.ggml_prec) ggml.cuda.kernels.Kernel {
     return ggml.cuda.kernels.get(instanceTu(ty), ggml.cuda.kernels.tmpl("mul_mat_q_stream_k_fixup", &.{ ggml.cuda.kernels.ggmlType(ty), ggml.cuda.kernels.int(J), ggml.cuda.kernels.boolean(fallback), ggml.cuda.kernels.ggmlPrec(prec_src1) }));
 }
 
@@ -298,7 +298,7 @@ fn u32Of(x: i64) u32 {
 /// `GGML_CUDA_CC_IS_CDNA` are AMD compute capabilities, which a CUDA device
 /// never has, so `multi_block_cu` is false: stream-k uses one block per SM,
 /// the `force_tiling` launch is not reached and the fixup halves the warps.
-fn launchMulMatQ(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime J: comptime_int, comptime fallback: bool, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec, comptime has_fusion: bool, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn launchMulMatQ(comptime ty: ggml.types.ggml_type, comptime J: comptime_int, comptime fallback: bool, comptime prec_src1: ggml.types.ggml_prec, comptime has_fusion: bool, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const id = ggml.cuda.common.getDevice();
     const dev = ggml.cuda.common.info().devices[@intCast(id)];
     const x = dev.cc;
@@ -408,7 +408,7 @@ fn launchMulMatQ(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime J: compt
 
 /// Ports `mul_mat_q_switch_J` (mmq.cuh:1608 @1579b0254): the dispatch on
 /// `args.J_best`, which the caller chose.
-fn mulMatQSwitchJ(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime fallback: bool, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec, comptime has_fusion: bool, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn mulMatQSwitchJ(comptime ty: ggml.types.ggml_type, comptime fallback: bool, comptime prec_src1: ggml.types.ggml_prec, comptime has_fusion: bool, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     switch (args.J_best) {
         inline 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128 => |j| launchMulMatQ(ty, j, fallback, prec_src1, has_fusion, ctx, args, stream),
         else => {
@@ -421,7 +421,7 @@ fn mulMatQSwitchJ(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime fallbac
 /// Ports `mul_mat_q_switch_fusion` (mmq.cuh:1665 @1579b0254):
 /// a fused kernel exists only without the fallback and for the types
 /// `fusionSupported` names.
-fn mulMatQSwitchFusion(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime fallback: bool, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn mulMatQSwitchFusion(comptime ty: ggml.types.ggml_type, comptime fallback: bool, comptime prec_src1: ggml.types.ggml_prec, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (comptime !fallback and fusionSupported(ty)) {
         if (args.fusion.gate != null) {
             mulMatQSwitchJ(ty, fallback, prec_src1, true, ctx, args, stream);
@@ -434,7 +434,7 @@ fn mulMatQSwitchFusion(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime fa
 
 /// Ports `mul_mat_q_case` (mmq.cuh:1677 @1579b0254). The `GGML_PREC_Q4`
 /// instantiation exists for MXFP4 and NVFP4 only (`DECL_MMQ_CASE_W4A4`).
-fn mulMatQCase(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime prec_src1: ggml.impl.ggml_c.enum_ggml_prec, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn mulMatQCase(comptime ty: ggml.types.ggml_type, comptime prec_src1: ggml.types.ggml_prec, ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (needsFallback(args.nrows_x)) {
         mulMatQSwitchFusion(ty, true, prec_src1, ctx, args, stream);
     } else {
@@ -444,37 +444,37 @@ fn mulMatQCase(comptime ty: ggml.impl.ggml_c.enum_ggml_type, comptime prec_src1:
 
 /// Ports `ggml_cuda_mul_mat_q_switch_type` (mmq.cu:8 @1579b0254). It
 /// spells `GGML_PREC_Q8` at every case.
-fn mulMatQSwitchType(ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t, prec_src1: ggml.impl.ggml_c.enum_ggml_prec) void {
+fn mulMatQSwitchType(ctx: *ggml.cuda.common.Context, args: *const Args, stream: ggml.cuda.common.cuda_c.cudaStream_t, prec_src1: ggml.types.ggml_prec) void {
     switch (args.type_x) {
         // src1 at Q4 uses the native FP4 instructions, which are Blackwell-only
-        inline ggml.impl.ggml_c.GGML_TYPE_MXFP4, ggml.impl.ggml_c.GGML_TYPE_NVFP4 => |t| {
-            if (prec_src1 == ggml.impl.ggml_c.GGML_PREC_Q4) {
-                mulMatQCase(t, ggml.impl.ggml_c.GGML_PREC_Q4, ctx, args, stream);
+        inline ggml.types.GGML_TYPE_MXFP4, ggml.types.GGML_TYPE_NVFP4 => |t| {
+            if (prec_src1 == ggml.types.GGML_PREC_Q4) {
+                mulMatQCase(t, ggml.types.GGML_PREC_Q4, ctx, args, stream);
             } else {
-                mulMatQCase(t, ggml.impl.ggml_c.GGML_PREC_Q8, ctx, args, stream);
+                mulMatQCase(t, ggml.types.GGML_PREC_Q8, ctx, args, stream);
             }
         },
-        inline ggml.impl.ggml_c.GGML_TYPE_Q1_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL,
-        => |t| mulMatQCase(t, ggml.impl.ggml_c.GGML_PREC_Q8, ctx, args, stream),
+        inline ggml.types.GGML_TYPE_Q1_0,
+        ggml.types.GGML_TYPE_Q2_0,
+        ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_1,
+        ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q8_0,
+        ggml.types.GGML_TYPE_Q2_K,
+        ggml.types.GGML_TYPE_Q3_K,
+        ggml.types.GGML_TYPE_Q4_K,
+        ggml.types.GGML_TYPE_Q5_K,
+        ggml.types.GGML_TYPE_Q6_K,
+        ggml.types.GGML_TYPE_IQ1_S,
+        ggml.types.GGML_TYPE_IQ2_XXS,
+        ggml.types.GGML_TYPE_IQ2_XS,
+        ggml.types.GGML_TYPE_IQ2_S,
+        ggml.types.GGML_TYPE_IQ3_XXS,
+        ggml.types.GGML_TYPE_IQ3_S,
+        ggml.types.GGML_TYPE_IQ4_XS,
+        ggml.types.GGML_TYPE_IQ4_NL,
+        => |t| mulMatQCase(t, ggml.types.GGML_PREC_Q8, ctx, args, stream),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -482,7 +482,7 @@ fn mulMatQSwitchType(ctx: *ggml.cuda.common.Context, args: *const Args, stream: 
 /// `ggml_cuda_mmq_get_prec_env`'s `static const` in
 /// `ggml_cuda_mmq_get_prec`: read once per process.
 const PrecEnv = struct {
-    var value: ggml.impl.ggml_c.enum_ggml_prec = ggml.impl.ggml_c.GGML_PREC_UNDEFINED;
+    var value: ggml.types.ggml_prec = ggml.types.GGML_PREC_UNDEFINED;
     fn run() void {
         value = getPrecEnv();
     }
@@ -492,31 +492,31 @@ const PrecEnv = struct {
 /// Ports `ggml_cuda_mmq_get_prec_env` (mmq.cu:94 @1579b0254):
 /// `GGML_CUDA_MMQ_PREC` overrides the `src1` precision the graph
 /// asks for; "auto" (or anything unknown, with a warning) keeps it.
-fn getPrecEnv() ggml.impl.ggml_c.enum_ggml_prec {
-    const env_c = stdlib.env.getenv("GGML_CUDA_MMQ_PREC") orelse return ggml.impl.ggml_c.GGML_PREC_UNDEFINED;
+fn getPrecEnv() ggml.types.ggml_prec {
+    const env_c = stdlib.env.getenv("GGML_CUDA_MMQ_PREC") orelse return ggml.types.GGML_PREC_UNDEFINED;
     const env = std.mem.span(env_c);
     const env_cpp = std.heap.c_allocator.allocSentinel(u8, env.len, 0) catch ggml.impl.abort("out of memory");
     defer std.heap.c_allocator.free(env_cpp);
     for (env, 0..) |ch, i| env_cpp[i] = std.ascii.toLower(ch);
     if (std.mem.eql(u8, env_cpp, "q4")) {
-        return ggml.impl.ggml_c.GGML_PREC_Q4;
+        return ggml.types.GGML_PREC_Q4;
     }
     if (std.mem.eql(u8, env_cpp, "q8")) {
-        return ggml.impl.ggml_c.GGML_PREC_Q8;
+        return ggml.types.GGML_PREC_Q8;
     }
     if (!std.mem.eql(u8, env_cpp, "auto")) {
         ggml.impl.logWarn("%s: Unknown value for GGML_CUDA_MMQ_PREC: '%s'. Available: 'q4', 'q8', 'auto'.\n", .{ "ggml_cuda_mmq_get_prec_env", env_cpp.ptr });
     }
-    return ggml.impl.ggml_c.GGML_PREC_UNDEFINED;
+    return ggml.types.GGML_PREC_UNDEFINED;
 }
 
 /// Ports `ggml_cuda_mmq_get_prec` (mmq.cu:116 @1579b0254):
 /// `GGML_CUDA_MMQ_PREC` if set, else the `src1` precision requested by the
 /// graph.
-fn getPrec(prec_requested: ggml.impl.ggml_c.enum_ggml_prec) ggml.impl.ggml_c.enum_ggml_prec {
+fn getPrec(prec_requested: ggml.types.ggml_prec) ggml.types.ggml_prec {
     PrecEnv.once.call();
     const prec_env = PrecEnv.value;
-    return if (prec_env != ggml.impl.ggml_c.GGML_PREC_UNDEFINED) prec_env else prec_requested;
+    return if (prec_env != ggml.types.GGML_PREC_UNDEFINED) prec_env else prec_requested;
 }
 
 /// Ports `ggml_cuda_mmq_prec_src1_supported` (mmq.cu:121 @1579b0254):
@@ -527,9 +527,9 @@ fn getPrec(prec_requested: ggml.impl.ggml_c.enum_ggml_prec) ggml.impl.ggml_c.enu
 ///   prec_requested: the `src1` precision the graph requests.
 ///
 /// Return: whether `getPrecSrc1` accepts it.
-pub fn precSrc1Supported(prec_requested: ggml.impl.ggml_c.enum_ggml_prec) bool {
+pub fn precSrc1Supported(prec_requested: ggml.types.ggml_prec) bool {
     const prec = getPrec(prec_requested);
-    return prec == ggml.impl.ggml_c.GGML_PREC_UNDEFINED or prec == ggml.impl.ggml_c.GGML_PREC_Q8 or prec == ggml.impl.ggml_c.GGML_PREC_Q4;
+    return prec == ggml.types.GGML_PREC_UNDEFINED or prec == ggml.types.GGML_PREC_Q8 or prec == ggml.types.GGML_PREC_Q4;
 }
 
 /// Ports `ggml_cuda_mmq_get_prec_src1` (mmq.cu:128 @1579b0254):
@@ -545,29 +545,29 @@ pub fn precSrc1Supported(prec_requested: ggml.impl.ggml_c.enum_ggml_prec) bool {
 ///   x: the device's compute capability.
 ///
 /// Return: `GGML_PREC_Q4` or `GGML_PREC_Q8`.
-pub fn getPrecSrc1(ty: ggml.impl.ggml_c.enum_ggml_type, prec_requested: ggml.impl.ggml_c.enum_ggml_prec, x: c_int) ggml.impl.ggml_c.enum_ggml_prec {
+pub fn getPrecSrc1(ty: ggml.types.ggml_type, prec_requested: ggml.types.ggml_prec, x: c_int) ggml.types.ggml_prec {
     ggml.impl.assert(precSrc1Supported(prec_requested), "ggml_cuda_mmq_prec_src1_supported(prec_requested)");
     const prec = getPrec(prec_requested);
 
     // Q4 only for the FP4 types on Blackwell
-    const can_use_q4 = (ty == ggml.impl.ggml_c.GGML_TYPE_NVFP4 or ty == ggml.impl.ggml_c.GGML_TYPE_MXFP4) and ggml.cuda.common.blackwellMmaAvailable(x);
-    if (prec == ggml.impl.ggml_c.GGML_PREC_Q8 or !can_use_q4) {
-        return ggml.impl.ggml_c.GGML_PREC_Q8;
+    const can_use_q4 = (ty == ggml.types.GGML_TYPE_NVFP4 or ty == ggml.types.GGML_TYPE_MXFP4) and ggml.cuda.common.blackwellMmaAvailable(x);
+    if (prec == ggml.types.GGML_PREC_Q8 or !can_use_q4) {
+        return ggml.types.GGML_PREC_Q8;
     }
-    return ggml.impl.ggml_c.GGML_PREC_Q4;
+    return ggml.types.GGML_PREC_Q4;
 }
 
 /// Ports `ggml_cuda_mmq_get_J_best` (mmq.cu:141 @1579b0254):
 /// the tile width in ne11 (dense) / ne12 (MoE) direction with the fewest
 /// tiles that fits into shared memory, 0 if there is none.
-fn getJBest(ty: ggml.impl.ggml_c.enum_ggml_type, ncols: i64, fallback: bool, x: c_int, smpbo: usize, prec_src1: ggml.impl.ggml_c.enum_ggml_prec, nthreads_best: ?*c_int) c_int {
+fn getJBest(ty: ggml.types.ggml_type, ncols: i64, fallback: bool, x: c_int, smpbo: usize, prec_src1: ggml.types.ggml_prec, nthreads_best: ?*c_int) c_int {
     var J_best: c_int = 0;
     var ntiles_J_best: c_int = std.math.maxInt(c_int);
 
     var J: c_int = 8;
     while (J <= 128 and ntiles_J_best > 1) : (J += 8) {
         const config = getConfig(ty, J, fallback, x, prec_src1);
-        if (config.type == ggml.impl.ggml_c.GGML_TYPE_COUNT) continue;
+        if (config.type == ggml.types.GGML_TYPE_COUNT) continue;
         if (getNbytesShared(config, x) > smpbo) continue;
 
         const ntiles_x: c_int = i32Of(@divTrunc(ncols + config.J - 1, config.J));
@@ -589,22 +589,22 @@ fn getJBest(ty: ggml.impl.ggml_c.enum_ggml_type, ncols: i64, fallback: bool, x: 
 /// gate (without, `dst` is the `MUL_MAT` whose attached weight scale it
 /// applies), and its
 /// `prec_src1`; and the MoE path takes the linearized tile specs.
-pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, ids: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, fusion: ?*const ggml.cuda.common.MmFusionArgsHost) void {
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "        dst->type  == GGML_TYPE_F32");
-    ggml.impl.assert(ids == null or ids.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "!ids || ids->type  == GGML_TYPE_I32");
+pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, ids: ?*const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor, fusion: ?*const ggml.cuda.common.MmFusionArgsHost) void {
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32 or src1.type == ggml.types.GGML_TYPE_BF16, "        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "        dst->type  == GGML_TYPE_F32");
+    ggml.impl.assert(ids == null or ids.?.type == ggml.types.GGML_TYPE_I32, "!ids || ids->type  == GGML_TYPE_I32");
 
     // Fused gate/up/GLU: src0 is the up weight, dst the GLU output.
     // Fused scale (no gate): dst is the MUL_MAT whose attached weight scale is applied.
-    const gate: ?*const ggml.impl.ggml_c.ggml_tensor = if (fusion) |f| f.gate else null;
+    const gate: ?*const ggml.types.ggml_tensor = if (fusion) |f| f.gate else null;
     var fusion_device: ggml.cuda.common.MmFusionArgsDevice = .{};
     if (fusion) |f| {
         ggml.impl.assert(f.x_bias == null and f.gate_bias == null, "!fusion->x_bias && !fusion->gate_bias");
         // NVFP4 weight scales (only applied for NVFP4): one value per tensor, or one per expert with ids.
-        for ([_]?*const ggml.impl.ggml_c.ggml_tensor{ f.x_scale, f.gate_scale }) |scale_opt| {
+        for ([_]?*const ggml.types.ggml_tensor{ f.x_scale, f.gate_scale }) |scale_opt| {
             if (scale_opt) |scale| {
                 const n: i64 = if (ids != null) src0.ne[2] else 1;
-                ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and scale.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(scale) and
+                ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_NVFP4 and scale.type == ggml.types.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(scale) and
                     ggml.types.ggml_nelements(scale) == n, "!scale || (src0->type == GGML_TYPE_NVFP4 && scale->type == GGML_TYPE_F32 && ggml_is_contiguous(scale) && ggml_nelements(scale) == (ids ? src0->ne[2] : 1))");
             }
         }
@@ -654,9 +654,9 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     const dst_d: ?*f32 = @ptrCast(@alignCast(dst.data));
 
     // If src0 (or the fused gate weight) is a temporary compute buffer, clear any potential padding.
-    for ([_]?*const ggml.impl.ggml_c.ggml_tensor{ src0, gate }) |t_opt| {
+    for ([_]?*const ggml.types.ggml_tensor{ src0, gate }) |t_opt| {
         const t = t_opt orelse continue;
-        if (ggml.backend.ggml_backend_buffer_get_usage(t.buffer) == ggml.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
+        if (ggml.backend.ggml_backend_buffer_get_usage(t.buffer) == ggml.backend.GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
             const size_data = ggml.types.ggml_nbytes(t);
             const size_alloc = ggml.backend.ggml_backend_buffer_get_alloc_size(t.buffer, t);
             if (size_alloc > size_data) {
@@ -679,9 +679,9 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     const fallback = needsFallback(ne01);
 
     // With fusion dst can be the GLU output, not a MUL_MAT; the src1 precision requested by the fused MUL_MATs is in the fusion args.
-    const prec_src1: ggml.impl.ggml_c.enum_ggml_prec = getPrecSrc1(src0.type, if (fusion) |f| f.prec_src1 else ggml.ops.ggml_prec_get_src(dst, 1), x);
+    const prec_src1: ggml.types.ggml_prec = getPrecSrc1(src0.type, if (fusion) |f| f.prec_src1 else ggml.ops.ggml_prec_get_src(dst, 1), x);
 
-    const use_native_fp4 = prec_src1 == ggml.impl.ggml_c.GGML_PREC_Q4;
+    const use_native_fp4 = prec_src1 == ggml.types.GGML_PREC_Q4;
     const y_block_size: i64 = if (use_native_fp4) sizeof_block_fp4_mmq else sizeof_block_q8_1_mmq;
     const y_values_per_block: i64 = if (use_native_fp4) qk_fp4_mmq else qk8_1_mmq;
 
@@ -713,7 +713,7 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
         defer src1_q8_1.deinit();
         var src1_scale = ggml.cuda.common.PoolAlloc(f32).init(ctx.pool());
         defer src1_scale.deinit();
-        if (src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and use_native_fp4) {
+        if (src0.type == ggml.types.GGML_TYPE_NVFP4 and use_native_fp4) {
             _ = src1_scale.alloc(@intCast(ne13 * ne12 * ne11 + J_best - 1)); // Needs to be padded for unconditional memory access.
         }
 
@@ -735,7 +735,7 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
         const s12: i64 = if (use_native_fp4)
             @divTrunc(ne11 * ne10_padded * sizeof_block_fp4_mmq, qk_fp4_mmq * @sizeOf(c_int))
         else
-            @divTrunc(ne11 * ne10_padded * sizeof_block_q8_1, ggml.impl.ggml_c.QK8_1 * @sizeOf(c_int));
+            @divTrunc(ne11 * ne10_padded * sizeof_block_q8_1, ggml.quants.blocks.QK8_1 * @sizeOf(c_int));
         const s13 = ne12 * s12;
 
         const args: Args = .{
@@ -745,7 +745,7 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
             .ids_dst = null,
             .tile_spec = null,
             .dst = dst_d,
-            .y_scale = if (src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and use_native_fp4) firstOf(f32, src1_scale.ptr) else null,
+            .y_scale = if (src0.type == ggml.types.GGML_TYPE_NVFP4 and use_native_fp4) firstOf(f32, src1_scale.ptr) else null,
             .ncols_x = ne00,
             .nrows_x = ne01,
             .ncols_dst = ne1,
@@ -808,7 +808,7 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     defer src1_q8_1.deinit();
     var src1_scale = ggml.cuda.common.PoolAlloc(f32).init(ctx.pool());
     defer src1_scale.deinit();
-    if (src0.type == ggml.impl.ggml_c.GGML_TYPE_NVFP4 and use_native_fp4) {
+    if (src0.type == ggml.types.GGML_TYPE_NVFP4 and use_native_fp4) {
         _ = src1_scale.alloc(@intCast(ne12 * n_expert_used + J_best - 1)); // Needs to be padded for unconditional memory access.
     }
 
@@ -840,7 +840,7 @@ pub fn mulMatQ(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggm
     const s12: i64 = if (use_native_fp4)
         @divTrunc(ne11 * ne10_padded * sizeof_block_fp4_mmq, qk_fp4_mmq * @sizeOf(c_int))
     else
-        @divTrunc(ne11 * ne10_padded * sizeof_block_q8_1, ggml.impl.ggml_c.QK8_1 * @sizeOf(c_int));
+        @divTrunc(ne11 * ne10_padded * sizeof_block_q8_1, ggml.quants.blocks.QK8_1 * @sizeOf(c_int));
     const s13 = ne12 * s12;
 
     // ne02 is used instead of ne12 because the number of y channels
@@ -885,30 +885,30 @@ fn firstOf(comptime T: type, p: ?[*]T) ?*T {
 /// (the RDNA4_M arms are AMD).
 /// The `cc == GGML_CUDA_CC_PH1` refusal is a Moore Threads arm, which
 /// no CUDA device's compute capability reaches.
-pub fn shouldUseMmq(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, ne11: i64, n_experts: i64) bool {
+pub fn shouldUseMmq(ty: ggml.types.ggml_type, x: c_int, ne11: i64, n_experts: i64) bool {
     const mmq_supported = switch (ty) {
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1,
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0,
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K,
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K,
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS,
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL,
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4,
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4,
+        ggml.types.GGML_TYPE_Q1_0,
+        ggml.types.GGML_TYPE_Q2_0,
+        ggml.types.GGML_TYPE_Q4_0,
+        ggml.types.GGML_TYPE_Q4_1,
+        ggml.types.GGML_TYPE_Q5_0,
+        ggml.types.GGML_TYPE_Q5_1,
+        ggml.types.GGML_TYPE_Q8_0,
+        ggml.types.GGML_TYPE_Q2_K,
+        ggml.types.GGML_TYPE_Q3_K,
+        ggml.types.GGML_TYPE_Q4_K,
+        ggml.types.GGML_TYPE_Q5_K,
+        ggml.types.GGML_TYPE_Q6_K,
+        ggml.types.GGML_TYPE_IQ1_S,
+        ggml.types.GGML_TYPE_IQ2_XXS,
+        ggml.types.GGML_TYPE_IQ2_XS,
+        ggml.types.GGML_TYPE_IQ2_S,
+        ggml.types.GGML_TYPE_IQ3_XXS,
+        ggml.types.GGML_TYPE_IQ3_S,
+        ggml.types.GGML_TYPE_IQ4_XS,
+        ggml.types.GGML_TYPE_IQ4_NL,
+        ggml.types.GGML_TYPE_MXFP4,
+        ggml.types.GGML_TYPE_NVFP4,
         => true,
         else => false,
     };
@@ -943,7 +943,7 @@ pub fn shouldUseMmq(ty: ggml.impl.ggml_c.enum_ggml_type, x: c_int, ne11: i64, n_
 /// the fused kernel needs one block per tile, with no stream-k
 /// split, so it is only worth taking if the tiling is efficient. It
 /// takes the requested `src1` precision.
-pub fn fusionIsEfficient(ty: ggml.impl.ggml_c.enum_ggml_type, prec_requested: ggml.impl.ggml_c.enum_ggml_prec, nrows_x: i64, ncols: i64, nchannels: i64, device: c_int) bool {
+pub fn fusionIsEfficient(ty: ggml.types.ggml_type, prec_requested: ggml.types.ggml_prec, nrows_x: i64, ncols: i64, nchannels: i64, device: c_int) bool {
     const dev = ggml.cuda.common.info().devices[@intCast(device)];
     const x = dev.cc;
     const nsm: i64 = dev.nsm;

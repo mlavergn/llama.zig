@@ -37,7 +37,7 @@ const ggml = @import("../../module.zig");
 
 /// `memcpy(&p, dst->op_params, sizeof(p))`: the four custom-op parameter
 /// structs share one layout, so one read serves them all.
-fn customParams(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.impl.CustomOpParams {
+fn customParams(dst: *const ggml.types.ggml_tensor) ggml.impl.CustomOpParams {
     var p: ggml.impl.CustomOpParams = undefined;
     @memcpy(std.mem.asBytes(&p), std.mem.asBytes(&dst.op_params)[0..@sizeOf(ggml.impl.CustomOpParams)]);
     return p;
@@ -47,34 +47,34 @@ fn customParams(dst: *const ggml.impl.ggml_c.ggml_tensor) ggml.impl.CustomOpPara
 // The user-callback ops
 
 /// Ports `ggml_compute_forward_map_custom1` (ops.cpp:12174 @1579b0254).
-pub fn ggml_compute_forward_map_custom1(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_map_custom1(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     const a = dst.src[0];
 
     const p = customParams(dst);
-    const fun: ggml.impl.ggml_c.ggml_custom1_op_t = @ptrCast(@alignCast(p.fun));
+    const fun: ggml.types.ggml_custom1_op_t = @ptrCast(@alignCast(p.fun));
 
     fun.?(dst, a, params.ith, params.nth, p.userdata);
 }
 
 /// Ports `ggml_compute_forward_map_custom2` (ops.cpp:12188 @1579b0254).
-pub fn ggml_compute_forward_map_custom2(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_map_custom2(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     const a = dst.src[0];
     const b = dst.src[1];
 
     const p = customParams(dst);
-    const fun: ggml.impl.ggml_c.ggml_custom2_op_t = @ptrCast(@alignCast(p.fun));
+    const fun: ggml.types.ggml_custom2_op_t = @ptrCast(@alignCast(p.fun));
 
     fun.?(dst, a, b, params.ith, params.nth, p.userdata);
 }
 
 /// Ports `ggml_compute_forward_map_custom3` (ops.cpp:12203 @1579b0254).
-pub fn ggml_compute_forward_map_custom3(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_map_custom3(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     const a = dst.src[0];
     const b = dst.src[1];
     const cc = dst.src[2];
 
     const p = customParams(dst);
-    const fun: ggml.impl.ggml_c.ggml_custom3_op_t = @ptrCast(@alignCast(p.fun));
+    const fun: ggml.types.ggml_custom3_op_t = @ptrCast(@alignCast(p.fun));
 
     fun.?(dst, a, b, cc, params.ith, params.nth, p.userdata);
 }
@@ -87,15 +87,15 @@ pub fn ggml_compute_forward_map_custom3(params: *const ggml.cpu.defs.ComputePara
 /// `dst = a*x + y`, `a` an F32 op param at `GGML_INTERNAL_OP_PARAMS`. Clang
 /// contracts the C's `a*x_d[i] + y_d[i]` (`-ffp-contract=on`), so it is one
 /// fused multiply-add per element.
-fn internalSaxpy(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const x = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const y = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn internalSaxpy(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const x = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const y = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
-    ggml.impl.assert(x.type == ggml.impl.ggml_c.GGML_TYPE_F32 and y.type == ggml.impl.ggml_c.GGML_TYPE_F32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "x->type == GGML_TYPE_F32 && y->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(x.type == ggml.types.GGML_TYPE_F32 and y.type == ggml.types.GGML_TYPE_F32 and dst.type == ggml.types.GGML_TYPE_F32, "x->type == GGML_TYPE_F32 && y->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32");
     ggml.impl.assert(ggml.types.ggml_are_same_shape(x, dst) and ggml.types.ggml_are_same_shape(y, dst), "ggml_are_same_shape(x, dst) && ggml_are_same_shape(y, dst)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(x) and ggml.types.ggml_is_contiguous(y) and ggml.types.ggml_is_contiguous(dst), "ggml_is_contiguous(x) && ggml_is_contiguous(y) && ggml_is_contiguous(dst)");
 
-    const a = ggml.impl.getOpParamsF32(dst, ggml.impl.ggml_c.GGML_INTERNAL_OP_PARAMS);
+    const a = ggml.impl.getOpParamsF32(dst, ggml.types.GGML_INTERNAL_OP_PARAMS);
 
     const x_d: [*]const f32 = @ptrCast(@alignCast(x.data.?));
     const y_d: [*]const f32 = @ptrCast(@alignCast(y.data.?));
@@ -113,7 +113,7 @@ fn internalSaxpy(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
 }
 
 /// Ports `ggml_internal_op_fun` (ops.cpp:12245 @1579b0254).
-const InternalOpFun = *const fn (params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void;
+const InternalOpFun = *const fn (params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void;
 
 /// Ports `ggml_internal_ops` (ops.cpp:12250 @1579b0254): the internal ops
 /// the CPU implements, by id.
@@ -145,20 +145,20 @@ pub fn ggml_cpu_internal_op_supported(id: [*:0]const u8) callconv(.c) bool {
 ///
 /// A null `fun` makes the node an internal op, `userdata` its id; an id the
 /// CPU does not implement aborts.
-pub fn ggml_compute_forward_custom(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_custom(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     const p = customParams(dst);
 
     if (p.fun == null) {
         const id: [*:0]const u8 = @ptrCast(p.userdata);
         const fun = internalOpFind(id) orelse {
-            ggml.impl.ggml_c.ggml_abort(@src().file.ptr, @intCast(@src().line), "%s: unknown internal op '%s'", "ggml_compute_forward_custom", id);
+            ggml.runtime.ggml_abort(@src().file.ptr, @intCast(@src().line), "%s: unknown internal op '%s'", "ggml_compute_forward_custom", id);
             unreachable;
         };
         fun(params, dst);
         return;
     }
 
-    const fun: ggml.impl.ggml_c.ggml_custom_op_t = @ptrCast(@alignCast(p.fun));
+    const fun: ggml.types.ggml_custom_op_t = @ptrCast(@alignCast(p.fun));
 
     fun.?(dst, params.ith, params.nth, p.userdata);
 }
@@ -167,17 +167,17 @@ pub fn ggml_compute_forward_custom(params: *const ggml.cpu.defs.ComputeParams, d
 // cross_entropy_loss
 
 /// Ports `ggml_compute_forward_cross_entropy_loss_f32` (ops.cpp:12291 @1579b0254).
-fn crossEntropyLossF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn crossEntropyLossF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
     ggml.impl.assert(src0.nb[0] == ggml.types.ggml_type_size(src0.type), "src0->nb[0] == ggml_type_size(src0->type)");
     ggml.impl.assert(src1.nb[0] == ggml.types.ggml_type_size(src1.type), "src1->nb[0] == ggml_type_size(src1->type)");
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, src1), "ggml_are_same_shape(src0, src1)");
     ggml.impl.assert(ggml.types.ggml_is_scalar(dst), "ggml_is_scalar(dst)");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
 
     // TODO: handle transposed/permuted matrices
     const nc = src0.ne[0];
@@ -235,11 +235,11 @@ fn crossEntropyLossF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.im
 }
 
 /// Ports `ggml_compute_forward_cross_entropy_loss` (ops.cpp:12367 @1579b0254).
-pub fn ggml_compute_forward_cross_entropy_loss(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_cross_entropy_loss(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => crossEntropyLossF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => crossEntropyLossF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -249,10 +249,10 @@ pub fn ggml_compute_forward_cross_entropy_loss(params: *const ggml.cpu.defs.Comp
 
 /// Ports `ggml_compute_forward_cross_entropy_loss_back_f32`
 /// (ops.cpp:12387 @1579b0254).
-fn crossEntropyLossBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]); // gradient of forward pass output
-    const src0f = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]); // src0 of forward pass
-    const src1f = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]); // src1 of forward pass
+fn crossEntropyLossBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const grad = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]); // gradient of forward pass output
+    const src0f = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]); // src0 of forward pass
+    const src1f = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]); // src1 of forward pass
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous(dst), "ggml_is_contiguous(dst)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src0f), "ggml_is_contiguous(src0f)");
@@ -307,11 +307,11 @@ fn crossEntropyLossBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggm
 
 /// Ports `ggml_compute_forward_cross_entropy_loss_back`
 /// (ops.cpp:12450 @1579b0254).
-pub fn ggml_compute_forward_cross_entropy_loss_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_cross_entropy_loss_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => crossEntropyLossBackF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => crossEntropyLossBackF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -322,12 +322,12 @@ pub fn ggml_compute_forward_cross_entropy_loss_back(params: *const ggml.cpu.defs
 /// Ports `ggml_compute_forward_opt_step_adamw_f32` (ops.cpp:12468 @1579b0254).
 ///
 /// The C counts rows in `int`; `i64` here holds the same values.
-fn optStepAdamwF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src0_grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const src0_grad_m = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const src0_grad_v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[3]);
-    const adamw_params = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[4]);
+fn optStepAdamwF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src0_grad = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const src0_grad_m = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const src0_grad_v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[3]);
+    const adamw_params = ggml.impl.one(ggml.types.ggml_tensor, dst.src[4]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, src0_grad), "ggml_are_same_shape(src0, src0_grad)");
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, src0_grad_m), "ggml_are_same_shape(src0, src0_grad_m)");
@@ -403,11 +403,11 @@ fn optStepAdamwF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.g
 }
 
 /// Ports `ggml_compute_forward_opt_step_adamw` (ops.cpp:12535 @1579b0254).
-pub fn ggml_compute_forward_opt_step_adamw(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_opt_step_adamw(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => optStepAdamwF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => optStepAdamwF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -416,10 +416,10 @@ pub fn ggml_compute_forward_opt_step_adamw(params: *const ggml.cpu.defs.ComputeP
 // opt_step_sgd
 
 /// Ports `ggml_compute_forward_opt_step_sgd_f32` (ops.cpp:12553 @1579b0254).
-fn optStepSgdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src0_grad = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const sgd_params = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn optStepSgdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src0_grad = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const sgd_params = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, src0_grad), "ggml_are_same_shape(src0, src0_grad)");
     ggml.impl.assert(ggml.types.ggml_nelements(sgd_params) == 2, "ggml_nelements(sgd_params) == 2");
@@ -468,11 +468,11 @@ fn optStepSgdF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggm
 }
 
 /// Ports `ggml_compute_forward_opt_step_sgd` (ops.cpp:12597 @1579b0254).
-pub fn ggml_compute_forward_opt_step_sgd(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_opt_step_sgd(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => optStepSgdF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => optStepSgdF32(params, dst),
         else => ggml.impl.abort("fatal error - sgd is F32 only"),
     }
 }
@@ -482,15 +482,15 @@ pub fn ggml_compute_forward_opt_step_sgd(params: *const ggml.cpu.defs.ComputePar
 
 /// Ports `ggml_compute_forward_solve_tri_f32` (ops.cpp:11223 @1579b0254):
 /// forward substitution, one right-hand-side column per work unit.
-fn solveTriF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]); // A (lower triangular)
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]); // B (RHS)
+fn solveTriF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]); // A (lower triangular)
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]); // B (RHS)
 
     const l = ggml.cpu.defs.BinaryLocals.of(src0, src1, dst);
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type  == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "dst->type  == GGML_TYPE_F32");
 
     ggml.impl.assert(l.ne00 == l.ne01, "ne00 == ne01"); // A must be square
     ggml.impl.assert(l.ne0 == l.ne10, "ne0  == ne10"); // solution cols == B cols
@@ -551,11 +551,11 @@ fn solveTriF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
 }
 
 /// Ports `ggml_compute_forward_solve_tri` (ops.cpp:11282 @1579b0254).
-pub fn ggml_compute_forward_solve_tri(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn ggml_compute_forward_solve_tri(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
-    if (src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 and src1.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
+    if (src0.type == ggml.types.GGML_TYPE_F32 and src1.type == ggml.types.GGML_TYPE_F32) {
         solveTriF32(params, dst);
     } else {
         ggml.impl.abort("fatal error");
@@ -570,7 +570,7 @@ test {
 }
 
 test "the custom-op parameters read back the layout ggml.c writes" {
-    var t: ggml.impl.ggml_c.ggml_tensor = std.mem.zeroes(ggml.impl.ggml_c.ggml_tensor);
+    var t: ggml.types.ggml_tensor = std.mem.zeroes(ggml.types.ggml_tensor);
     var userdata: u8 = 0;
     ggml.impl.setOpParamsValue(&t, ggml.impl.CustomOpParams{
         .fun = @ptrFromInt(0x1000),

@@ -28,6 +28,7 @@
 
 const std = @import("std");
 const mod = @import("module.zig");
+const ggml = @import("ggml");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 
@@ -998,13 +999,8 @@ pub const Value = union(Type) {
 
 /// `JSON_ASSERT`, which `json.cpp` defines as `GGML_ASSERT`.
 fn jsonAssert(comptime cond: [:0]const u8) noreturn {
-    ggml_abort("json.hpp", 0, "GGML_ASSERT(%s) failed", cond.ptr);
+    ggml.runtime.ggml_abort("json.hpp", 0, "GGML_ASSERT(%s) failed", cond.ptr);
 }
-
-/// ggml's `ggml_abort`, declared here so `cli/json` needs no libllama
-/// module: the CLI and the server link libggml, and `json-diff` links the
-/// reference's stand-in.
-extern fn ggml_abort(file: [*:0]const u8, line: c_int, fmt: [*:0]const u8, ...) noreturn;
 
 /// Whether `T` is `int64_t`, `uint64_t` or `double` in the C++ on this
 /// target -- `number_integer_t`, `number_unsigned_t`, `number_float_t` --

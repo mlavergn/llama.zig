@@ -37,6 +37,7 @@ const tools_common = @import("tools_common");
 const json = @import("json");
 
 const cli_fit = @import("cli_fit");
+const ggml = @import("ggml");
 
 // -----------------------------------------------------------------------------
 // shutdown
@@ -598,7 +599,7 @@ const DownloadProgress = struct {
     /// `server_download_progress`.
     fn onUpdate(ctx: *anyopaque, p: *const mod.download.Progress) void {
         const dl: *DownloadProgress = @ptrCast(@alignCast(ctx));
-        const now = llama.impl.llama_c.ggml_time_ms();
+        const now = ggml.runtime.ggml_time_ms();
         // the first update of a file always passes, it carries the file's total size
         dl.mutex.lock();
         defer dl.mutex.unlock();

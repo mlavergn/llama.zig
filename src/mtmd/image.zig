@@ -37,6 +37,7 @@ const std = @import("std");
 const llama = @import("llama");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 fn assert_(ok: bool, comptime line: c_int, comptime expr: [*:0]const u8) void {
     mod.impl.ggmlAssert(ok, "mtmd-image.cpp", line, expr);
@@ -513,7 +514,7 @@ pub const ImgTool = struct {
             .bicubic => 2.0,
             .lanczos => 3.0,
             else => {
-                _ = llama.impl.llama_c.ggml_abort("mtmd-image.cpp", 234, "unsupported resize algo: %d", @as(c_int, @backingInt(algo)));
+                _ = ggml.runtime.ggml_abort("mtmd-image.cpp", 234, "unsupported resize algo: %d", @as(c_int, @backingInt(algo)));
                 unreachable;
             },
         };
@@ -2037,7 +2038,7 @@ pub const Preprocessor = struct {
         for (out.entries.items) |*e| {
             // `get_ro_buf` throws on a placeholder
             if (e.isPlaceholder()) return mod.clip.throwErr("this mtmd_image_f32 is a placeholder", .{});
-            for (e.buf.items) |*v| v.* = llama.impl.llama_c.ggml_bf16_to_fp32(llama.impl.llama_c.ggml_fp32_to_bf16(v.*));
+            for (e.buf.items) |*v| v.* = ggml.runtime.ggml_bf16_to_fp32(ggml.runtime.ggml_fp32_to_bf16(v.*).bits);
         }
         return out;
     }

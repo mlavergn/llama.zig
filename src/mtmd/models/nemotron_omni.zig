@@ -10,6 +10,7 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `build_inp_with_temporal_merge` (nemotron-omni.cpp:3 @1579b0254), a
 /// member of `mtmd_graph_nemotron_omni`: one Conv2D over two frames stacked
@@ -28,18 +29,18 @@ pub fn buildInpWithTemporalMerge(g: *mtmd.graph.Graph) mtmd.graph.T {
     var inp_raw = g.buildInpRaw(3);
     if (g.n_batch == 1) {
         // pad the last video frame inside the graph
-        inp_raw = llama.impl.llama_c.ggml_concat(ctx0, inp_raw, inp_raw, 2);
+        inp_raw = ggml.ops.ggml_concat(ctx0.?, inp_raw.?, inp_raw.?, 2);
     } else {
-        inp_raw = llama.impl.llama_c.ggml_reshape_4d(ctx0, inp_raw, g.img.nx(), g.img.ny(), 6, 1);
+        inp_raw = ggml.ops.ggml_reshape_4d(ctx0.?, inp_raw.?, g.img.nx(), g.img.ny(), 6, 1);
     }
 
-    var inp = llama.impl.llama_c.ggml_conv_2d(ctx0, model.patch_embeddings_1, inp_raw, g.patch_size, g.patch_size, 0, 0, 1, 1);
-    inp = llama.impl.llama_c.ggml_reshape_3d(ctx0, inp, g.n_patches, g.n_embd, 1);
-    return llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, inp));
+    var inp = ggml.ops.ggml_conv_2d(ctx0.?, model.patch_embeddings_1.?, inp_raw.?, g.patch_size, g.patch_size, 0, 0, 1, 1);
+    inp = ggml.ops.ggml_reshape_3d(ctx0.?, inp, g.n_patches, g.n_embd, 1);
+    return ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, inp));
 }
 
 /// Ports `build` (nemotron-omni.cpp:25 @1579b0254), a member of `mtmd_graph_nemotron_omni`.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
@@ -51,14 +52,14 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 
     var inp = buildInpWithTemporalMerge(g);
 
-    inp = llama.impl.llama_c.ggml_add(ctx0, inp, g.resizePositionEmbeddings(llama.impl.llama_c.GGML_SCALE_MODE_BILINEAR));
+    inp = ggml.ops.ggml_add(ctx0.?, inp.?, g.resizePositionEmbeddings(ggml.types.GGML_SCALE_MODE_BILINEAR).?);
     g.cb(inp, "inp_pos", -1);
 
-    inp = llama.impl.llama_c.ggml_concat(ctx0, model.class_embedding, inp, 1);
+    inp = ggml.ops.ggml_concat(ctx0.?, model.class_embedding.?, inp.?, 1);
 
     var cur = g.buildVit(inp, n_pos, .normal, g.hparams.ffn_op, null, null, .{});
 
-    cur = llama.impl.llama_c.ggml_view_2d(ctx0, cur, g.n_embd, g.n_patches, llama.impl.llama_c.ggml_row_size(cur.?.type, g.n_embd), @as(usize, @intCast(n_registers)) * llama.impl.llama_c.ggml_row_size(cur.?.type, g.n_embd));
+    cur = ggml.ops.ggml_view_2d(ctx0.?, cur.?, g.n_embd, g.n_patches, ggml.types.ggml_row_size(cur.?.type, g.n_embd), @as(usize, @intCast(n_registers)) * ggml.types.ggml_row_size(cur.?.type, g.n_embd));
 
     cur = g.buildPatchMergePermute(cur, g.hparams.n_merge);
 
@@ -67,7 +68,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
         cur = g.buildFfn(cur, model.mm_1_w, null, null, null, model.mm_3_w, null, .relu_sqr, -1);
     }
 
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, cur.?);
     return g.gf;
 }
 

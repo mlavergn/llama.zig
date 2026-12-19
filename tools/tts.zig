@@ -16,6 +16,7 @@ const llama = @import("llama");
 const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 const common_chat = @import("common_chat");
+const ggml = @import("ggml");
 
 /// Ports `tts_timings` (tts.cpp:20 @1579b0254): a progress line every two
 /// seconds.
@@ -24,13 +25,13 @@ const Timings = struct {
     t_last_us: i64,
 
     fn init() Timings {
-        const t = llama.impl.llama_c.ggml_time_us();
+        const t = ggml.runtime.ggml_time_us();
         return .{ .t_start_us = t, .t_last_us = t };
     }
 
     /// `report` (tts.cpp:24 @1579b0254), a member of `tts_timings`.
     fn report(self: *Timings, n_frames: c_int) void {
-        const t_now_us = llama.impl.llama_c.ggml_time_us();
+        const t_now_us = ggml.runtime.ggml_time_us();
         if (t_now_us - self.t_last_us < 2000000) return;
         self.t_last_us = t_now_us;
         const t_elapsed_s = @as(f64, @floatFromInt(t_now_us - self.t_start_us)) / 1e6;
@@ -204,7 +205,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
         return 1;
     }
 
-    const t_prompt_start_us = llama.impl.llama_c.ggml_time_us();
+    const t_prompt_start_us = ggml.runtime.ggml_time_us();
 
     while (true) {
         const ret = mtmd.helper_gen.mtmd_helper_gen_audio_step_prompt(gen, @bitCast(llama.api.context.llama_n_batch(lctx)));
@@ -217,7 +218,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
 
     // note: some pipelines ignore this token and use the hidden state instead
     const Sample = struct {
-        fn semanticCode(s: ?*tools_common.sampling.Sampler, ctx: ?*llama.impl.llama_c.llama_context) !llama.impl.llama_c.llama_token {
+        fn semanticCode(s: ?*tools_common.sampling.Sampler, ctx: ?*llama.api.types.llama_context) !llama.api.types.llama_token {
             const t = try s.?.sample(ctx, -1, false);
             s.?.accept(t, true);
             return t;
@@ -232,7 +233,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
     var h_state: ?[*]const f32 = llama.api.context.llama_get_embeddings_ith(lctx, -1).?;
 
     var timings = Timings.init();
-    const t_gen_start_us = llama.impl.llama_c.ggml_time_us();
+    const t_gen_start_us = ggml.runtime.ggml_time_us();
 
     var stop = false;
     while (!stop and n_frames < max_new) {
@@ -251,18 +252,18 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
         sampled = try Sample.semanticCode(smpl, lctx);
         timings.report(n_frames);
     }
-    const t_gen_s = @as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_gen_start_us)) / 1e6;
+    const t_gen_s = @as(f64, @floatFromInt(ggml.runtime.ggml_time_us() - t_gen_start_us)) / 1e6;
 
     var sample_rate: i32 = 0;
     var data: [*c]const u8 = null;
     var data_len: usize = 0;
     var n_samples: i64 = 0;
-    const t_wav_start_us = llama.impl.llama_c.ggml_time_us();
+    const t_wav_start_us = ggml.runtime.ggml_time_us();
     if (mtmd.helper_gen.mtmd_helper_gen_audio_get_output(gen, &sample_rate, &data, &data_len, &n_samples) != 0) {
         tools_common.log.err("get_output failed\n", .{});
         return 1;
     }
-    const t_wav_s = @as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_wav_start_us)) / 1e6;
+    const t_wav_s = @as(f64, @floatFromInt(ggml.runtime.ggml_time_us() - t_wav_start_us)) / 1e6;
 
     tools_common.log.inf("generated %d frames, %zu bytes of WAV audio (%d Hz)\n", .{ n_frames, data_len, sample_rate });
 

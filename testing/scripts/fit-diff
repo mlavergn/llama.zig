@@ -4,27 +4,27 @@
 # `llama-cli` fits its unset parameters to free memory before it loads a
 # model -- the context size, and on a GPU the layers and tensors given to
 # it -- and what it decides depends on what each device reports free. This
-# compiles common/fit.cpp, common/log.cpp and common/json.cpp unmodified over libllama-ref.a
+# compiles common/fit.cpp, common/log.cpp and common/json.cpp unmodified over llama-ref.o
 # and runs every case through them and through fit.zig on the port, against
 # fake GPUs with chosen memory (testing/harness/fit_dev.c), the CPU alone and Metal:
 # the parameters it leaves, every line it logs, and every libllama message
 # its log filter passes on must be identical. See testing/harness/fit_diff.zig.
 #
 # Usage: testing/scripts/fit-diff [--case substring]
-#   Requires: zig build reference --release=fast, `make qwen35`, `make qwen3`,
+#   Requires: testing/scripts/sync-build reference --release=fast, `make qwen35`, `make qwen3`,
 #   and the architecture fixtures (testing/scripts/gen-arch-fixtures).
 #   FIT_DIFF_OUT=<dir> keeps both transcripts of every case.
 #   FIT_DIFF_KEEP=<path> keeps the harness binary; FIT_DIFF_O=ReleaseSafe
-#   builds it with safety checks. FIT_DIFF_LIB=<dir> links libllama-ref.a and
-#   libggml.a from <dir> instead of zig-out/lib (a `zig build reference -p`
+#   builds it with safety checks. FIT_DIFF_LIB=<dir> links llama-ref.o
+#   from <dir> instead of zig-out/lib (a `testing/scripts/sync-build reference -p`
 #   prefix), so a run reads nothing another gate may be rebuilding.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
 LIB="${FIT_DIFF_LIB:-zig-out/lib}"
-for lib in "$LIB/libllama-ref.a" "$LIB/libggml.a"; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
+for lib in "$LIB/llama-ref.o"; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 done
 
 QWEN35=Qwen3.5-2B-Q4_K_M.gguf
@@ -41,15 +41,13 @@ done
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# The system libraries the harness links beside libggml.a: the Metal
+# The system libraries the harness links beside the reference: the Metal
 # frameworks on macOS, the CUDA libraries on Linux (testing/scripts/platform-libs).
 . testing/scripts/platform-libs
 platform_libs exe
+ggml_module "$tmp"
 INC=(-I llama.cpp/common -I llama.cpp/include -I llama.cpp/ggml/include -I llama.cpp/src -I llama.cpp/vendor)
 
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 zig cc -mcpu=baseline -c testing/harness/fit_dev.c -o "$tmp/fit_dev.o" -O2 \
     -I llama.cpp/ggml/include -I llama.cpp/ggml/src 2>"$tmp/cerr" \
@@ -63,11 +61,11 @@ for src in llama.cpp/common/fit.cpp llama.cpp/common/log.cpp llama.cpp/common/js
 done
 
 zig build-exe -mcpu baseline -femit-bin="$tmp/fit_diff" -O"${FIT_DIFF_O:-fast}" -lc \
-    --dep llama --dep fit -Mroot=testing/harness/fit_diff.zig \
-    --dep llama --dep stdlib -Mfit=cli/fit.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
+    --dep llama --dep fit --dep ggml -Mroot=testing/harness/fit_diff.zig \
+    --dep llama --dep ggml --dep stdlib -Mfit=cli/fit.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
     "$tmp/fit_dev.o" "$tmp/fit.o" "$tmp/log.o" "$tmp/json.o" "$tmp/fit_ref.o" \
-    "$LIB/libllama-ref.a" "$LIB/libggml.a" -lc++ \
+    "$LIB/llama-ref.o" -lc++ \
     "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 

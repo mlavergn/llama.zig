@@ -16,6 +16,7 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// `n_latent` (mtmd/models/models.h:792 @1579b0254), a static member of `mtmd_graph_yue2_gen`.
 pub const n_latent: c_int = 64;
@@ -43,7 +44,7 @@ pub const ode_steps: c_int = 32;
 /// Parameters: `g` the graph to build; `params` the encode, null on
 /// reserve.
 /// Return: the graph, owned by `g`.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     const gen_process: mtmd.impl.GenProcessType = if (params) |p| p.gen_process else .latent_in;
     var n_rows: c_int = 1;
     if (params) |p| if (p.feats) |feats| {
@@ -59,29 +60,29 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
         const is_in = gen_process == .latent_in;
         const w = if (is_in) y.inp_w else y.out_w;
         const b = if (is_in) y.inp_b else y.out_b;
-        var cur = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, mtmd.graph.ne(w, 0), n_rows);
-        _ = llama.impl.llama_c.ggml_set_name(cur, "inp_feats");
-        llama.impl.llama_c.ggml_set_input(cur);
-        cur = llama.impl.llama_c.ggml_add(ctx0, g.buildMm(w, cur), b);
-        _ = llama.impl.llama_c.ggml_set_name(cur, "out_feats");
-        llama.impl.llama_c.ggml_set_output(cur);
-        llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+        var cur = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_F32, mtmd.graph.ne(w, 0), n_rows);
+        _ = ggml.context.ggml_set_name(cur, "inp_feats");
+        ggml.ops.ggml_set_input(cur);
+        cur = ggml.ops.ggml_add(ctx0.?, g.buildMm(w, cur).?, b.?);
+        _ = ggml.context.ggml_set_name(cur, "out_feats");
+        ggml.ops.ggml_set_output(cur);
+        ggml.graph.ggml_build_forward_expand(g.gf.?, cur);
         return g.gf;
     }
 
     mtmd.impl.ggmlAssert(gen_process == .gen_wav, "yue2-gen.cpp", 20, "gen_process == MTMD_SUBCTX_GEN_PROCESS_GEN_WAV");
 
-    const inp = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_latent, n_rows);
-    _ = llama.impl.llama_c.ggml_set_name(inp, "inp_feats");
-    llama.impl.llama_c.ggml_set_input(inp);
+    const inp = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_F32, n_latent, n_rows);
+    _ = ggml.context.ggml_set_name(inp, "inp_feats");
+    ggml.ops.ggml_set_input(inp);
 
-    var x = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, inp)); // [T, n_latent]
-    x = mtmd.models.snake_vae.buildSnakeVae(g, x, &g.model.snake_vae); // [T, n_channels]
+    var x = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, inp)); // [T, n_latent]
+    x = mtmd.models.snake_vae.buildSnakeVae(g, x, &g.model.snake_vae).?; // [T, n_channels]
 
-    x = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x)); // interleaved
-    _ = llama.impl.llama_c.ggml_set_name(x, "out_audio");
-    llama.impl.llama_c.ggml_set_output(x);
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, x);
+    x = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, x)); // interleaved
+    _ = ggml.context.ggml_set_name(x, "out_audio");
+    ggml.ops.ggml_set_output(x);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, x);
     return g.gf;
 }
 

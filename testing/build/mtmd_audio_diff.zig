@@ -2,7 +2,7 @@
 //! `src/mtmd/audio.zig` against upstream's `tools/mtmd/mtmd-audio.cpp`.
 //!
 //! The reference is `mtmd-audio.cpp` compiled unmodified here with the flags
-//! `libmtmd-ref` compiles it with (`build/tools.zig`, `cxx_flags`), beside
+//! `mtmd-ref.o` compiles it with (`testing/build/tools_ref.zig`, `cxx_flags`), beside
 //! `testing/harness/mtmd_audio_ref.cpp`, which supplies its logger, and upstream's
 //! own `mtmd_audio_log_mel` (and the `static` helper it calls), cut out of
 //! `mtmd-subcontext.cpp` at configure time (`logMelSource`), so the rest of
@@ -11,16 +11,16 @@
 //! **Not a port.** This is build description.
 
 const std = @import("std");
-const mtmd = @import("../../build/mtmd.zig");
-const llamacpp = @import("../../build/llamacpp.zig");
+const llamazig = @import("llamazig");
+const gates = @import("gates.zig");
 
 const root = "llama.cpp";
 
-/// `build/tools.zig`'s `cxx_flags`: what `libmtmd-ref` compiles with.
+/// `tools_ref.zig`'s `cxx_flags`: what `mtmd-ref` compiles with.
 const cxx_flags = [_][]const u8{ "-std=c++17", "-w" };
 
 /// Adds `mtmd-audio-diff`.
-pub fn add(b: *std.Build, opts: mtmd.GateOptions) void {
+pub fn add(b: *std.Build, top: *std.Build, opts: gates.MtmdOptions) void {
     const mod = b.createModule(.{
         .root_source_file = b.path("testing/harness/mtmd_audio_diff.zig"),
         .target = opts.target,
@@ -39,11 +39,13 @@ pub fn add(b: *std.Build, opts: mtmd.GateOptions) void {
         .optimize = opts.optimize,
         .link_libc = true,
     });
-    audio_mod.addImport("llama", opts.reference.llama.root_module);
-    audio_mod.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    audio_mod.addImport("llama", opts.reference.llama);
+    audio_mod.addImport("ggml", opts.reference.ggml);
+    audio_mod.addImport("stdlib", llamazig.llamacpp.stdlibOf(opts.reference.llama));
     mod.addImport("mtmd_audio", audio_mod);
-    mod.addImport("llama", opts.reference.llama.root_module);
-    mod.addImport("stdlib", llamacpp.stdlibOf(opts.reference.llama.root_module));
+    mod.addImport("llama", opts.reference.llama);
+    mod.addImport("ggml", opts.reference.ggml);
+    mod.addImport("stdlib", llamazig.llamacpp.stdlibOf(opts.reference.llama));
     for ([_][]const u8{ "", "/include", "/common", "/ggml/include", "/ggml/src", "/vendor", "/tools/mtmd" }) |sub| {
         mod.addIncludePath(b.path(b.fmt("{s}{s}", .{ root, sub })));
     }
@@ -51,13 +53,12 @@ pub fn add(b: *std.Build, opts: mtmd.GateOptions) void {
     mod.addCSourceFiles(.{ .files = &.{"testing/harness/mtmd_audio_ref.cpp"}, .flags = &cxx_flags });
     const wf = b.addWriteFiles();
     mod.addCSourceFile(.{ .file = wf.add("mtmd_audio_log_mel_ref.cpp", logMelSource(b)), .flags = &cxx_flags });
-    mod.linkLibrary(opts.reference.ggml);
-    llamacpp.addSdkPaths(b, mod, opts.sdk);
-    llamacpp.addCudaRuntime(b, mod, opts.cuda);
+    llamazig.llamacpp.addSdkPaths(b, mod, opts.sdk);
+    llamazig.llamacpp.addCudaRuntime(b, mod, opts.cuda);
 
     const exe = b.addExecutable(.{ .name = "mtmd-audio-diff", .root_module = mod });
     const install = b.addInstallArtifact(exe, .{});
-    const step = b.step("mtmd-audio-diff", "Build the mtmd audio preprocessing gate (testing/scripts/mtmd-audio-diff runs it)");
+    const step = top.step("mtmd-audio-diff", "Build the mtmd audio preprocessing gate (testing/scripts/mtmd-audio-diff runs it)");
     step.dependOn(&install.step);
 }
 

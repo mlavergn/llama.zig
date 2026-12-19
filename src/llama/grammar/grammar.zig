@@ -61,7 +61,7 @@ const Candidate = struct {
     index: usize,
     code_points: [*]const u32,
     partial_utf8: PartialUtf8,
-    id: llama.impl.llama_c.llama_token,
+    id: llama.api.types.llama_token,
     /// Named by a token rule, so char rules never match it.
     opaque_: bool,
 };
@@ -147,7 +147,7 @@ pub const TriggerPattern = struct {
 
 /// Ports `llama_grammar`'s `token_pos` (llama-grammar.h:142 @1579b0254).
 const TokenPos = struct {
-    token: llama.impl.llama_c.llama_token,
+    token: llama.api.types.llama_token,
     start: usize,
     end: usize,
 };
@@ -179,7 +179,7 @@ const SharedRules = struct {
 
 /// Ports `llama_grammar` (llama-grammar.h:140 @1579b0254).
 pub const Grammar = struct {
-    vocab: ?*const llama.impl.llama_c.struct_llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
 
     /// Shared with every clone.
     shared_rules: *SharedRules,
@@ -192,7 +192,7 @@ pub const Grammar = struct {
     awaiting_trigger: bool = false,
     trigger_buffer: std.ArrayList(u8) = .empty,
     trigger_buffer_positions: std.ArrayList(TokenPos) = .empty,
-    trigger_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    trigger_tokens: std.ArrayList(llama.api.types.llama_token) = .empty,
     trigger_patterns: std.ArrayList(TriggerPattern) = .empty,
 
     /// Token ids named by token rules, as sorted inclusive ranges. Char rules
@@ -360,7 +360,7 @@ fn matchPartialChar(pos_in: ElemPtr, partial_utf8: PartialUtf8) bool {
 ///
 /// Return: whether `token` satisfies the token set at `pos_in` (regular or
 /// inverse), and the element after the set.
-fn matchToken(pos_in: ElemPtr, token: llama.impl.llama_c.llama_token) struct { bool, ElemPtr } {
+fn matchToken(pos_in: ElemPtr, token: llama.api.types.llama_token) struct { bool, ElemPtr } {
     var pos = pos_in;
     const is_positive_token = pos[0].type == .token;
 
@@ -428,7 +428,7 @@ fn opaqueTokens(rules: []const []llama.grammar.parser.Element, merged: *std.Arra
 /// - `token`: the token.
 ///
 /// Return: true if a token rule names the token; char rules do not match it.
-pub fn isOpaque(grammar: *const Grammar, token: llama.impl.llama_c.llama_token) bool {
+pub fn isOpaque(grammar: *const Grammar, token: llama.api.types.llama_token) bool {
     const id: u32 = @bitCast(token);
     const ranges = grammar.opaque_tokens.items;
     // std::upper_bound(..., std::make_pair(id, UINT32_MAX))
@@ -929,12 +929,12 @@ fn rejectCandidates(rules: []const []llama.grammar.parser.Element, stacks: []con
 ///
 /// Return: the grammar, or null after logging why it could not be built.
 pub fn initImpl(
-    vocab: ?*const llama.impl.llama_c.struct_llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
     grammar_str: [*:0]const u8,
     grammar_root: [*:0]const u8,
     lazy: bool,
     trigger_patterns: []const [*:0]const u8,
-    trigger_tokens: []const llama.impl.llama_c.llama_token,
+    trigger_tokens: []const llama.api.types.llama_token,
 ) ?*Grammar {
     var p = llama.grammar.parser.Parser.init(vocab);
     defer p.deinit();
@@ -1091,7 +1091,7 @@ pub fn cloneImpl(grammar: *const Grammar) *Grammar {
 
 /// `vocab->token_to_piece(id)`: the cached piece, which the C API returns
 /// with `lstrip = 0, special = true`.
-fn tokenToPiece(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, token: llama.impl.llama_c.llama_token, buf: *std.ArrayList(u8)) []const u8 {
+fn tokenToPiece(vocab: ?*const llama.api.types.llama_vocab, token: llama.api.types.llama_token, buf: *std.ArrayList(u8)) []const u8 {
     if (buf.items.len < 64) buf.resize(std.heap.c_allocator, 64) catch oom();
     var n = llama.api.vocab.llama_token_to_piece(vocab, token, buf.items.ptr, @intCast(buf.items.len), 0, true);
     if (n < 0) {
@@ -1111,7 +1111,7 @@ fn tokenToPiece(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, token: lla
 /// - `cur_p`: the candidates.
 ///
 /// Return: nothing.
-pub fn applyImpl(grammar: *const Grammar, cur_p: *llama.impl.llama_c.llama_token_data_array) void {
+pub fn applyImpl(grammar: *const Grammar, cur_p: *llama.api.types.llama_token_data_array) void {
     llama.impl.assert(grammar.vocab != null, src, 1681, "grammar.vocab != nullptr");
 
     if (grammar.awaiting_trigger) return;
@@ -1180,7 +1180,7 @@ pub fn applyImpl(grammar: *const Grammar, cur_p: *llama.impl.llama_c.llama_token
 /// - `token`: the token chosen.
 ///
 /// Return: nothing.
-pub fn acceptImpl(grammar: *Grammar, token: llama.impl.llama_c.llama_token) void {
+pub fn acceptImpl(grammar: *Grammar, token: llama.api.types.llama_token) void {
     llama.impl.assert(grammar.vocab != null, src, 1725, "grammar.vocab != nullptr");
 
     var piece_buf: std.ArrayList(u8) = .empty;
@@ -1188,7 +1188,7 @@ pub fn acceptImpl(grammar: *Grammar, token: llama.impl.llama_c.llama_token) void
     const piece = tokenToPiece(grammar.vocab, token, &piece_buf);
 
     if (grammar.awaiting_trigger) {
-        if (std.mem.findScalar(llama.impl.llama_c.llama_token, grammar.trigger_tokens.items, token) != null) {
+        if (std.mem.findScalar(llama.api.types.llama_token, grammar.trigger_tokens.items, token) != null) {
             grammar.awaiting_trigger = false;
             grammar.trigger_buffer.clearRetainingCapacity();
             acceptToken(grammar, token, piece);
@@ -1252,7 +1252,7 @@ pub fn acceptImpl(grammar: *Grammar, token: llama.impl.llama_c.llama_token) void
 /// - `piece`: its text, possibly a suffix of it when replaying a trigger.
 ///
 /// Return: nothing; terminates if no stack survives.
-pub fn acceptToken(grammar: *Grammar, token: llama.impl.llama_c.llama_token, piece: []const u8) void {
+pub fn acceptToken(grammar: *Grammar, token: llama.api.types.llama_token, piece: []const u8) void {
     var code_points: std.ArrayList(u32) = .empty;
     defer code_points.deinit(std.heap.c_allocator);
     const partial = decodeUtf8(piece, grammar.partial_utf8, &code_points);

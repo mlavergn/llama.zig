@@ -64,7 +64,7 @@ pub fn ggml_vec_dot_tq1_0_q8_K(
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.TQ1_0, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     var sumf = ggml.cpu.quants.arch.avx2.mm256_setzero_ps();
 
@@ -178,7 +178,7 @@ pub fn ggml_vec_dot_tq2_0_q8_K(
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.TQ2_0, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_K, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_K));
 
     var sumf = ggml.cpu.quants.arch.avx2.mm256_setzero_ps();
 

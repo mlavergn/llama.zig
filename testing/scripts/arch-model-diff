@@ -4,7 +4,7 @@
 # `testing/scripts/gen-arch-fixtures` writes one small random model per architecture
 # with `llama.cpp/tests/test-llama-archs.cpp`, compiled unmodified. Each is
 # then run through `testing/harness/context_diff.zig` -- the harness behind `make
-# context-diff`, which loads the model through `libllama-ref.a` and through
+# context-diff`, which loads the model through `llama-ref.o` and through
 # the port in one process and compares everything logged, every graph node
 # (op, shape, strides, `op_params`, sources, data hash), every output row's
 # bits and the state API -- on the GPU and on the CPU.
@@ -37,10 +37,10 @@
 #   fixtures whose file names contain one. ARCH_DIFF_MODELS="gpu cpu" sets
 #   the model configurations; ARCH_DIFF_ARGS is passed to the harness.
 #   ARCH_DIFF_PORT=<dir> gates a copy of src/llama instead of the tree's,
-#   and ARCH_DIFF_LIBS=<dir> takes libllama-ref.a and libggml.a from a
+#   and ARCH_DIFF_LIBS=<dir> takes llama-ref.o from a
 #   copy of zig-out/lib: with both, several ports can be developed and
 #   gated at once without one half-written file breaking every build.
-# Requires: zig build reference --release=fast, testing/scripts/gen-arch-fixtures
+# Requires: testing/scripts/sync-build reference --release=fast, testing/scripts/gen-arch-fixtures
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -52,8 +52,8 @@ PORT=${ARCH_DIFF_PORT:-src/llama}
 LIBS=${ARCH_DIFF_LIBS:-zig-out/lib}
 [ -f "$PORT/module.zig" ] || { echo "no $PORT/module.zig" >&2; exit 2; }
 
-for lib in "$LIBS/libllama-ref.a" "$LIBS/libggml.a"; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
+for lib in "$LIBS/llama-ref.o"; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 done
 ls "$DIR"/*.gguf > /dev/null 2>&1 || { echo "no fixtures in $DIR -- run testing/scripts/gen-arch-fixtures" >&2; exit 2; }
 
@@ -62,10 +62,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 . testing/scripts/platform-libs
 platform_libs exe
+ggml_module "$tmp"
 
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    "$PORT/c_import.h" >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 zig cc -mcpu=baseline -c testing/harness/proxy_dev.c -o "$tmp/proxy_dev.o" -O2 \
     -I llama.cpp/ggml/include -I llama.cpp/ggml/src 2>"$tmp/perr" \
     || { echo "FAIL: cannot compile testing/harness/proxy_dev.c" >&2; head -20 "$tmp/perr" >&2; exit 1; }
@@ -74,9 +72,9 @@ zig c++ -mcpu=baseline -c testing/harness/context_ref.cpp -o "$tmp/context_ref.o
     -I llama.cpp/src -I llama.cpp/include -I llama.cpp/ggml/include 2>"$tmp/cerr" \
     || { echo "FAIL: cannot compile testing/harness/context_ref.cpp" >&2; head -20 "$tmp/cerr" >&2; exit 1; }
 zig build-exe -mcpu baseline -femit-bin="$tmp/context_diff" -Ofast -lc \
-    --dep llama -Mroot=testing/harness/context_diff.zig \
-    --dep llama_c --dep stdlib -Mllama="$PORT/module.zig" -Mstdlib="$PORT/../../stdlib/module.zig" -Mllama_c="$tmp/llama_c.zig" \
-    "$tmp/proxy_dev.o" "$tmp/context_ref.o" "$LIBS/libllama-ref.a" "$LIBS/libggml.a" -lc++ \
+    --dep llama --dep ggml -Mroot=testing/harness/context_diff.zig \
+    --dep ggml --dep stdlib -Mllama="$PORT/module.zig" -Mstdlib="$PORT/../../stdlib/module.zig" "${GGML_MODULE[@]}" \
+    "$tmp/proxy_dev.o" "$tmp/context_ref.o" "$LIBS/llama-ref.o" -lc++ \
     "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 

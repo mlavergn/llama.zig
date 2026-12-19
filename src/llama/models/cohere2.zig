@@ -12,6 +12,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_cohere2`'s `load_arch_hparams` (models/cohere2.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -96,7 +97,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     const f_logit_scale = hp.f_logit_scale;
 
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
     // The positions.
     const inp_pos = b.buildInpPos();
@@ -133,9 +134,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
-            ffn_inp = llama.impl.llama_c.ggml_get_rows(ctx, ffn_inp, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
+            ffn_inp = ggml.ops.ggml_get_rows(ctx, ffn_inp, inp_out_ids);
         }
 
         const attn_out = cur;
@@ -147,8 +148,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }
 
         // Residual, feed-forward and self-attention added together.
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, attn_out);
+        cur = ggml.ops.ggml_add(ctx, cur, inpL);
+        cur = ggml.ops.ggml_add(ctx, cur, attn_out);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
@@ -168,7 +169,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     cur = b.buildLoraMm(model.output.?, cur);
 
     if (f_logit_scale != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, f_logit_scale);
+        cur = ggml.ops.ggml_scale(ctx, cur, f_logit_scale);
     }
 
     b.cb(cur, "result_output", -1);

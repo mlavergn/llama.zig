@@ -1,11 +1,14 @@
 # Sourced, not run: where an in-process gate builds for and runs.
 #
-# By default, the host: `-mcpu=baseline`, `zig-out/lib/libggml.a`, the host's
-# system libraries (testing/scripts/platform-libs), and the harness run in place.
+# By default, the host: `-mcpu=baseline`, the port's module graph and the
+# references `testing/scripts/sync-build reference` installs in `zig-out/`, the
+# host's system libraries (testing/scripts/platform-libs), and the harness run
+# in place.
 #
 # With WIN_X86=1, the Windows laptop:
 # the harness is cross-built for `x86_64-windows-gnu` at X86_CPU
-# against the Windows port `make win-host-diffs` builds, and run there through
+# against the Windows port's module graph (`gate_ggml_module` builds it), and
+# run there through
 # testing/scripts/win-run -- so the reference half is the C++ compiled for Windows
 # against Zig's libc++ over MinGW's UCRT, which is what the Windows reference
 # links. Each harness compares in one process and prints its own verdict, so
@@ -14,16 +17,19 @@
 # Sets:
 #   GATE_CC      flags for a `zig cc`/`zig c++` compile
 #   GATE_EXE     flags for a `zig build-exe`
-#   GATE_TC      flags for a `zig translate-c` of llama.h
-#   GATE_LIBDIR  the directory holding the port's libggml/libllama
-#   GATE_GGML    the port's ggml archive
+#   GATE_LIBDIR  the `lib/` of the prefix the target's references and module
+#                graph are installed in
 #   GATE_LLAMA_REF, GATE_COMMON_REF
-#                upstream's libllama and common/ beside it (libllama-ref,
-#                libllama-common-ref), named as the target names archives
-#   GATE_BUILD   flags for a `zig build` of those libraries for the target
+#                upstream's libllama and common/ there (`llama-ref.o`,
+#                `llama-common-ref.o`; none for Windows, whose COFF has no
+#                relocatable link)
+#   GATE_BUILD   flags for a `testing/scripts/sync-build` into that prefix
 #   GATE_SUFFIX  the executable suffix
 #   PLATFORM_LIBS  the system libraries (empty for Windows: MinGW's come with -lc)
-# and defines `gate_run <exe> <package name> [args...]`.
+# and defines `gate_run <exe> <package name> [args...]` and
+# `gate_ggml_module <tmp dir>`: ggml's module graph for the target into
+# GGML_MODULE (platform-libs' `ggml_module`), building the Windows prefix's
+# first.
 #
 #   X86_CPU=x86_64_v3          the Windows level; the laptop has no AVX-512
 #   WIN_TARGET=x86_64-windows-gnu  or aarch64-windows-gnu for the arm64 laptop
@@ -36,18 +42,9 @@ if [ -n "${WIN_X86:-}" ]; then
     WIN_TARGET="${WIN_TARGET:-x86_64-windows-gnu}"
     GATE_CC=(-target "$WIN_TARGET" -mcpu="$X86_CPU")
     GATE_EXE=(-target "$WIN_TARGET" -mcpu "$X86_CPU")
-    # No -lc: `zig translate-c -target x86_64-windows-gnu -lc` spins at
-    # 100% CPU for minutes and never finishes (Zig 0.17.0), and llama.h needs
-    # nothing beyond the freestanding headers Zig supplies anyway.
-    GATE_TC=(-target "$WIN_TARGET")
-    # aarch64 needs it: without -lc, `zig translate-c -target
-    # aarch64-windows-gnu` falls back to the host's macOS SDK headers (same
-    # architecture as this Mac) and fails on them; with it, it finishes.
-    case "$WIN_TARGET" in aarch64-*) GATE_TC+=(-lc) ;; esac
     GATE_LIBDIR="$ROOT/zig-out/win-host/$X86_CPU/port/lib"
-    GATE_GGML="$GATE_LIBDIR/ggml.lib"
-    GATE_LLAMA_REF="$GATE_LIBDIR/llama-ref.lib"
-    GATE_COMMON_REF="$GATE_LIBDIR/llama-common-ref.lib"
+    GATE_LLAMA_REF="$GATE_LIBDIR/llama-ref.o"
+    GATE_COMMON_REF="$GATE_LIBDIR/llama-common-ref.o"
     GATE_BUILD=(-Dtarget="$WIN_TARGET" -Dcpu="$X86_CPU" -p "$ROOT/zig-out/win-host/$X86_CPU/port")
     GATE_SUFFIX=.exe
     PLATFORM_LIBS=()
@@ -67,11 +64,9 @@ if [ -n "${WIN_X86:-}" ]; then
 else
     GATE_CC=(-mcpu=baseline)
     GATE_EXE=(-mcpu baseline)
-    GATE_TC=(-lc)
     GATE_LIBDIR="$ROOT/zig-out/lib"
-    GATE_GGML="$GATE_LIBDIR/libggml.a"
-    GATE_LLAMA_REF="$GATE_LIBDIR/libllama-ref.a"
-    GATE_COMMON_REF="$GATE_LIBDIR/libllama-common-ref.a"
+    GATE_LLAMA_REF="$GATE_LIBDIR/llama-ref.o"
+    GATE_COMMON_REF="$GATE_LIBDIR/llama-common-ref.o"
     GATE_BUILD=()
     GATE_SUFFIX=
     . "$ROOT/testing/scripts/platform-libs"
@@ -82,3 +77,12 @@ else
         "$exe" "$@"
     }
 fi
+
+gate_ggml_module() {
+    if [ -n "${WIN_X86:-}" ]; then
+        "$ROOT/testing/scripts/sync-build" reference --release=fast "${GATE_BUILD[@]}" >"$1/win-ref.log" 2>&1 \
+            || { echo "FAIL: could not build the $WIN_TARGET port's module graph" >&2; tail -20 "$1/win-ref.log" >&2; exit 1; }
+    fi
+    . "$ROOT/testing/scripts/platform-libs"
+    ggml_module "$1"
+}

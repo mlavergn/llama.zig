@@ -33,6 +33,7 @@ const std = @import("std");
 const llama = @import("llama");
 const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 const int_max: c_int = std.math.maxInt(c_int);
 const fnan = std.math.nan(f32);
@@ -167,10 +168,10 @@ const Collector = struct {
     }
 
     /// Ports `collect_imatrix` (imatrix.cpp:560 @1579b0254), a member of `IMatrixCollector`.
-    fn collect(self: *Collector, t: *llama.impl.llama_c.ggml_tensor, ask: bool) !bool {
+    fn collect(self: *Collector, t: *ggml.types.ggml_tensor, ask: bool) !bool {
         const func = "collect_imatrix";
-        const src0: *llama.impl.llama_c.ggml_tensor = t.src[0];
-        const src1: *llama.impl.llama_c.ggml_tensor = t.src[1];
+        const src0: *ggml.types.ggml_tensor = t.src[0];
+        const src1: *ggml.types.ggml_tensor = t.src[1];
         const wname = filterTensorName(std.mem.sliceTo(&src0.name, 0));
 
         const chunk_size: i32 = @divTrunc(self.params.n_ctx, self.params.n_parallel);
@@ -178,10 +179,10 @@ const Collector = struct {
         // when ask is true, the scheduler wants to know if we are interested in data from this tensor
         // if we return true, a follow-up call will be made with ask=false in which we can do the actual collection
         if (ask) {
-            if (t.op == llama.impl.llama_c.GGML_OP_MUL_MAT_ID) return true; // collect all indirect matrix multiplications
-            if (t.op != llama.impl.llama_c.GGML_OP_MUL_MAT) return false;
+            if (t.op == ggml.types.GGML_OP_MUL_MAT_ID) return true; // collect all indirect matrix multiplications
+            if (t.op != ggml.types.GGML_OP_MUL_MAT) return false;
             // why are small batches ignored (<16 tokens)?
-            if (src1.ne[1] < 16 or src1.type != llama.impl.llama_c.GGML_TYPE_F32) return false;
+            if (src1.ne[1] < 16 or src1.type != ggml.types.GGML_TYPE_F32) return false;
             const is_output = std.mem.eql(u8, wname, "output.weight") or std.mem.eql(u8, wname, "token_embd.weight") or std.mem.eql(u8, wname, "nextn.post_projection.weight");
             const is_nextn = std.mem.eql(u8, wname, "nextn.pre_projection.weight");
             if (!(std.mem.startsWith(u8, wname, "blk.") or (self.params.process_output and is_output) or (self.params.load_mtp and is_nextn))) return false;
@@ -189,35 +190,35 @@ const Collector = struct {
         }
 
         // copy the data from the GPU memory if needed
-        const is_host = llama.impl.llama_c.ggml_backend_buffer_is_host(src1.buffer);
+        const is_host = ggml.backend.ggml_backend_buffer_is_host(src1.buffer);
 
         if (!is_host) {
-            const src1_nbytes = llama.impl.llama_c.ggml_nbytes(src1);
+            const src1_nbytes = ggml.types.ggml_nbytes(src1);
             try self.src1_data.resize(std.heap.c_allocator, src1_nbytes);
-            llama.impl.llama_c.ggml_backend_tensor_get(src1, self.src1_data.items.ptr, 0, src1_nbytes);
+            ggml.backend.ggml_backend_tensor_get(src1, self.src1_data.items.ptr, 0, src1_nbytes);
         }
 
         const data: [*]const u8 = if (is_host) @ptrCast(src1.data) else self.src1_data.items.ptr;
-        ggmlAssert(src1.nb[0] == llama.impl.llama_c.ggml_element_size(src1), 595, "src1->nb[0] == ggml_element_size(src1)");
+        ggmlAssert(src1.nb[0] == ggml.types.ggml_element_size(src1), 595, "src1->nb[0] == ggml_element_size(src1)");
 
         // this has been adapted to the new format of storing merged experts in a single 3d tensor
-        if (t.op == llama.impl.llama_c.GGML_OP_MUL_MAT_ID) {
+        if (t.op == ggml.types.GGML_OP_MUL_MAT_ID) {
             //   ids  -> [n_experts_used, n_tokens]
             //   src1 -> [cols, n_expert_used, n_tokens]
-            const ids: *llama.impl.llama_c.ggml_tensor = t.src[2];
+            const ids: *ggml.types.ggml_tensor = t.src[2];
             const n_as = src0.ne[2];
             const n_ids = ids.ne[0];
 
             ggmlAssert(ids.ne[1] == src1.ne[2], 610, "ids->ne[1] == src1->ne[2]");
 
             // the extra dimension would need to be stored somewhere to be reflected in the imatrix file
-            if (llama.impl.llama_c.ggml_nrows(src1) != src1.ne[1] * src1.ne[2]) {
+            if (ggml.types.ggml_nrows(src1) != src1.ne[1] * src1.ne[2]) {
                 tools_common.log.err("%s: tensor has more than 3 dimensions: %.*s", .{ func, @as(c_int, @intCast(wname.len)), wname.ptr });
                 ggmlAssert(false, 615, "false");
             }
 
-            try self.ids.resize(std.heap.c_allocator, llama.impl.llama_c.ggml_nbytes(ids));
-            llama.impl.llama_c.ggml_backend_tensor_get(ids, self.ids.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(ids));
+            try self.ids.resize(std.heap.c_allocator, ggml.types.ggml_nbytes(ids));
+            ggml.backend.ggml_backend_tensor_get(ids, self.ids.items.ptr, 0, ggml.types.ggml_nbytes(ids));
 
             const e = (try self.stats.getOrPut(wname, .{})).value;
             const nas: usize = @intCast(n_as);
@@ -237,7 +238,7 @@ const Collector = struct {
                 tools_common.log.err("%s: inconsistent expert count for %.*s (%d vs %d)\n", .{ func, @as(c_int, @intCast(wname.len)), wname.ptr, @as(c_int, @intCast(e.counts.items.len)), @as(c_int, @truncate(n_as)) });
                 stdlib.stdio.exit(1);
             }
-            tools_common.log.tmpl(.debug, 2, "%s[%d]: %32.*s, %s, %5d x %5d, %d\n", .{ func, self.last_chunk, @as(c_int, @intCast(wname.len)), wname.ptr, llama.impl.llama_c.ggml_op_name(t.op), @as(c_int, @intCast(src1.ne[0])), @as(c_int, @intCast(src1.ne[2])), @as(c_int, @intCast(src1.type)) });
+            tools_common.log.tmpl(.debug, 2, "%s[%d]: %32.*s, %s, %5d x %5d, %d\n", .{ func, self.last_chunk, @as(c_int, @intCast(wname.len)), wname.ptr, ggml.types.ggml_op_name(t.op), @as(c_int, @intCast(src1.ne[0])), @as(c_int, @intCast(src1.ne[2])), @as(c_int, @intCast(src1.type)) });
 
             const ne0: usize = @intCast(src1.ne[0]);
             const n_tokens = src1.ne[2];
@@ -307,7 +308,7 @@ const Collector = struct {
                 tools_common.log.err("%s: inconsistent size for %.*s (%d vs %d)\n", .{ func, @as(c_int, @intCast(wname.len)), wname.ptr, @as(c_int, @truncate(@as(i64, @intCast(e.values.items.len)))), @as(c_int, @truncate(src1.ne[0] * n_mat)) });
                 stdlib.stdio.exit(1);
             }
-            tools_common.log.tmpl(.debug, 2, "%s[%d]: %32.*s, %s, %5d x %5d x %5d, %d\n", .{ func, self.last_chunk, @as(c_int, @intCast(wname.len)), wname.ptr, llama.impl.llama_c.ggml_op_name(t.op), @as(c_int, @intCast(src1.ne[0])), @as(c_int, @intCast(src1.ne[1])), @as(c_int, @intCast(src1.ne[2])), @as(c_int, @intCast(src1.type)) });
+            tools_common.log.tmpl(.debug, 2, "%s[%d]: %32.*s, %s, %5d x %5d x %5d, %d\n", .{ func, self.last_chunk, @as(c_int, @intCast(wname.len)), wname.ptr, ggml.types.ggml_op_name(t.op), @as(c_int, @intCast(src1.ne[0])), @as(c_int, @intCast(src1.ne[1])), @as(c_int, @intCast(src1.ne[2])), @as(c_int, @intCast(src1.type)) });
 
             const ne0: usize = @intCast(src1.ne[0]);
             const has_act = e.activations.items.len != 0;
@@ -342,7 +343,7 @@ const Collector = struct {
             const n_counts = e.counts.items.len;
             for (0..n_counts) |i| {
                 const counts = (self.stats.get(wname).?).counts.items;
-                counts[i] += @divTrunc(llama.impl.llama_c.ggml_nrows(src1), n_mat);
+                counts[i] += @divTrunc(ggml.types.ggml_nrows(src1), n_mat);
                 const n_chunk = rowsToChunks(counts[i], chunk_size);
                 try self.maybeSave(n_chunk);
             }
@@ -488,7 +489,7 @@ const Collector = struct {
         defer to_store.deinit(std.heap.c_allocator);
         var data_size: usize = 0;
 
-        const overhead = llama.impl.llama_c.ggml_tensor_overhead();
+        const overhead = ggml.types.ggml_tensor_overhead();
         var is_first = true; // for printing
         var it = self.stats.iterator();
         while (it.next()) |kv| {
@@ -510,10 +511,10 @@ const Collector = struct {
             }
 
             try to_store.append(std.heap.c_allocator, kv.key);
-            data_size += stdlib.num.pad(usize, overhead + @sizeOf(f32) * kv.value.activations.items.len, llama.impl.llama_c.GGML_MEM_ALIGN);
-            data_size += stdlib.num.pad(usize, overhead + @sizeOf(f32) * kv.value.values.items.len, llama.impl.llama_c.GGML_MEM_ALIGN);
-            data_size += stdlib.num.pad(usize, overhead + @sizeOf(f32) * kv.value.counts.items.len, llama.impl.llama_c.GGML_MEM_ALIGN);
-            data_size += stdlib.num.pad(usize, overhead + @sizeOf(f32) * 10, llama.impl.llama_c.GGML_MEM_ALIGN);
+            data_size += stdlib.num.pad(usize, overhead + @sizeOf(f32) * kv.value.activations.items.len, ggml.types.GGML_MEM_ALIGN);
+            data_size += stdlib.num.pad(usize, overhead + @sizeOf(f32) * kv.value.values.items.len, ggml.types.GGML_MEM_ALIGN);
+            data_size += stdlib.num.pad(usize, overhead + @sizeOf(f32) * kv.value.counts.items.len, ggml.types.GGML_MEM_ALIGN);
+            data_size += stdlib.num.pad(usize, overhead + @sizeOf(f32) * 10, ggml.types.GGML_MEM_ALIGN);
         }
 
         // deterministic tensor name order
@@ -527,9 +528,9 @@ const Collector = struct {
         while (it2.next()) |kv| _ = try computeVectorStatistics(&tstats, kv.key, kv.value);
         if (tstats.items.len != 0) try computeTensorStatistics(tstats.items, &self.stats, nextnLayerStart(tstats.items, self.n_layer_nextn));
 
-        const params: llama.impl.llama_c.ggml_init_params = .{ .mem_size = data_size, .mem_buffer = null, .no_alloc = false };
-        const ctx = llama.impl.llama_c.ggml_init(params);
-        const ctx_gguf = llama.impl.llama_c.gguf_init_empty();
+        const params: ggml.types.ggml_init_params = .{ .mem_size = data_size, .mem_buffer = null, .no_alloc = false };
+        const ctx = ggml.context.ggml_init(params);
+        const ctx_gguf = ggml.gguf.gguf_init_empty();
 
         {
             var datasets: std.ArrayList([*:0]const u8) = .empty;
@@ -537,17 +538,17 @@ const Collector = struct {
             for (self.datasets.items) |d| try datasets.append(std.heap.c_allocator, (try std.heap.c_allocator.dupeSentinel(u8, d, 0)).ptr);
             if (self.params.prompt_file.len != 0) try datasets.append(std.heap.c_allocator, (try std.heap.c_allocator.dupeSentinel(u8, self.params.prompt_file, 0)).ptr);
 
-            llama.impl.llama_c.gguf_set_val_str(ctx_gguf, "general.type", "imatrix");
+            ggml.gguf.gguf_set_val_str(ctx_gguf, "general.type", "imatrix");
             // Write the dataset paths
-            llama.impl.llama_c.gguf_set_arr_str(ctx_gguf, tools_common.imatrix_loader.kv_datasets, @ptrCast(datasets.items.ptr), datasets.items.len);
+            ggml.gguf.gguf_set_arr_str(ctx_gguf, tools_common.imatrix_loader.kv_datasets, @ptrCast(datasets.items.ptr), datasets.items.len);
             // Write the number of chunks the matrix was computed with
-            llama.impl.llama_c.gguf_set_val_u32(ctx_gguf, tools_common.imatrix_loader.kv_chunk_count, @bitCast(self.last_chunk));
-            llama.impl.llama_c.gguf_set_val_u32(ctx_gguf, tools_common.imatrix_loader.kv_chunk_size, @bitCast(self.eChunkSize()));
+            ggml.gguf.gguf_set_val_u32(ctx_gguf, tools_common.imatrix_loader.kv_chunk_count, @bitCast(self.last_chunk));
+            ggml.gguf.gguf_set_val_u32(ctx_gguf, tools_common.imatrix_loader.kv_chunk_size, @bitCast(self.eChunkSize()));
             // Write how many of the top layers are NextN layers, so statistics can tell them apart
-            if (self.n_layer_nextn > 0) llama.impl.llama_c.gguf_set_val_u32(ctx_gguf, tools_common.imatrix_loader.kv_n_layer_nextn, @bitCast(self.n_layer_nextn));
+            if (self.n_layer_nextn > 0) ggml.gguf.gguf_set_val_u32(ctx_gguf, tools_common.imatrix_loader.kv_n_layer_nextn, @bitCast(self.n_layer_nextn));
             // Define the schema for the tensor statistics (for use in quantize.cpp)
             const stats_schema = [_][*:0]const u8{ "sum_sq", "mean", "elements", "std_deviation", "skewness", "kurtosis", "gain", "h_norm", "l2_dist", "cossim", "pearson", "covariance" };
-            llama.impl.llama_c.gguf_set_arr_str(ctx_gguf, tools_common.imatrix_loader.kv_stats_schema, @ptrCast(@constCast(&stats_schema)), 12);
+            ggml.gguf.gguf_set_arr_str(ctx_gguf, tools_common.imatrix_loader.kv_stats_schema, @ptrCast(@constCast(&stats_schema)), 12);
             for (datasets.items) |d| std.heap.c_allocator.free(std.mem.span(d));
         }
 
@@ -556,26 +557,26 @@ const Collector = struct {
             const nval: i32 = @intCast(stat.values.items.len);
             const nmat: i32 = @intCast(stat.counts.items.len);
             if (nval > 0 and nmat > 0) {
-                const in_sum2 = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, @divTrunc(nval, nmat), nmat);
-                const counts = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, 1, nmat);
-                _ = llama.impl.llama_c.ggml_format_name(in_sum2, "%.*s.in_sum2", @as(c_int, @intCast(name.len)), name.ptr);
-                _ = llama.impl.llama_c.ggml_format_name(counts, "%.*s.counts", @as(c_int, @intCast(name.len)), name.ptr);
+                const in_sum2 = ggml.context.ggml_new_tensor_2d(ctx.?, ggml.types.GGML_TYPE_F32, @divTrunc(nval, nmat), nmat);
+                const counts = ggml.context.ggml_new_tensor_2d(ctx.?, ggml.types.GGML_TYPE_F32, 1, nmat);
+                _ = ggml.context.ggml_format_name(in_sum2, "%.*s.in_sum2", @as(c_int, @intCast(name.len)), name.ptr);
+                _ = ggml.context.ggml_format_name(counts, "%.*s.counts", @as(c_int, @intCast(name.len)), name.ptr);
 
                 const sd: [*]f32 = @ptrCast(@alignCast(in_sum2.*.data));
                 for (stat.values.items, 0..) |v, j| sd[j] = v;
                 const cd: [*]f32 = @ptrCast(@alignCast(counts.*.data));
                 for (stat.counts.items, 0..) |v, j| cd[j] = @floatFromInt(v);
 
-                llama.impl.llama_c.gguf_add_tensor(ctx_gguf, in_sum2);
-                llama.impl.llama_c.gguf_add_tensor(ctx_gguf, counts);
+                ggml.gguf.gguf_add_tensor(ctx_gguf, in_sum2);
+                ggml.gguf.gguf_add_tensor(ctx_gguf, counts);
 
                 if (stat.activations.items.len != 0) {
                     const nact: i32 = @intCast(stat.activations.items.len);
-                    const in_sum = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, @divTrunc(nact, nmat), nmat);
-                    _ = llama.impl.llama_c.ggml_format_name(in_sum, "%.*s.in_sum", @as(c_int, @intCast(name.len)), name.ptr);
+                    const in_sum = ggml.context.ggml_new_tensor_2d(ctx.?, ggml.types.GGML_TYPE_F32, @divTrunc(nact, nmat), nmat);
+                    _ = ggml.context.ggml_format_name(in_sum, "%.*s.in_sum", @as(c_int, @intCast(name.len)), name.ptr);
                     const ad: [*]f32 = @ptrCast(@alignCast(in_sum.*.data));
                     for (stat.activations.items, 0..) |v, j| ad[j] = v;
-                    llama.impl.llama_c.gguf_add_tensor(ctx_gguf, in_sum);
+                    ggml.gguf.gguf_add_tensor(ctx_gguf, in_sum);
                 }
             } else {
                 tools_common.log.wrn("%s: no data for tensor %.*s\n", .{ func, @as(c_int, @intCast(name.len)), name.ptr });
@@ -613,8 +614,8 @@ const Collector = struct {
                     break;
                 }
 
-                const stats = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_F32, 12);
-                _ = llama.impl.llama_c.ggml_format_name(stats, "%.*s.stats", @as(c_int, @intCast(name.len)), name.ptr);
+                const stats = ggml.context.ggml_new_tensor_1d(ctx.?, ggml.types.GGML_TYPE_F32, 12);
+                _ = ggml.context.ggml_format_name(stats, "%.*s.stats", @as(c_int, @intCast(name.len)), name.ptr);
                 // Store the statistics in the same order as defined in stats_schema[]
                 const st: [*]f32 = @ptrCast(@alignCast(stats.*.data));
                 st[0] = @floatCast(sum_sq);
@@ -629,17 +630,17 @@ const Collector = struct {
                 st[9] = cossim;
                 st[10] = pearson;
                 st[11] = covariance;
-                llama.impl.llama_c.gguf_add_tensor(ctx_gguf, stats);
+                ggml.gguf.gguf_add_tensor(ctx_gguf, stats);
             }
         }
 
-        _ = llama.impl.llama_c.gguf_write_to_file(ctx_gguf, @ptrCast(fname.items.ptr), false);
+        _ = ggml.gguf.gguf_write_to_file(ctx_gguf, @ptrCast(fname.items.ptr), false);
 
         tools_common.log.tmpl(.none, 1, "\n", .{});
         tools_common.log.tmpl(.debug, 1, "%s: stored collected data after %d chunks in %s\n", .{ func, self.last_chunk, fname.items.ptr });
 
-        llama.impl.llama_c.gguf_free(ctx_gguf);
-        llama.impl.llama_c.ggml_free(ctx);
+        ggml.gguf.gguf_free(ctx_gguf);
+        ggml.context.ggml_free(ctx);
     }
 
     /// Ports `load_imatrix` (imatrix.cpp:1057 @1579b0254), a member of `IMatrixCollector`.
@@ -1311,7 +1312,7 @@ fn rowsToChunks(n_rows: i64, chunk_size: i32) i32 {
 var g_collector: Collector = undefined;
 
 /// Ports `ik_collect_imatrix` (imatrix.cpp:1161 @1579b0254).
-fn ikCollectImatrix(t: [*c]llama.impl.llama_c.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
+fn ikCollectImatrix(t: [*c]ggml.types.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
     return g_collector.collect(t, ask) catch false;
 }
 
@@ -1334,7 +1335,7 @@ fn logSoftmax(n_vocab: usize, logits: [*]const f32, tok: usize) LogSoftmax {
 const LogitsWork = struct {
     n_vocab: usize,
     logits: [*]const f32,
-    tokens: [*]const llama.impl.llama_c.llama_token,
+    tokens: [*]const llama.api.types.llama_token,
     n_token: usize,
     logit_history: [*]f32,
     prob_history: [*]f32,
@@ -1358,7 +1359,7 @@ const LogitsWork = struct {
 };
 
 /// Ports `process_logits` (imatrix.cpp:1203 @1579b0254).
-fn processLogits(n_vocab: usize, logits: [*]const f32, tokens: [*]const llama.impl.llama_c.llama_token, n_token: usize, n_workers: usize, nll: *f64, nll2: *f64, logit_history: [*]f32, prob_history: [*]f32) !void {
+fn processLogits(n_vocab: usize, logits: [*]const f32, tokens: [*]const llama.api.types.llama_token, n_token: usize, n_workers: usize, nll: *f64, nll2: *f64, logit_history: [*]f32, prob_history: [*]f32) !void {
     var work: LogitsWork = .{ .n_vocab = n_vocab, .logits = logits, .tokens = tokens, .n_token = n_token, .logit_history = logit_history, .prob_history = prob_history };
     const sums = try std.heap.c_allocator.alloc([2]f64, n_workers + 1);
     defer std.heap.c_allocator.free(sums);
@@ -1377,7 +1378,7 @@ fn processLogits(n_vocab: usize, logits: [*]const f32, tokens: [*]const llama.im
 /// the trunk's NextN hidden states are decoded through, so the NextN
 /// layers' matrix multiplications reach the collector.
 const NextnCollector = struct {
-    ctx: ?*llama.impl.llama_c.llama_context,
+    ctx: ?*llama.api.types.llama_context,
     batch: tools_common.common.Batch,
     n_embd: i32 = 0,
     own_lm_head: bool = false,
@@ -1392,7 +1393,7 @@ const NextnCollector = struct {
     /// Ports `decode` (imatrix.cpp:1386 @1579b0254), a member of
     /// `nextn_collector`: each trunk row's NextN hidden state goes in with
     /// the token after it, the last held back for the next batch.
-    fn decode(self: *NextnCollector, ctx_trunk: ?*llama.impl.llama_c.llama_context, batch_trunk: *const tools_common.common.Batch) !bool {
+    fn decode(self: *NextnCollector, ctx_trunk: ?*llama.api.types.llama_context, batch_trunk: *const tools_common.common.Batch) !bool {
         const func = "decode";
         const n_embd: usize = @intCast(self.n_embd);
         const n_last = batch_trunk.size() - 1;
@@ -1423,7 +1424,7 @@ const NextnCollector = struct {
         }
 
         if (self.batch.size() > 0) {
-            if (llama.api.context.llama_process(self.ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, self.batch.get()) != 0) {
+            if (llama.api.context.llama_process(self.ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, self.batch.get()) != 0) {
                 tools_common.log.err("%s: failed to decode the NextN layer\n", .{func});
 
                 return false;
@@ -1459,14 +1460,14 @@ fn nextnReadModelInfo(a: std.mem.Allocator, model_path: []const u8, n_layer: i32
     @memset(info.own_lm_head, false);
 
     const path = try a.dupeSentinel(u8, model_path, 0);
-    const gguf_params: llama.impl.llama_c.gguf_init_params = .{ .no_alloc = true, .ctx = null };
-    const ctx_gguf = llama.impl.llama_c.gguf_init_from_file(path.ptr, gguf_params);
+    const gguf_params: ggml.gguf.gguf_init_params = .{ .no_alloc = true, .ctx = null };
+    const ctx_gguf = ggml.gguf.gguf_init_from_file(path.ptr, gguf_params);
     if (ctx_gguf == null) {
         tools_common.log.wrn("%s: cannot read '%s'\n", .{ func, path.ptr });
         return info;
     }
 
-    const n_tensors = llama.impl.llama_c.gguf_get_n_tensors(ctx_gguf);
+    const n_tensors = ggml.gguf.gguf_get_n_tensors(ctx_gguf);
 
     var head: i32 = 0;
     while (head < n_heads) : (head += 1) {
@@ -1474,7 +1475,7 @@ fn nextnReadModelInfo(a: std.mem.Allocator, model_path: []const u8, n_layer: i32
         const lm_head = try std.fmt.allocPrint(a, "{s}shared_head_head.weight", .{prefix});
         var i: i64 = 0;
         while (i < n_tensors) : (i += 1) {
-            const name = std.mem.span(llama.impl.llama_c.gguf_get_tensor_name(ctx_gguf, i));
+            const name = std.mem.span(ggml.gguf.gguf_get_tensor_name(ctx_gguf, i));
             if (!std.mem.startsWith(u8, name, prefix)) continue;
 
             info.has_layers = true;
@@ -1482,7 +1483,7 @@ fn nextnReadModelInfo(a: std.mem.Allocator, model_path: []const u8, n_layer: i32
         }
     }
 
-    llama.impl.llama_c.gguf_free(ctx_gguf);
+    ggml.gguf.gguf_free(ctx_gguf);
 
     return info;
 }
@@ -1516,43 +1517,43 @@ fn modelReadFileShape(a: std.mem.Allocator, model_path: []const u8) !ModelFileSh
     var shape: ModelFileShape = .{};
 
     const path = try a.dupeSentinel(u8, model_path, 0);
-    const gguf_params: llama.impl.llama_c.gguf_init_params = .{ .no_alloc = true, .ctx = null };
-    const ctx_gguf = llama.impl.llama_c.gguf_init_from_file(path.ptr, gguf_params);
+    const gguf_params: ggml.gguf.gguf_init_params = .{ .no_alloc = true, .ctx = null };
+    const ctx_gguf = ggml.gguf.gguf_init_from_file(path.ptr, gguf_params);
     if (ctx_gguf == null) return shape;
     shape.valid = true;
 
-    const arch_key = llama.impl.llama_c.gguf_find_key(ctx_gguf, "general.architecture");
-    if (arch_key >= 0 and llama.impl.llama_c.gguf_get_kv_type(ctx_gguf, arch_key) == llama.impl.llama_c.GGUF_TYPE_STRING) {
-        shape.arch = try a.dupe(u8, std.mem.span(llama.impl.llama_c.gguf_get_val_str(ctx_gguf, arch_key)));
+    const arch_key = ggml.gguf.gguf_find_key(ctx_gguf, "general.architecture");
+    if (arch_key >= 0 and ggml.gguf.gguf_get_kv_type(ctx_gguf, arch_key) == ggml.gguf.GGUF_TYPE_STRING) {
+        shape.arch = try a.dupe(u8, std.mem.span(ggml.gguf.gguf_get_val_str(ctx_gguf, arch_key)));
 
-        const block_key = llama.impl.llama_c.gguf_find_key(ctx_gguf, (try std.fmt.allocPrintSentinel(a, "{s}.block_count", .{shape.arch}, 0)).ptr);
-        if (block_key >= 0 and llama.impl.llama_c.gguf_get_kv_type(ctx_gguf, block_key) == llama.impl.llama_c.GGUF_TYPE_UINT32) {
-            shape.n_layer_all = llama.impl.llama_c.gguf_get_val_u32(ctx_gguf, block_key);
+        const block_key = ggml.gguf.gguf_find_key(ctx_gguf, (try std.fmt.allocPrintSentinel(a, "{s}.block_count", .{shape.arch}, 0)).ptr);
+        if (block_key >= 0 and ggml.gguf.gguf_get_kv_type(ctx_gguf, block_key) == ggml.gguf.GGUF_TYPE_UINT32) {
+            shape.n_layer_all = ggml.gguf.gguf_get_val_u32(ctx_gguf, block_key);
         }
 
-        const nextn_key = llama.impl.llama_c.gguf_find_key(ctx_gguf, (try std.fmt.allocPrintSentinel(a, "{s}.nextn_predict_layers", .{shape.arch}, 0)).ptr);
-        if (nextn_key >= 0 and llama.impl.llama_c.gguf_get_kv_type(ctx_gguf, nextn_key) == llama.impl.llama_c.GGUF_TYPE_UINT32) {
-            shape.n_nextn_layers = llama.impl.llama_c.gguf_get_val_u32(ctx_gguf, nextn_key);
+        const nextn_key = ggml.gguf.gguf_find_key(ctx_gguf, (try std.fmt.allocPrintSentinel(a, "{s}.nextn_predict_layers", .{shape.arch}, 0)).ptr);
+        if (nextn_key >= 0 and ggml.gguf.gguf_get_kv_type(ctx_gguf, nextn_key) == ggml.gguf.GGUF_TYPE_UINT32) {
+            shape.n_nextn_layers = ggml.gguf.gguf_get_val_u32(ctx_gguf, nextn_key);
         }
 
-        const embd_out_key = llama.impl.llama_c.gguf_find_key(ctx_gguf, (try std.fmt.allocPrintSentinel(a, "{s}.embedding_length_out", .{shape.arch}, 0)).ptr);
-        const embd_key = llama.impl.llama_c.gguf_find_key(ctx_gguf, (try std.fmt.allocPrintSentinel(a, "{s}.embedding_length", .{shape.arch}, 0)).ptr);
-        if (embd_out_key >= 0 and llama.impl.llama_c.gguf_get_kv_type(ctx_gguf, embd_out_key) == llama.impl.llama_c.GGUF_TYPE_UINT32) {
-            shape.n_embd_out = llama.impl.llama_c.gguf_get_val_u32(ctx_gguf, embd_out_key);
-        } else if (embd_key >= 0 and llama.impl.llama_c.gguf_get_kv_type(ctx_gguf, embd_key) == llama.impl.llama_c.GGUF_TYPE_UINT32) {
-            shape.n_embd_out = llama.impl.llama_c.gguf_get_val_u32(ctx_gguf, embd_key);
+        const embd_out_key = ggml.gguf.gguf_find_key(ctx_gguf, (try std.fmt.allocPrintSentinel(a, "{s}.embedding_length_out", .{shape.arch}, 0)).ptr);
+        const embd_key = ggml.gguf.gguf_find_key(ctx_gguf, (try std.fmt.allocPrintSentinel(a, "{s}.embedding_length", .{shape.arch}, 0)).ptr);
+        if (embd_out_key >= 0 and ggml.gguf.gguf_get_kv_type(ctx_gguf, embd_out_key) == ggml.gguf.GGUF_TYPE_UINT32) {
+            shape.n_embd_out = ggml.gguf.gguf_get_val_u32(ctx_gguf, embd_out_key);
+        } else if (embd_key >= 0 and ggml.gguf.gguf_get_kv_type(ctx_gguf, embd_key) == ggml.gguf.GGUF_TYPE_UINT32) {
+            shape.n_embd_out = ggml.gguf.gguf_get_val_u32(ctx_gguf, embd_key);
         }
     }
 
-    const split_key = llama.impl.llama_c.gguf_find_key(ctx_gguf, "split.count");
-    if (split_key >= 0 and llama.impl.llama_c.gguf_get_kv_type(ctx_gguf, split_key) == llama.impl.llama_c.GGUF_TYPE_UINT16) {
-        shape.is_split = llama.impl.llama_c.gguf_get_val_u16(ctx_gguf, split_key) > 1;
+    const split_key = ggml.gguf.gguf_find_key(ctx_gguf, "split.count");
+    if (split_key >= 0 and ggml.gguf.gguf_get_kv_type(ctx_gguf, split_key) == ggml.gguf.GGUF_TYPE_UINT16) {
+        shape.is_split = ggml.gguf.gguf_get_val_u16(ctx_gguf, split_key) > 1;
     }
 
-    const n_tensors = llama.impl.llama_c.gguf_get_n_tensors(ctx_gguf);
+    const n_tensors = ggml.gguf.gguf_get_n_tensors(ctx_gguf);
     var i: i64 = 0;
     while (i < n_tensors) : (i += 1) {
-        const name = std.mem.span(llama.impl.llama_c.gguf_get_tensor_name(ctx_gguf, i));
+        const name = std.mem.span(ggml.gguf.gguf_get_tensor_name(ctx_gguf, i));
         if (std.mem.indexOf(u8, name, ".nextn.") != null) {
             shape.has_nextn = true;
             if (shape.first_nextn.len == 0) shape.first_nextn = try a.dupe(u8, name);
@@ -1577,16 +1578,16 @@ fn modelReadFileShape(a: std.mem.Allocator, model_path: []const u8) !ModelFileSh
         }
     }
 
-    llama.impl.llama_c.gguf_free(ctx_gguf);
+    ggml.gguf.gguf_free(ctx_gguf);
 
     return shape;
 }
 
 /// Ports `nextn_collector_init` (imatrix.cpp:1367 @1579b0254).
-fn nextnCollectorInit(model: ?*llama.impl.llama_c.llama_model, params: *const tools_common.params.Params, own_lm_head: bool) ?NextnCollector {
+fn nextnCollectorInit(model: ?*llama.api.types.llama_model, params: *const tools_common.params.Params, own_lm_head: bool) ?NextnCollector {
     const func = "nextn_collector_init";
     var cparams = tools_common.common.contextParamsToLlama(params);
-    cparams.ctx_type = llama.impl.llama_c.LLAMA_CONTEXT_TYPE_MTP;
+    cparams.ctx_type = llama.api.types.LLAMA_CONTEXT_TYPE_MTP;
     cparams.n_rs_seq = 0;
     const ctx = llama.api.context.llama_init_from_model(model, cparams);
     if (ctx == null) {
@@ -1603,14 +1604,14 @@ fn nextnCollectorInit(model: ?*llama.impl.llama_c.llama_model, params: *const to
 }
 
 /// Ports `compute_imatrix` (imatrix.cpp:1422 @1579b0254).
-fn computeImatrix(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, params: *const tools_common.params.Params, n_ctx: i32, nextn: ?*NextnCollector) !bool {
+fn computeImatrix(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, params: *const tools_common.params.Params, n_ctx: i32, nextn: ?*NextnCollector) !bool {
     const func = "compute_imatrix";
     const model = llama.api.context.llama_get_model(ctx);
     const vocab = llama.api.model.llama_model_get_vocab(model);
 
     const add_bos = llama.api.vocab.llama_vocab_get_add_bos(vocab);
 
-    if (llama.api.context.llama_pooling_type(ctx) != llama.impl.llama_c.LLAMA_POOLING_TYPE_LAST) {
+    if (llama.api.context.llama_pooling_type(ctx) != llama.api.types.LLAMA_POOLING_TYPE_LAST) {
         ggmlAssert(!llama.api.vocab.llama_vocab_get_add_eos(vocab), 1429, "!llama_vocab_get_add_eos(vocab)");
     }
 
@@ -1718,7 +1719,7 @@ fn computeImatrix(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context,
                 tokens[seq_start] = token_org;
             }
 
-            if (llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+            if (llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
                 tools_common.log.err("%s : failed to eval\n", .{func});
 
                 return false;
@@ -2166,7 +2167,7 @@ fn run(init: std.process.Init, a: std.mem.Allocator, argv: []const [:0]const u8)
         tools_common.log.wrn("%s: model was trained on only %d context tokens (%d specified)\n", .{ func, n_ctx_train, params.n_ctx });
     }
 
-    var model_draft: ?*llama.impl.llama_c.llama_model = null;
+    var model_draft: ?*llama.api.types.llama_model = null;
     defer if (model_draft) |m| llama.api.model.llama_model_free(m);
     if (use_draft) {
         var mparams_sidecar = tools_common.common.modelParamsToLlama(&params);

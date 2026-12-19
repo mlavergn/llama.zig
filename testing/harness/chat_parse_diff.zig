@@ -20,6 +20,11 @@ const common_chat = @import("common_chat");
 const llama = @import("llama");
 const peg_serialize = @import("peg_serialize.zig");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 /// What `chat_parse_ref.cpp` pins `time` and `clock_gettime` to.
 const fixed_time: i64 = 1700000000;
 

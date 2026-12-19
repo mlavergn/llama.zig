@@ -406,9 +406,9 @@ fn requestSchema(a: std.mem.Allocator, text: []const u8) ![]const u8 {
 ///
 /// Return: the sampler, owned by the caller; `Error.GrammarFailed` when the
 /// grammar does not parse.
-fn templateGrammar(a: std.mem.Allocator, session: *mod.session.Session, cs: *const common_chat.session.Session) !*llama.impl.llama_c.llama_sampler {
+fn templateGrammar(a: std.mem.Allocator, session: *mod.session.Session, cs: *const common_chat.session.Session) !*llama.api.types.llama_sampler {
     var trigger_patterns: std.ArrayList(?[*:0]const u8) = .empty;
-    var trigger_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    var trigger_tokens: std.ArrayList(llama.api.types.llama_token) = .empty;
     for (cs.grammar_triggers.items) |trigger| {
         switch (trigger.type) {
             .word => try trigger_patterns.append(a, (try a.dupeSentinel(u8, common_chat.util.regexEscape(a, trigger.value) catch |e| return fail(e), 0)).ptr),
@@ -491,7 +491,7 @@ pub const Chat = struct {
         gpa: std.mem.Allocator,
         settings: *const mod.args.Args,
         kwargs: []const common_chat.templates.KwArg,
-        model: *const llama.impl.llama_c.llama_model,
+        model: *const llama.api.types.llama_model,
         override: []const u8,
         system: []const u8,
     ) !Chat {
@@ -690,27 +690,27 @@ pub const Chat = struct {
     /// counting.
     ///
     /// Return: the sampler, or null.
-    fn budget(self: *const Chat, a: std.mem.Allocator, session: *mod.session.Session, cs: *const common_chat.session.Session) !?*llama.impl.llama_c.llama_sampler {
+    fn budget(self: *const Chat, a: std.mem.Allocator, session: *mod.session.Session, cs: *const common_chat.session.Session) !?*llama.api.types.llama_sampler {
         if (cs.thinkingEndTags().len == 0) return null;
         const n_budget = self.settings.reasoning_budget;
         if (!(cs.grammar_lazy or n_budget >= 0)) return null;
 
         const tok = struct {
-            fn run(al: std.mem.Allocator, s: *mod.session.Session, text: []const u8) ![]llama.impl.llama_c.llama_token {
+            fn run(al: std.mem.Allocator, s: *mod.session.Session, text: []const u8) ![]llama.api.types.llama_token {
                 const ids = try s.tokenizeText(text, .{ .add_special = false, .parse_special = true });
                 defer s.allocator.free(ids);
-                return al.dupe(llama.impl.llama_c.llama_token, ids);
+                return al.dupe(llama.api.types.llama_token, ids);
             }
         }.run;
 
         const start = try tok(a, session, cs.thinkingStartTag());
-        var ends: std.ArrayList([]const llama.impl.llama_c.llama_token) = .empty;
+        var ends: std.ArrayList([]const llama.api.types.llama_token) = .empty;
         for (cs.thinkingEndTags()) |tag| {
             if (tag.len != 0) try ends.append(a, try tok(a, session, tag));
         }
         if (start.len == 0 or ends.items.len == 0) return null;
 
-        var forced: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var forced: std.ArrayList(llama.api.types.llama_token) = .empty;
         if (self.settings.reasoning_budget_message.len != 0) {
             try forced.appendSlice(a, try tok(a, session, self.settings.reasoning_budget_message));
         }

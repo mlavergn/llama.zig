@@ -64,7 +64,7 @@ const Split = extern struct {
     backend_id: c_int,
     i_start: c_int,
     i_end: c_int,
-    inputs: [*c]?*mod.impl.ggml_c.ggml_tensor,
+    inputs: [*c]?*mod.types.ggml_tensor,
     n_inputs: c_int,
     inputs_capacity: c_int,
     /// Graph view of this split.
@@ -83,8 +83,8 @@ const Sched = extern struct {
 
     n_backends: c_int,
 
-    backends: [max_backends]mod.impl.ggml_c.ggml_backend_t,
-    bufts: [max_backends]mod.impl.ggml_c.ggml_backend_buffer_type_t,
+    backends: [max_backends]mod.backend.ggml_backend_t,
+    bufts: [max_backends]mod.backend.ggml_backend_buffer_type_t,
     galloc: ?*mod.alloc.Gallocr,
 
     /// Hash map of the nodes in the graph.
@@ -92,7 +92,7 @@ const Sched = extern struct {
     /// `[hash_set.size]`
     hv_tensor_backend_ids: [*c]c_int,
     /// `[hash_set.size][n_backends][n_copies]`
-    hv_tensor_copies: [*c]?*mod.impl.ggml_c.ggml_tensor,
+    hv_tensor_copies: [*c]?*mod.types.ggml_tensor,
     /// `[hash_set.size]` decides if input needs to be copied to each split.
     hv_tensor_requires_copy: [*c]bool,
 
@@ -118,20 +118,20 @@ const Sched = extern struct {
     n_copies: c_int,
     cur_copy: c_int,
     next_copy: c_int,
-    events: [max_backends][max_copies]mod.impl.ggml_c.ggml_backend_event_t,
-    graph_inputs: [*c]?*mod.impl.ggml_c.ggml_tensor,
+    events: [max_backends][max_copies]mod.backend.ggml_backend_event_t,
+    graph_inputs: [*c]?*mod.types.ggml_tensor,
     n_graph_inputs: c_int,
     graph_inputs_capacity: c_int,
 
     ctx: ?*mod.context.Context,
 
-    callback_eval: mod.impl.ggml_c.ggml_backend_sched_eval_callback,
+    callback_eval: mod.backend.ggml_backend_sched_eval_callback,
     callback_eval_user_data: ?*anyopaque,
 
-    callback_copy: mod.impl.ggml_c.ggml_backend_sched_copy_callback,
+    callback_copy: mod.backend.ggml_backend_sched_copy_callback,
     callback_copy_user_data: ?*anyopaque,
 
-    callback_realloc: mod.impl.ggml_c.ggml_backend_sched_realloc_callback,
+    callback_realloc: mod.backend.ggml_backend_sched_realloc_callback,
     callback_realloc_user_data: ?*anyopaque,
 
     context_buffer: [*c]u8,
@@ -153,13 +153,13 @@ const Sched = extern struct {
     // Inputs of the next split read from the backend of the current split
     // before it computes, see `prefetchInputs`.
     /// Created on first use, null if the backend has no events.
-    prefetch_events: [max_backends]mod.impl.ggml_c.ggml_backend_event_t,
+    prefetch_events: [max_backends]mod.backend.ggml_backend_event_t,
     prefetch_tried: [max_backends]bool,
 
     /// Backends that take host inputs with `set_tensor_async`, see
     /// `ggml_backend_dev_caps`.
     fast_async_host_input: [max_backends]bool,
-    prefetched: [max_split_inputs]?*mod.impl.ggml_c.ggml_tensor,
+    prefetched: [max_split_inputs]?*mod.types.ggml_tensor,
     n_prefetched: c_int,
     /// The split that reads the prefetched inputs.
     prefetch_split: c_int,
@@ -168,7 +168,7 @@ const Sched = extern struct {
 };
 
 /// Narrows the opaque `ggml_backend_sched_t` the C ABI passes.
-inline fn schedOf(p: mod.impl.ggml_c.ggml_backend_sched_t) *Sched {
+inline fn schedOf(p: mod.backend.ggml_backend_sched_t) *Sched {
     return @ptrCast(@alignCast(p.?));
 }
 
@@ -181,45 +181,45 @@ inline fn schedOf(p: mod.impl.ggml_c.ggml_backend_sched_t) *Sched {
 // pointer where the C yields an lvalue, and the call sites dereference.
 
 /// Ports the `hash_id` macro (src/ggml-backend.cpp:1277 @1579b0254).
-inline fn hashId(sched: *Sched, tensor: *mod.impl.ggml_c.ggml_tensor) usize {
+inline fn hashId(sched: *Sched, tensor: *mod.types.ggml_tensor) usize {
     return mod.impl.hashFindOrInsert(&sched.hash_set, tensor);
 }
 
 /// Ports the `tensor_backend_id` macro (src/ggml-backend.cpp:1275 @1579b0254),
 /// as a pointer so it can be assigned through.
-inline fn tensorBackendIdPtr(sched: *Sched, tensor: *mod.impl.ggml_c.ggml_tensor) *c_int {
+inline fn tensorBackendIdPtr(sched: *Sched, tensor: *mod.types.ggml_tensor) *c_int {
     return &mod.impl.many(c_int, sched.hv_tensor_backend_ids)[hashId(sched, tensor)];
 }
 
 /// Reading form of `tensor_backend_id` (src/ggml-backend.cpp:1275 @1579b0254).
-inline fn tensorBackendId(sched: *Sched, tensor: *mod.impl.ggml_c.ggml_tensor) c_int {
+inline fn tensorBackendId(sched: *Sched, tensor: *mod.types.ggml_tensor) c_int {
     return tensorBackendIdPtr(sched, tensor).*;
 }
 
 /// Ports the `tensor_id_copy` macro (src/ggml-backend.cpp:1276 @1579b0254).
-inline fn tensorIdCopyPtr(sched: *Sched, id: usize, backend_id: c_int, copy_id: c_int) *?*mod.impl.ggml_c.ggml_tensor {
+inline fn tensorIdCopyPtr(sched: *Sched, id: usize, backend_id: c_int, copy_id: c_int) *?*mod.types.ggml_tensor {
     const nb: usize = @intCast(sched.n_backends);
     const nc: usize = @intCast(sched.n_copies);
     const b: usize = @intCast(backend_id);
     const cp: usize = @intCast(copy_id);
-    return &mod.impl.many(?*mod.impl.ggml_c.ggml_tensor, sched.hv_tensor_copies)[id * nb * nc + b * nc + cp];
+    return &mod.impl.many(?*mod.types.ggml_tensor, sched.hv_tensor_copies)[id * nb * nc + b * nc + cp];
 }
 
 /// Ports the `tensor_copy` macro (src/ggml-backend.cpp:1277 @1579b0254).
-inline fn tensorCopy(sched: *Sched, tensor: *mod.impl.ggml_c.ggml_tensor, backend_id: c_int, copy_id: c_int) ?*mod.impl.ggml_c.ggml_tensor {
+inline fn tensorCopy(sched: *Sched, tensor: *mod.types.ggml_tensor, backend_id: c_int, copy_id: c_int) ?*mod.types.ggml_tensor {
     return tensorIdCopyPtr(sched, hashId(sched, tensor), backend_id, copy_id).*;
 }
 
 /// Ports the `SET_CAUSE` macro (src/ggml-backend.cpp:1347 @1579b0254), the
 /// `#else` arm that this build compiles: the debug arm is behind `#if 0`.
-inline fn setCause(tensor: ?*mod.impl.ggml_c.ggml_tensor, comptime why: []const u8) void {
+inline fn setCause(tensor: ?*mod.types.ggml_tensor, comptime why: []const u8) void {
     _ = tensor;
     _ = why;
 }
 
 /// Ports the `GET_CAUSE` macro (src/ggml-backend.cpp:1348 @1579b0254), likewise
 /// the compiled arm.
-inline fn getCause(tensor: ?*mod.impl.ggml_c.ggml_tensor) [*:0]const u8 {
+inline fn getCause(tensor: ?*mod.types.ggml_tensor) [*:0]const u8 {
     _ = tensor;
     return "";
 }
@@ -237,7 +237,7 @@ fn splitInputsGrow(split: *Split) void {
             .{ "ggml_backend_sched_split_inputs_grow", split.inputs_capacity, new_cap },
         );
     }
-    const bytes = @as(usize, @intCast(new_cap)) * @sizeOf(?*mod.impl.ggml_c.ggml_tensor);
+    const bytes = @as(usize, @intCast(new_cap)) * @sizeOf(?*mod.types.ggml_tensor);
     const pnew = std.c.realloc(@ptrCast(split.inputs), bytes);
     if (pnew == null) {
         mod.impl.logError("%s: failed to allocate %zu bytes\n", .{ "ggml_backend_sched_split_inputs_grow", bytes });
@@ -257,7 +257,7 @@ fn graphInputsGrow(sched: *Sched) void {
             .{ "ggml_backend_sched_graph_inputs_grow", sched.graph_inputs_capacity, new_cap },
         );
     }
-    const bytes = @as(usize, @intCast(new_cap)) * @sizeOf(?*mod.impl.ggml_c.ggml_tensor);
+    const bytes = @as(usize, @intCast(new_cap)) * @sizeOf(?*mod.types.ggml_tensor);
     const pnew = std.c.realloc(@ptrCast(sched.graph_inputs), bytes);
     if (pnew == null) {
         mod.impl.logError("%s: failed to allocate %zu bytes\n", .{ "ggml_backend_sched_graph_inputs_grow", bytes });
@@ -273,7 +273,7 @@ fn graphInputsGrow(sched: *Sched) void {
 /// Ports `ggml_backend_sched_backend_id` (src/ggml-backend.cpp:1310 @1579b0254).
 ///
 /// Return: the backend's priority index, lower being higher priority, or -1.
-fn backendId(sched: *Sched, b: mod.impl.ggml_c.ggml_backend_t) c_int {
+fn backendId(sched: *Sched, b: mod.backend.ggml_backend_t) c_int {
     var i: c_int = 0;
     while (i < sched.n_backends) : (i += 1) {
         if (sched.backends[@intCast(i)] == b) {
@@ -288,7 +288,7 @@ fn backendId(sched: *Sched, b: mod.impl.ggml_c.ggml_backend_t) c_int {
 /// Return: the highest-priority backend that both supports `tensor`'s buffer
 /// type and can run `op`, or -1 when none can — in which case the weight will
 /// have to be copied.
-fn backendFromBuffer(sched: *Sched, tensor: *const mod.impl.ggml_c.ggml_tensor, op: *const mod.impl.ggml_c.ggml_tensor) c_int {
+fn backendFromBuffer(sched: *Sched, tensor: *const mod.types.ggml_tensor, op: *const mod.types.ggml_tensor) c_int {
     const buffer = if (tensor.view_src != null) tensor.view_src.*.buffer else tensor.buffer;
     if (buffer == null) {
         return -1;
@@ -327,7 +327,7 @@ const debug_off = @import("builtin").mode != .debug;
 /// Return: the backend this node should run on given where its data already
 /// is, or -1 if nothing decides it yet. Aborts when a pre-allocated tensor
 /// sits in a buffer whose backend cannot run its op, since it cannot be moved.
-fn backendIdFromCur(sched: *Sched, tensor: *mod.impl.ggml_c.ggml_tensor) c_int {
+fn backendIdFromCur(sched: *Sched, tensor: *mod.types.ggml_tensor) c_int {
     // assign pre-allocated nodes to their backend
     var cur_backend_id = backendFromBuffer(sched, tensor, tensor);
     if (cur_backend_id != -1) {
@@ -337,7 +337,7 @@ fn backendIdFromCur(sched: *Sched, tensor: *mod.impl.ggml_c.ggml_tensor) c_int {
 
     // view_src
     if (tensor.view_src != null) {
-        cur_backend_id = backendFromBuffer(sched, mod.impl.one(mod.impl.ggml_c.ggml_tensor, tensor.view_src), tensor);
+        cur_backend_id = backendFromBuffer(sched, mod.impl.one(mod.types.ggml_tensor, tensor.view_src), tensor);
         if (cur_backend_id != -1) {
             setCause(tensor, "1.vsrc");
             return cur_backend_id;
@@ -350,7 +350,7 @@ fn backendIdFromCur(sched: *Sched, tensor: *mod.impl.ggml_c.ggml_tensor) c_int {
     }
 
     // graph input
-    if (tensor.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_INPUT != 0) {
+    if (tensor.flags & mod.types.GGML_TENSOR_FLAG_INPUT != 0) {
         cur_backend_id = sched.n_backends - 1; // last backend (assumed CPU)
         setCause(tensor, "1.inp");
         return cur_backend_id;
@@ -361,19 +361,19 @@ fn backendIdFromCur(sched: *Sched, tensor: *mod.impl.ggml_c.ggml_tensor) c_int {
     var allow = true;
 
     // skip ROPE since the rope freqs tensor is too small to choose a backend based on it
-    allow = allow and tensor.op != mod.impl.ggml_c.GGML_OP_ROPE;
+    allow = allow and tensor.op != mod.types.GGML_OP_ROPE;
 
     // skip FLASH_ATTN_EXT since the sinks tensor is too small to choose a based based on it
-    allow = allow and tensor.op != mod.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT;
+    allow = allow and tensor.op != mod.types.GGML_OP_FLASH_ATTN_EXT;
 
     if (allow) {
-        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |i| {
+        for (0..mod.types.GGML_MAX_SRC) |i| {
             const src_c = tensor.src[i];
             if (src_c == null) {
                 continue;
             }
-            const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, src_c);
-            if (src.buffer != null and src.buffer.*.usage == mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
+            const src = mod.impl.one(mod.types.ggml_tensor, src_c);
+            if (src.buffer != null and src.buffer.*.usage == mod.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
                 const src_backend_id = backendFromBuffer(sched, src, tensor);
                 // check if a backend with higher prio wants to offload the op
                 if (sched.op_offload and src_backend_id == sched.n_backends - 1 and
@@ -460,14 +460,14 @@ fn printAssignments(sched: *Sched, graph: *mod.impl.CGraph) void {
                 if (tensor_backend != null) mod.backend.ggml_backend_name(tensor_backend) else @as([*c]const u8, "NULL"),
                 getCause(node),
                 graph.use_counts[mod.impl.hashFind(&graph.visited_hash_set, node)],
-                @as(c_int, if (node.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE != 0) 1 else 0),
+                @as(c_int, if (node.flags & mod.types.GGML_TENSOR_FLAG_COMPUTE != 0) 1 else 0),
             });
-            for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
+            for (0..mod.types.GGML_MAX_SRC) |j| {
                 const src_c = node.src[j];
                 if (src_c == null) {
                     continue;
                 }
-                const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, src_c);
+                const src = mod.impl.one(mod.types.ggml_tensor, src_c);
                 const src_backend = ggml_backend_sched_get_tensor_backend(@ptrCast(sched), src);
                 mod.impl.logDebug(" %20.20s (%5.5s) [%5.5s %8.8s]", .{
                     @as([*:0]const u8, @ptrCast(&src.name)),
@@ -485,9 +485,9 @@ fn printAssignments(sched: *Sched, graph: *mod.impl.CGraph) void {
 ///
 /// Return: whether `backend_id` can use the buffer type `t` already lives in,
 /// or the one its assigned backend would give it.
-fn bufferSupported(sched: *Sched, t: *mod.impl.ggml_c.ggml_tensor, backend_id: c_int) bool {
+fn bufferSupported(sched: *Sched, t: *mod.types.ggml_tensor, backend_id: c_int) bool {
     const buf = if (t.view_src != null) t.view_src.*.buffer else t.buffer;
-    var buft: mod.impl.ggml_c.ggml_backend_buffer_type_t = null;
+    var buft: mod.backend.ggml_backend_buffer_type_t = null;
 
     if (buf != null) {
         // the tensor is already allocated
@@ -497,7 +497,7 @@ fn bufferSupported(sched: *Sched, t: *mod.impl.ggml_c.ggml_tensor, backend_id: c
         // type of that backend
         var tbid = tensorBackendId(sched, t);
         if (tbid == -1 and t.view_src != null) {
-            tbid = tensorBackendId(sched, mod.impl.one(mod.impl.ggml_c.ggml_tensor, t.view_src));
+            tbid = tensorBackendId(sched, mod.impl.one(mod.types.ggml_tensor, t.view_src));
         }
         if (tbid != -1) {
             buft = sched.bufts[@intCast(tbid)];
@@ -508,7 +508,7 @@ fn bufferSupported(sched: *Sched, t: *mod.impl.ggml_c.ggml_tensor, backend_id: c
 }
 
 /// Ports `ggml_backend_sched_set_if_supported` (src/ggml-backend.cpp:1489 @1579b0254).
-fn setIfSupported(sched: *Sched, node: *mod.impl.ggml_c.ggml_tensor, cur_backend_id: c_int, node_backend_id: *c_int) void {
+fn setIfSupported(sched: *Sched, node: *mod.types.ggml_tensor, cur_backend_id: c_int, node_backend_id: *c_int) void {
     if (mod.backend.ggml_backend_supports_op(sched.backends[@intCast(cur_backend_id)], node)) {
         node_backend_id.* = cur_backend_id;
         setCause(node, "2.sup");
@@ -519,14 +519,14 @@ fn setIfSupported(sched: *Sched, node: *mod.impl.ggml_c.ggml_tensor, cur_backend
 // Splitting the graph
 
 /// `GGML_MAX_SRC` as a `usize`, for the dependency nodes' source slots.
-const max_src: usize = mod.impl.ggml_c.GGML_MAX_SRC;
+const max_src: usize = mod.types.GGML_MAX_SRC;
 
 /// The allocation dependencies backends add from `graph_optimize`: for each
 /// `until` node, the tensors to keep allocated until it has run, in the order
 /// first added. The C++'s `std::unordered_map<ggml_tensor *,
 /// std::vector<ggml_tensor *>>`; only its lookups and its total size are
 /// read, never its iteration order.
-const AllocDeps = std.AutoHashMapUnmanaged(*mod.impl.ggml_c.ggml_tensor, std.ArrayList(*mod.impl.ggml_c.ggml_tensor));
+const AllocDeps = std.AutoHashMapUnmanaged(*mod.types.ggml_tensor, std.ArrayList(*mod.types.ggml_tensor));
 
 /// Ports `struct optimize_state` (src/ggml-backend.cpp:1900 @1579b0254),
 /// local to ggml_backend_sched_split_graph: what `graph_optimize`'s callbacks
@@ -550,7 +550,7 @@ const OptimizeState = struct {
 };
 
 /// The list `map[key]`, created empty on first use, as C++'s `operator[]`.
-fn listAt(map: *AllocDeps, key: *mod.impl.ggml_c.ggml_tensor) *std.ArrayList(*mod.impl.ggml_c.ggml_tensor) {
+fn listAt(map: *AllocDeps, key: *mod.types.ggml_tensor) *std.ArrayList(*mod.types.ggml_tensor) {
     const gop = map.getOrPut(std.heap.c_allocator, key) catch mod.impl.abort("sched: out of memory");
     if (!gop.found_existing) gop.value_ptr.* = .empty;
     return gop.value_ptr;
@@ -560,10 +560,10 @@ fn listAt(map: *AllocDeps, key: *mod.impl.ggml_c.ggml_tensor) *std.ArrayList(*mo
 /// `add_alloc_dep` (src/ggml-backend.cpp:1910 @1579b0254): keeps `tensor`
 /// allocated until `until` is computed; a repeat is ignored, so the longest
 /// lifetime applies.
-fn addAllocDep(user_data: ?*anyopaque, tensor: [*c]mod.impl.ggml_c.ggml_tensor, until: [*c]mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
+fn addAllocDep(user_data: ?*anyopaque, tensor: [*c]mod.types.ggml_tensor, until: [*c]mod.types.ggml_tensor) callconv(.c) void {
     const state: *OptimizeState = @ptrCast(@alignCast(user_data.?));
-    const keep = listAt(&state.alloc_deps, mod.impl.one(mod.impl.ggml_c.ggml_tensor, until));
-    const t = mod.impl.one(mod.impl.ggml_c.ggml_tensor, tensor);
+    const keep = listAt(&state.alloc_deps, mod.impl.one(mod.types.ggml_tensor, until));
+    const t = mod.impl.one(mod.types.ggml_tensor, tensor);
     for (keep.items) |kept| if (kept == t) return;
     keep.append(std.heap.c_allocator, t) catch mod.impl.abort("sched: out of memory");
 }
@@ -571,16 +571,16 @@ fn addAllocDep(user_data: ?*anyopaque, tensor: [*c]mod.impl.ggml_c.ggml_tensor, 
 /// The lambda `ggml_backend_sched_split_graph` passes to `graph_optimize` as
 /// `add_scratch` (src/ggml-backend.cpp:1917 @1579b0254): a 1-d I8 tensor of
 /// `nbytes`, allocated before `first` is computed and freed after `last`.
-fn addScratch(user_data: ?*anyopaque, nbytes: usize, first: [*c]mod.impl.ggml_c.ggml_tensor, last: [*c]mod.impl.ggml_c.ggml_tensor) callconv(.c) [*c]mod.impl.ggml_c.ggml_tensor {
+fn addScratch(user_data: ?*anyopaque, nbytes: usize, first: [*c]mod.types.ggml_tensor, last: [*c]mod.types.ggml_tensor) callconv(.c) [*c]mod.types.ggml_tensor {
     const state: *OptimizeState = @ptrCast(@alignCast(user_data.?));
     mod.impl.assert(nbytes > 0, "nbytes > 0");
-    const t = mod.context.ggml_new_tensor_1d(state.ctx, mod.impl.ggml_c.GGML_TYPE_I8, @intCast(nbytes));
-    const f = mod.impl.one(mod.impl.ggml_c.ggml_tensor, first);
+    const t = mod.context.ggml_new_tensor_1d(state.ctx, mod.types.GGML_TYPE_I8, @intCast(nbytes));
+    const f = mod.impl.one(mod.types.ggml_tensor, first);
     const first_scratch = listAt(&state.scratch, f);
     _ = mod.context.ggml_format_name(t, "scratch-%zu (%s)", first_scratch.items.len, @as([*:0]const u8, @ptrCast(&f.name)));
     first_scratch.append(std.heap.c_allocator, t) catch mod.impl.abort("sched: out of memory");
     // the scratch tensor has no other users, the dep at `last` is what frees it
-    listAt(&state.alloc_deps, mod.impl.one(mod.impl.ggml_c.ggml_tensor, last)).append(std.heap.c_allocator, t) catch mod.impl.abort("sched: out of memory");
+    listAt(&state.alloc_deps, mod.impl.one(mod.types.ggml_tensor, last)).append(std.heap.c_allocator, t) catch mod.impl.abort("sched: out of memory");
     return t;
 }
 
@@ -594,7 +594,7 @@ fn addScratch(user_data: ?*anyopaque, nbytes: usize, first: [*c]mod.impl.ggml_c.
 /// - `sched_`: the scheduler; its `splits`, `graph` and hash table are rebuilt.
 /// - `graph`: the graph to split. Its nodes' `src[]` are rewritten in place to
 ///   point at the copies this creates.
-pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched_t, graph: *mod.impl.CGraph) callconv(.c) void {
+pub fn ggml_backend_sched_split_graph(sched_: mod.backend.ggml_backend_sched_t, graph: *mod.impl.CGraph) callconv(.c) void {
     const sched = schedOf(sched_);
 
     // reset splits
@@ -602,7 +602,7 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
     sched.n_graph_inputs = 0;
     sched.is_reset = false;
 
-    const params: mod.impl.ggml_c.ggml_init_params = .{
+    const params: mod.types.ggml_init_params = .{
         .mem_size = sched.context_buffer_size,
         .mem_buffer = sched.context_buffer,
         .no_alloc = true,
@@ -747,12 +747,12 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
                 while (b < sched.n_backends) : (b += 1) {
                     if (mod.backend.ggml_backend_supports_op(sched.backends[@intCast(b)], node)) {
                         var n_supported: c_int = 0;
-                        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
+                        for (0..mod.types.GGML_MAX_SRC) |j| {
                             const src_c = node.src[j];
                             if (src_c == null) {
                                 continue;
                             }
-                            const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, src_c);
+                            const src = mod.impl.one(mod.types.ggml_tensor, src_c);
                             // **A deliberate difference.** The C writes this
                             // with `tensor_backend_id` applied to both `src`
                             // and `src->view_src` in one condition, at
@@ -771,7 +771,7 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
                             // answer is accidental, reproducing it is not the
                             // goal.
                             const has_id = tensorBackendId(sched, src) != -1 or
-                                (src.view_src != null and tensorBackendId(sched, mod.impl.one(mod.impl.ggml_c.ggml_tensor, src.view_src)) != -1);
+                                (src.view_src != null and tensorBackendId(sched, mod.impl.one(mod.types.ggml_tensor, src.view_src)) != -1);
                             if (has_id and bufferSupported(sched, src, b)) {
                                 n_supported += 1;
                             }
@@ -791,12 +791,12 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
                         mod.backend.ggml_backend_supports_op(sched.backends[@intCast(b)], node))
                     {
                         var supported = true;
-                        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
+                        for (0..mod.types.GGML_MAX_SRC) |j| {
                             const src_c = node.src[j];
                             if (src_c == null) {
                                 continue;
                             }
-                            const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, src_c);
+                            const src = mod.impl.one(mod.types.ggml_tensor, src_c);
                             if (!bufferSupported(sched, src, b)) {
                                 supported = false;
                                 break;
@@ -820,20 +820,20 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
             const node = graph.nodes[@intCast(i)].?;
             const cur_backend_id = tensorBackendIdPtr(sched, node);
             if (node.view_src != null and cur_backend_id.* == -1) {
-                cur_backend_id.* = tensorBackendId(sched, mod.impl.one(mod.impl.ggml_c.ggml_tensor, node.view_src));
+                cur_backend_id.* = tensorBackendId(sched, mod.impl.one(mod.types.ggml_tensor, node.view_src));
                 setCause(node, "4.vsrc");
             }
-            for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
+            for (0..mod.types.GGML_MAX_SRC) |j| {
                 const src_c = node.src[j];
                 if (src_c == null) {
                     continue;
                 }
-                const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, src_c);
+                const src = mod.impl.one(mod.types.ggml_tensor, src_c);
                 const src_backend_id = tensorBackendIdPtr(sched, src);
                 if (src_backend_id.* == -1) {
                     if (src.view_src != null) {
                         // views are always on the same backend as the source
-                        src_backend_id.* = tensorBackendId(sched, mod.impl.one(mod.impl.ggml_c.ggml_tensor, src.view_src));
+                        src_backend_id.* = tensorBackendId(sched, mod.impl.one(mod.types.ggml_tensor, src.view_src));
                         setCause(src, "4.vsrc");
                     } else {
                         src_backend_id.* = cur_backend_id.*;
@@ -884,15 +884,15 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
             // this also applies to a split without inputs, e.g. one that follows a split that only writes to a host buffer
             var need_new_split = false;
             if (node_backend_id == cur_backend_id and split_has_nodes) {
-                for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
+                for (0..mod.types.GGML_MAX_SRC) |j| {
                     const src_c = node.src[j];
                     if (src_c == null) {
                         continue;
                     }
-                    const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, src_c);
+                    const src = mod.impl.one(mod.types.ggml_tensor, src_c);
                     // check if a weight is on a different and incompatible backend
                     // by starting a new split, the memory of the previously offloaded weights can be reused
-                    if (src.buffer != null and src.buffer.*.usage == mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
+                    if (src.buffer != null and src.buffer.*.usage == mod.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
                         const src_backend_id = tensorBackendId(sched, src);
                         if (src_backend_id != cur_backend_id and !bufferSupported(sched, src, cur_backend_id)) {
                             need_new_split = true;
@@ -927,12 +927,12 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
             split_has_nodes = true;
 
             // find inputs that are not on the same backend
-            for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
+            for (0..mod.types.GGML_MAX_SRC) |j| {
                 const src_c = node.src[j];
                 if (src_c == null) {
                     continue;
                 }
-                const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, src_c);
+                const src = mod.impl.one(mod.types.ggml_tensor, src_c);
 
                 const src_id = hashId(sched, src);
                 const src_backend_id = sched.hv_tensor_backend_ids[src_id];
@@ -945,8 +945,8 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
                         const b = sched.backends[@intCast(cur_backend_id)];
                         var cp: c_int = 0;
                         while (cp < sched.n_copies) : (cp += 1) {
-                            const tensor_copy = mod.impl.one(mod.impl.ggml_c.ggml_tensor, mod.backend.dupTensorLayout(sched.ctx.?, src));
-                            _ = mod.impl.ggml_c.ggml_format_name(tensor_copy, "%s#%s#%d", mod.backend.ggml_backend_name(b), @as([*:0]const u8, @ptrCast(&src.name)), cp);
+                            const tensor_copy = mod.impl.one(mod.types.ggml_tensor, mod.backend.dupTensorLayout(sched.ctx.?, src));
+                            _ = mod.context.ggml_format_name(tensor_copy, "%s#%s#%d", mod.backend.ggml_backend_name(b), @as([*:0]const u8, @ptrCast(&src.name)), cp);
                             if (sched.n_copies > 1) {
                                 _ = mod.ops.ggml_set_input(tensor_copy);
                                 _ = mod.ops.ggml_set_output(tensor_copy); // prevent ggml-alloc from overwriting the tensor
@@ -965,7 +965,7 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
                     // branches of ggml_build_forward_select) stay in the split so
                     // that the allocation does not change, but they do not need
                     // to be copied
-                    if (node.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_COMPUTE != 0) {
+                    if (node.flags & mod.types.GGML_TENSOR_FLAG_COMPUTE != 0) {
                         mod.impl.many(bool, sched.hv_tensor_requires_copy)[src_id] = true;
                     }
                     node.src[j] = tensorIdCopyPtr(sched, src_id, cur_backend_id, sched.cur_copy).*;
@@ -986,8 +986,8 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
     //         reallocations when switching between different types of batches [GGML_SCHED_DEBUG_REALLOC]
     if (sched.n_copies > 1) {
         for (0..@intCast(graph.n_leafs)) |i| {
-            const leaf = mod.impl.one(mod.impl.ggml_c.ggml_tensor, graph.leafs[i]);
-            if ((leaf.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_INPUT) == 0) {
+            const leaf = mod.impl.one(mod.types.ggml_tensor, graph.leafs[i]);
+            if ((leaf.flags & mod.types.GGML_TENSOR_FLAG_INPUT) == 0) {
                 continue;
             }
 
@@ -999,12 +999,12 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
                 const b = sched.backends[@intCast(leaf_backend_id)];
                 var cp: c_int = 0;
                 while (cp < sched.n_copies) : (cp += 1) {
-                    var tensor_copy: *mod.impl.ggml_c.ggml_tensor = undefined;
+                    var tensor_copy: *mod.types.ggml_tensor = undefined;
                     if (cp == sched.cur_copy) {
                         tensor_copy = leaf; // use the original tensor as the current copy
                     } else {
-                        tensor_copy = mod.impl.one(mod.impl.ggml_c.ggml_tensor, mod.backend.dupTensorLayout(sched.ctx.?, leaf));
-                        _ = mod.impl.ggml_c.ggml_format_name(tensor_copy, "%s#%s#%d", mod.backend.ggml_backend_name(b), @as([*:0]const u8, @ptrCast(&leaf.name)), cp);
+                        tensor_copy = mod.impl.one(mod.types.ggml_tensor, mod.backend.dupTensorLayout(sched.ctx.?, leaf));
+                        _ = mod.context.ggml_format_name(tensor_copy, "%s#%s#%d", mod.backend.ggml_backend_name(b), @as([*:0]const u8, @ptrCast(&leaf.name)), cp);
                     }
                     _ = mod.ops.ggml_set_input(tensor_copy);
                     _ = mod.ops.ggml_set_output(tensor_copy); // prevent ggml-alloc from overwriting the tensor
@@ -1039,7 +1039,7 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
     var opt_state: OptimizeState = .{ .ctx = sched.ctx.? };
     defer opt_state.deinit();
 
-    var opt_params: mod.impl.ggml_c.struct_ggml_backend_graph_optimize_params = .{
+    var opt_params: mod.backend.ggml_backend_graph_optimize_params = .{
         .add_alloc_dep = addAllocDep,
         .add_scratch = addScratch,
         .user_data = &opt_state,
@@ -1068,7 +1068,7 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
 
     // each scratch tensor is added to graph_copy as a GGML_OP_NONE node right before its first user
     // scratch tensors not yet added to graph_copy
-    var scratch_pending: std.AutoHashMapUnmanaged(*mod.impl.ggml_c.ggml_tensor, void) = .empty;
+    var scratch_pending: std.AutoHashMapUnmanaged(*mod.types.ggml_tensor, void) = .empty;
     defer scratch_pending.deinit(std.heap.c_allocator);
     {
         var it = opt_state.scratch.valueIterator();
@@ -1093,7 +1093,7 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
 
     if (sched.graph.size < graph_size) {
         sched.graph.size = graph_size;
-        const bytes = @as(usize, @intCast(graph_size)) * @sizeOf(?*mod.impl.ggml_c.ggml_tensor);
+        const bytes = @as(usize, @intCast(graph_size)) * @sizeOf(?*mod.types.ggml_tensor);
         sched.graph.nodes = @ptrCast(@alignCast(std.c.realloc(@ptrCast(sched.graph.nodes), bytes)));
         sched.graph.leafs = @ptrCast(@alignCast(std.c.realloc(@ptrCast(sched.graph.leafs), bytes)));
         mod.impl.assert(sched.graph.nodes != null, "sched->graph.nodes != NULL");
@@ -1121,7 +1121,7 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
                 const input_cpy = tensorIdCopyPtr(sched, input_id, split.backend_id, sched.cur_copy).*;
 
                 // add a dependency to the input source so that it is not freed before the copy is done
-                const input_dep = mod.impl.one(mod.impl.ggml_c.ggml_tensor, mod.context.ggml_view_tensor(sched.ctx.?, input));
+                const input_dep = mod.impl.one(mod.types.ggml_tensor, mod.context.ggml_view_tensor(sched.ctx.?, input));
                 input_dep.src[0] = input;
                 sched.node_backend_ids[@intCast(graph_copy.n_nodes)] = sched.hv_tensor_backend_ids[input_id];
                 graph_copy.nodes[@intCast(graph_copy.n_nodes)] = input_dep;
@@ -1161,7 +1161,7 @@ pub fn ggml_backend_sched_split_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
                 if (alloc_deps.get(graph.nodes[@intCast(j)].?)) |keep| {
                     var k: usize = 0;
                     while (k < keep.items.len) : (k += max_src) {
-                        const dep = mod.impl.one(mod.impl.ggml_c.ggml_tensor, mod.context.ggml_view_tensor(sched.ctx.?, keep.items[k]));
+                        const dep = mod.impl.one(mod.types.ggml_tensor, mod.context.ggml_view_tensor(sched.ctx.?, keep.items[k]));
                         var s: usize = 0;
                         while (s < max_src and k + s < keep.items.len) : (s += 1) {
                             // a scratch tensor freed before it was allocated: its `last` comes before its `first`
@@ -1322,9 +1322,9 @@ fn allocSplits(sched: *Sched) bool {
 ///
 /// Return: true for a weight that lives in a host buffer -- the inputs the
 /// copy callback is offered, and the ones `computeSplits` copies last.
-fn isHostWeight(t: *const mod.impl.ggml_c.ggml_tensor) bool {
+fn isHostWeight(t: *const mod.types.ggml_tensor) bool {
     return t.buffer != null and
-        mod.backend.ggml_backend_buffer_get_usage(t.buffer) == mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS and
+        mod.backend.ggml_backend_buffer_get_usage(t.buffer) == mod.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS and
         mod.backend.ggml_backend_buffer_is_host(t.buffer);
 }
 
@@ -1336,7 +1336,7 @@ fn isHostWeight(t: *const mod.impl.ggml_c.ggml_tensor) bool {
 ///
 /// Return: true if the copy reads host memory asynchronously, so the caller
 /// must synchronize the split backend before that memory may be written.
-fn copyInput(sched: *Sched, split: *Split, input: *mod.impl.ggml_c.ggml_tensor) bool {
+fn copyInput(sched: *Sched, split: *Split, input: *mod.types.ggml_tensor) bool {
     const split_backend_id = split.backend_id;
     const split_backend = sched.backends[@intCast(split_backend_id)];
     const input_backend = ggml_backend_sched_get_tensor_backend(@ptrCast(sched), input);
@@ -1356,14 +1356,14 @@ fn copyInput(sched: *Sched, split: *Split, input: *mod.impl.ggml_c.ggml_tensor) 
     // without pipeline parallelism the input copy has a single slot, so it can be written in order on the split backend
     const input_buf = if (input.view_src) |vs| vs.*.buffer else input.buffer;
     if (sched.fast_async_host_input[@intCast(split_backend_id)] and sched.events[@intCast(split_backend_id)][@intCast(sched.cur_copy)] == null and
-        mod.backend.ggml_backend_dev_type(mod.backend.ggml_backend_get_device(input_backend)) == mod.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_CPU and
+        mod.backend.ggml_backend_dev_type(mod.backend.ggml_backend_get_device(input_backend)) == mod.backend.GGML_BACKEND_DEVICE_TYPE_CPU and
         mod.backend.ggml_backend_buffer_is_host(input_buf) and !isHostWeight(input) and mod.types.ggml_nbytes(input) > 0)
     {
         mod.backend.ggml_backend_tensor_set_async(split_backend, input_cpy, input.data, 0, mod.types.ggml_nbytes(input));
         return true;
     }
 
-    if (input.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_INPUT != 0) {
+    if (input.flags & mod.types.GGML_TENSOR_FLAG_INPUT != 0) {
         // inputs from the user must be copied immediately to prevent the user
         // overwriting the data before the copy is done
         if (sched.events[@intCast(split_backend_id)][@intCast(sched.cur_copy)] != null) {
@@ -1436,7 +1436,7 @@ fn prefetchInputs(sched: *Sched, split_id: c_int) void {
     var i: c_int = 0;
     while (i < next.n_inputs and sched.n_prefetched < max_split_inputs) : (i += 1) {
         const input = next.inputs[@intCast(i)].?;
-        if ((input.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_INPUT != 0) or tensorBackendId(sched, input) != backend_id) {
+        if ((input.flags & mod.types.GGML_TENSOR_FLAG_INPUT != 0) or tensorBackendId(sched, input) != backend_id) {
             continue;
         }
         const input_cpy = tensorCopy(sched, input, next.backend_id, sched.cur_copy).?;
@@ -1446,8 +1446,8 @@ fn prefetchInputs(sched: *Sched, split_id: c_int) void {
 
         // only results of earlier splits, the copy callback of this split runs
         // later and can write other tensors (e.g. the MoE cache)
-        const base: *const mod.impl.ggml_c.ggml_tensor = if (input.view_src != null) mod.impl.one(mod.impl.ggml_c.ggml_tensor, input.view_src) else input;
-        if (base.buffer == null or mod.backend.ggml_backend_buffer_get_usage(base.buffer) != mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
+        const base: *const mod.types.ggml_tensor = if (input.view_src != null) mod.impl.one(mod.types.ggml_tensor, input.view_src) else input;
+        if (base.buffer == null or mod.backend.ggml_backend_buffer_get_usage(base.buffer) != mod.backend.GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
             continue;
         }
 
@@ -1455,7 +1455,7 @@ fn prefetchInputs(sched: *Sched, split_id: c_int) void {
         var written = false;
         var j: c_int = 0;
         while (j < split.graph.n_nodes and !written) : (j += 1) {
-            const node = mod.impl.one(mod.impl.ggml_c.ggml_tensor, split.graph.nodes[@intCast(j)]);
+            const node = mod.impl.one(mod.types.ggml_tensor, split.graph.nodes[@intCast(j)]);
             written = !mod.backend.isViewOp(node.op) and (node == base or node.view_src == base);
         }
         if (written) {
@@ -1493,7 +1493,7 @@ fn prefetchInputs(sched: *Sched, split_id: c_int) void {
 /// - **Host weights are copied last**, so the copy callback can read the
 ///   split's other inputs (the MoE expert ids) already on the split backend.
 ///   The selective expert copy itself lives in libllama's MoE cache.
-fn computeSplits(sched: *Sched) mod.impl.ggml_c.enum_ggml_status {
+fn computeSplits(sched: *Sched) mod.types.ggml_status {
     const splits = mod.impl.many(Split, sched.splits);
 
     var prev_backend_id: c_int = -1;
@@ -1543,7 +1543,7 @@ fn computeSplits(sched: *Sched) mod.impl.ggml_c.enum_ggml_status {
 
         if (sched.callback_eval == null) {
             const ec = mod.backend.ggml_backend_graph_compute_async(split_backend, &split.graph);
-            if (ec != mod.impl.ggml_c.GGML_STATUS_SUCCESS) {
+            if (ec != mod.types.GGML_STATUS_SUCCESS) {
                 return ec;
             }
         } else {
@@ -1567,7 +1567,7 @@ fn computeSplits(sched: *Sched) mod.impl.ggml_c.enum_ggml_status {
                 var gv = mod.graph.ggml_graph_view(&split.graph, j0, j1 + 1);
 
                 const ec = mod.backend.ggml_backend_graph_compute_async(split_backend, &gv);
-                if (ec != mod.impl.ggml_c.GGML_STATUS_SUCCESS) {
+                if (ec != mod.types.GGML_STATUS_SUCCESS) {
                     return ec;
                 }
 
@@ -1591,7 +1591,7 @@ fn computeSplits(sched: *Sched) mod.impl.ggml_c.enum_ggml_status {
         prev_backend_id = split_backend_id;
     }
 
-    return mod.impl.ggml_c.GGML_STATUS_SUCCESS;
+    return mod.types.GGML_STATUS_SUCCESS;
 }
 
 // -----------------------------------------------------------------------------
@@ -1614,17 +1614,17 @@ fn computeSplits(sched: *Sched) mod.impl.ggml_c.enum_ggml_status {
 ///
 /// Return: the scheduler, released with `ggml_backend_sched_free`.
 pub fn ggml_backend_sched_new(
-    backends: [*c]mod.impl.ggml_c.ggml_backend_t,
-    bufts: [*c]mod.impl.ggml_c.ggml_backend_buffer_type_t,
+    backends: [*c]mod.backend.ggml_backend_t,
+    bufts: [*c]mod.backend.ggml_backend_buffer_type_t,
     n_backends: c_int,
     graph_size: usize,
     parallel: bool,
     op_offload: bool,
-) callconv(.c) mod.impl.ggml_c.ggml_backend_sched_t {
+) callconv(.c) mod.backend.ggml_backend_sched_t {
     mod.impl.assert(n_backends > 0, "n_backends > 0");
     mod.impl.assert(n_backends <= max_backends, "n_backends <= GGML_SCHED_MAX_BACKENDS");
     mod.impl.assert(
-        mod.backend.ggml_backend_dev_type(mod.backend.ggml_backend_get_device(backends[@intCast(n_backends - 1)])) == mod.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_CPU,
+        mod.backend.ggml_backend_dev_type(mod.backend.ggml_backend_get_device(backends[@intCast(n_backends - 1)])) == mod.backend.GGML_BACKEND_DEVICE_TYPE_CPU,
         "the last backend must be a CPU device",
     );
 
@@ -1645,7 +1645,7 @@ pub fn ggml_backend_sched_new(
     sched.hash_set = mod.graph.ggml_hash_set_new(graph_size);
     sched.hv_tensor_backend_ids = @ptrCast(@alignCast(std.c.malloc(sched.hash_set.size * @sizeOf(c_int))));
     sched.hv_tensor_copies = @ptrCast(@alignCast(std.c.malloc(
-        sched.hash_set.size * @as(usize, @intCast(sched.n_backends)) * @as(usize, @intCast(sched.n_copies)) * @sizeOf(?*mod.impl.ggml_c.ggml_tensor),
+        sched.hash_set.size * @as(usize, @intCast(sched.n_backends)) * @as(usize, @intCast(sched.n_copies)) * @sizeOf(?*mod.types.ggml_tensor),
     )));
     sched.hv_tensor_requires_copy = @ptrCast(@alignCast(std.c.malloc(sched.hash_set.size * @sizeOf(bool))));
 
@@ -1659,7 +1659,7 @@ pub fn ggml_backend_sched_new(
     sched.graph_size = 0;
     sched.prev_graph_size = 0;
 
-    sched.context_buffer_size = ggml_sched_max_splits * max_split_inputs * 2 * @sizeOf(mod.impl.ggml_c.ggml_tensor) +
+    sched.context_buffer_size = ggml_sched_max_splits * max_split_inputs * 2 * @sizeOf(mod.types.ggml_tensor) +
         mod.graph.ggml_graph_overhead_custom(graph_size, false);
     sched.context_buffer = @ptrCast(@alignCast(std.c.malloc(sched.context_buffer_size)));
 
@@ -1668,7 +1668,7 @@ pub fn ggml_backend_sched_new(
     sched.splits_capacity = initial_splits_capacity;
 
     sched.graph_inputs_capacity = max_split_inputs;
-    sched.graph_inputs = @ptrCast(@alignCast(std.c.calloc(@intCast(sched.graph_inputs_capacity), @sizeOf(?*mod.impl.ggml_c.ggml_tensor))));
+    sched.graph_inputs = @ptrCast(@alignCast(std.c.calloc(@intCast(sched.graph_inputs_capacity), @sizeOf(?*mod.types.ggml_tensor))));
 
     var b: c_int = 0;
     while (b < n_backends) : (b += 1) {
@@ -1682,7 +1682,7 @@ pub fn ggml_backend_sched_new(
             "ggml_backend_supports_buft(backends[b], sched->bufts[b])",
         );
 
-        var props: mod.impl.ggml_c.struct_ggml_backend_dev_props = undefined;
+        var props: mod.backend.ggml_backend_dev_props = undefined;
         mod.backend.ggml_backend_dev_get_props(mod.backend.ggml_backend_get_device(backends[@intCast(b)]), &props);
         sched.fast_async_host_input[@intCast(b)] = props.caps.fast_async_host_input and backends[@intCast(b)].*.iface.set_tensor_async != null and !mod.backend_meta.ggml_backend_is_meta(backends[@intCast(b)]);
 
@@ -1712,7 +1712,7 @@ fn envInt(comptime name: [*:0]const u8, fallback: c_int) c_int {
 }
 
 /// Ports `ggml_backend_sched_free` (src/ggml-backend.cpp:2454 @1579b0254).
-pub fn ggml_backend_sched_free(sched_: mod.impl.ggml_c.ggml_backend_sched_t) callconv(.c) void {
+pub fn ggml_backend_sched_free(sched_: mod.backend.ggml_backend_sched_t) callconv(.c) void {
     if (sched_ == null) {
         return;
     }
@@ -1751,7 +1751,7 @@ pub fn ggml_backend_sched_free(sched_: mod.impl.ggml_c.ggml_backend_sched_t) cal
 ///
 /// Clears the per-run state. Idempotent: `is_reset` guards the expensive part
 /// so a second call costs nothing.
-pub fn ggml_backend_sched_reset(sched_: mod.impl.ggml_c.ggml_backend_sched_t) callconv(.c) void {
+pub fn ggml_backend_sched_reset(sched_: mod.backend.ggml_backend_sched_t) callconv(.c) void {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     // reset state for the next run
@@ -1759,7 +1759,7 @@ pub fn ggml_backend_sched_reset(sched_: mod.impl.ggml_c.ggml_backend_sched_t) ca
         mod.graph.ggml_hash_set_reset(&sched.hash_set);
         @memset(@as([*]u8, @ptrCast(sched.hv_tensor_backend_ids))[0 .. sched.hash_set.size * @sizeOf(c_int)], 0xFF);
         @memset(@as([*]u8, @ptrCast(sched.hv_tensor_copies))[0 .. sched.hash_set.size *
-            @as(usize, @intCast(sched.n_backends)) * @as(usize, @intCast(sched.n_copies)) * @sizeOf(?*mod.impl.ggml_c.ggml_tensor)], 0);
+            @as(usize, @intCast(sched.n_backends)) * @as(usize, @intCast(sched.n_copies)) * @sizeOf(?*mod.types.ggml_tensor)], 0);
         @memset(@as([*]u8, @ptrCast(sched.hv_tensor_requires_copy))[0 .. sched.hash_set.size * @sizeOf(bool)], 0);
         sched.is_reset = true;
     }
@@ -1767,7 +1767,7 @@ pub fn ggml_backend_sched_reset(sched_: mod.impl.ggml_c.ggml_backend_sched_t) ca
 }
 
 /// Ports `ggml_backend_sched_reserve_size` (src/ggml-backend.cpp:2498 @1579b0254).
-pub fn ggml_backend_sched_reserve_size(sched_: mod.impl.ggml_c.ggml_backend_sched_t, measure_graph: *mod.impl.CGraph, sizes: [*c]usize) callconv(.c) void {
+pub fn ggml_backend_sched_reserve_size(sched_: mod.backend.ggml_backend_sched_t, measure_graph: *mod.impl.CGraph, sizes: [*c]usize) callconv(.c) void {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     mod.impl.assert(@as(c_int, @intCast(sched.hash_set.size)) >= measure_graph.n_nodes + measure_graph.n_leafs, "hash_set.size >= n_nodes + n_leafs");
@@ -1785,7 +1785,7 @@ pub fn ggml_backend_sched_reserve_size(sched_: mod.impl.ggml_c.ggml_backend_sche
 /// Ports `ggml_backend_sched_reserve` (src/ggml-backend.cpp:2512 @1579b0254).
 ///
 /// Return: false if the allocator could not reserve for `measure_graph`.
-pub fn ggml_backend_sched_reserve(sched_: mod.impl.ggml_c.ggml_backend_sched_t, measure_graph: *mod.impl.CGraph) callconv(.c) bool {
+pub fn ggml_backend_sched_reserve(sched_: mod.backend.ggml_backend_sched_t, measure_graph: *mod.impl.CGraph) callconv(.c) bool {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     mod.impl.assert(@as(c_int, @intCast(sched.hash_set.size)) >= measure_graph.n_nodes + measure_graph.n_leafs, "hash_set.size >= n_nodes + n_leafs");
@@ -1806,7 +1806,7 @@ pub fn ggml_backend_sched_reserve(sched_: mod.impl.ggml_c.ggml_backend_sched_t, 
 /// Ports `ggml_backend_sched_alloc_graph` (src/ggml-backend.cpp:2529 @1579b0254).
 ///
 /// Advances `cur_copy` to the next pipeline slot, splits, and allocates.
-pub fn ggml_backend_sched_alloc_graph(sched_: mod.impl.ggml_c.ggml_backend_sched_t, graph: *mod.impl.CGraph) callconv(.c) bool {
+pub fn ggml_backend_sched_alloc_graph(sched_: mod.backend.ggml_backend_sched_t, graph: *mod.impl.CGraph) callconv(.c) bool {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     mod.impl.assert(@as(c_int, @intCast(sched.hash_set.size)) >= graph.n_nodes + graph.n_leafs, "hash_set.size >= n_nodes + n_leafs");
@@ -1827,14 +1827,14 @@ pub fn ggml_backend_sched_alloc_graph(sched_: mod.impl.ggml_c.ggml_backend_sched
 }
 
 /// Ports `ggml_backend_sched_graph_compute` (src/ggml-backend.cpp:2548 @1579b0254).
-pub fn ggml_backend_sched_graph_compute(sched_: mod.impl.ggml_c.ggml_backend_sched_t, graph: *mod.impl.CGraph) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+pub fn ggml_backend_sched_graph_compute(sched_: mod.backend.ggml_backend_sched_t, graph: *mod.impl.CGraph) callconv(.c) mod.types.ggml_status {
     const err = ggml_backend_sched_graph_compute_async(sched_, graph);
     ggml_backend_sched_synchronize(sched_);
     return err;
 }
 
 /// Ports `ggml_backend_sched_graph_compute_async` (src/ggml-backend.cpp:2554 @1579b0254).
-pub fn ggml_backend_sched_graph_compute_async(sched_: mod.impl.ggml_c.ggml_backend_sched_t, graph: *mod.impl.CGraph) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+pub fn ggml_backend_sched_graph_compute_async(sched_: mod.backend.ggml_backend_sched_t, graph: *mod.impl.CGraph) callconv(.c) mod.types.ggml_status {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     if (!sched.is_reset and !sched.is_alloc) {
@@ -1843,7 +1843,7 @@ pub fn ggml_backend_sched_graph_compute_async(sched_: mod.impl.ggml_c.ggml_backe
 
     if (!sched.is_alloc) {
         if (!ggml_backend_sched_alloc_graph(sched_, graph)) {
-            return mod.impl.ggml_c.GGML_STATUS_ALLOC_FAILED;
+            return mod.types.GGML_STATUS_ALLOC_FAILED;
         }
     }
 
@@ -1855,7 +1855,7 @@ pub fn ggml_backend_sched_graph_compute_async(sched_: mod.impl.ggml_c.ggml_backe
 /// Resets `next_copy` to 0 when nothing is allocated, so generation keeps
 /// using the same copy every step — a changing copy would change the graph
 /// and disable CUDA graphs.
-pub fn ggml_backend_sched_synchronize(sched_: mod.impl.ggml_c.ggml_backend_sched_t) callconv(.c) void {
+pub fn ggml_backend_sched_synchronize(sched_: mod.backend.ggml_backend_sched_t) callconv(.c) void {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     var i: c_int = 0;
@@ -1873,8 +1873,8 @@ pub fn ggml_backend_sched_synchronize(sched_: mod.impl.ggml_c.ggml_backend_sched
 
 /// Ports `ggml_backend_sched_set_eval_callback` (src/ggml-backend.cpp:2582 @1579b0254).
 pub fn ggml_backend_sched_set_eval_callback(
-    sched_: mod.impl.ggml_c.ggml_backend_sched_t,
-    callback: mod.impl.ggml_c.ggml_backend_sched_eval_callback,
+    sched_: mod.backend.ggml_backend_sched_t,
+    callback: mod.backend.ggml_backend_sched_eval_callback,
     user_data: ?*anyopaque,
 ) callconv(.c) void {
     mod.impl.assert(sched_ != null, "sched");
@@ -1885,8 +1885,8 @@ pub fn ggml_backend_sched_set_eval_callback(
 
 /// Ports `ggml_backend_sched_set_copy_callback` (src/ggml-backend.cpp:2588 @1579b0254).
 pub fn ggml_backend_sched_set_copy_callback(
-    sched_: mod.impl.ggml_c.ggml_backend_sched_t,
-    callback: mod.impl.ggml_c.ggml_backend_sched_copy_callback,
+    sched_: mod.backend.ggml_backend_sched_t,
+    callback: mod.backend.ggml_backend_sched_copy_callback,
     user_data: ?*anyopaque,
 ) callconv(.c) void {
     mod.impl.assert(sched_ != null, "sched");
@@ -1897,8 +1897,8 @@ pub fn ggml_backend_sched_set_copy_callback(
 
 /// Ports `ggml_backend_sched_set_realloc_callback` (src/ggml-backend.cpp:2594 @1579b0254).
 pub fn ggml_backend_sched_set_realloc_callback(
-    sched_: mod.impl.ggml_c.ggml_backend_sched_t,
-    callback: mod.impl.ggml_c.ggml_backend_sched_realloc_callback,
+    sched_: mod.backend.ggml_backend_sched_t,
+    callback: mod.backend.ggml_backend_sched_realloc_callback,
     user_data: ?*anyopaque,
 ) callconv(.c) void {
     mod.impl.assert(sched_ != null, "sched");
@@ -1908,25 +1908,25 @@ pub fn ggml_backend_sched_set_realloc_callback(
 }
 
 /// Ports `ggml_backend_sched_get_n_splits` (src/ggml-backend.cpp:2600 @1579b0254).
-pub fn ggml_backend_sched_get_n_splits(sched_: mod.impl.ggml_c.ggml_backend_sched_t) callconv(.c) c_int {
+pub fn ggml_backend_sched_get_n_splits(sched_: mod.backend.ggml_backend_sched_t) callconv(.c) c_int {
     mod.impl.assert(sched_ != null, "sched");
     return schedOf(sched_).n_splits;
 }
 
 /// Ports `ggml_backend_sched_get_n_copies` (src/ggml-backend.cpp:2605 @1579b0254).
-pub fn ggml_backend_sched_get_n_copies(sched_: mod.impl.ggml_c.ggml_backend_sched_t) callconv(.c) c_int {
+pub fn ggml_backend_sched_get_n_copies(sched_: mod.backend.ggml_backend_sched_t) callconv(.c) c_int {
     mod.impl.assert(sched_ != null, "sched");
     return schedOf(sched_).n_copies;
 }
 
 /// Ports `ggml_backend_sched_get_n_backends` (src/ggml-backend.cpp:2610 @1579b0254).
-pub fn ggml_backend_sched_get_n_backends(sched_: mod.impl.ggml_c.ggml_backend_sched_t) callconv(.c) c_int {
+pub fn ggml_backend_sched_get_n_backends(sched_: mod.backend.ggml_backend_sched_t) callconv(.c) c_int {
     mod.impl.assert(sched_ != null, "sched");
     return schedOf(sched_).n_backends;
 }
 
 /// Ports `ggml_backend_sched_get_backend` (src/ggml-backend.cpp:2615 @1579b0254).
-pub fn ggml_backend_sched_get_backend(sched_: mod.impl.ggml_c.ggml_backend_sched_t, i: c_int) callconv(.c) mod.impl.ggml_c.ggml_backend_t {
+pub fn ggml_backend_sched_get_backend(sched_: mod.backend.ggml_backend_sched_t, i: c_int) callconv(.c) mod.backend.ggml_backend_t {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     mod.impl.assert(i >= 0 and i < sched.n_backends, "i >= 0 && i < sched->n_backends");
@@ -1934,7 +1934,7 @@ pub fn ggml_backend_sched_get_backend(sched_: mod.impl.ggml_c.ggml_backend_sched
 }
 
 /// Ports `ggml_backend_sched_get_buffer_type` (src/ggml-backend.cpp:2621 @1579b0254).
-pub fn ggml_backend_sched_get_buffer_type(sched_: mod.impl.ggml_c.ggml_backend_sched_t, b: mod.impl.ggml_c.ggml_backend_t) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_type_t {
+pub fn ggml_backend_sched_get_buffer_type(sched_: mod.backend.ggml_backend_sched_t, b: mod.backend.ggml_backend_t) callconv(.c) mod.backend.ggml_backend_buffer_type_t {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     const backend_index = backendId(sched, b);
@@ -1944,7 +1944,7 @@ pub fn ggml_backend_sched_get_buffer_type(sched_: mod.impl.ggml_c.ggml_backend_s
 }
 
 /// Ports `ggml_backend_sched_get_buffer_size` (src/ggml-backend.cpp:2629 @1579b0254).
-pub fn ggml_backend_sched_get_buffer_size(sched_: mod.impl.ggml_c.ggml_backend_sched_t, b: mod.impl.ggml_c.ggml_backend_t) callconv(.c) usize {
+pub fn ggml_backend_sched_get_buffer_size(sched_: mod.backend.ggml_backend_sched_t, b: mod.backend.ggml_backend_t) callconv(.c) usize {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     const backend_index = backendId(sched, b);
@@ -1957,7 +1957,7 @@ pub fn ggml_backend_sched_get_buffer_size(sched_: mod.impl.ggml_c.ggml_backend_s
 ///
 /// A user assignment. Clears `is_reset` so the next split keeps it — pass 1
 /// only fills in nodes still at -1.
-pub fn ggml_backend_sched_set_tensor_backend(sched_: mod.impl.ggml_c.ggml_backend_sched_t, node: *mod.impl.ggml_c.ggml_tensor, b: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void {
+pub fn ggml_backend_sched_set_tensor_backend(sched_: mod.backend.ggml_backend_sched_t, node: *mod.types.ggml_tensor, b: mod.backend.ggml_backend_t) callconv(.c) void {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     const backend_index = backendId(sched, b);
@@ -1970,7 +1970,7 @@ pub fn ggml_backend_sched_set_tensor_backend(sched_: mod.impl.ggml_c.ggml_backen
 /// Ports `ggml_backend_sched_get_tensor_backend` (src/ggml-backend.cpp:2646 @1579b0254).
 ///
 /// Return: the backend the node is assigned to, or null if it has none yet.
-pub fn ggml_backend_sched_get_tensor_backend(sched_: mod.impl.ggml_c.ggml_backend_sched_t, node: *mod.impl.ggml_c.ggml_tensor) callconv(.c) mod.impl.ggml_c.ggml_backend_t {
+pub fn ggml_backend_sched_get_tensor_backend(sched_: mod.backend.ggml_backend_sched_t, node: *mod.types.ggml_tensor) callconv(.c) mod.backend.ggml_backend_t {
     mod.impl.assert(sched_ != null, "sched");
     const sched = schedOf(sched_);
     const backend_index = tensorBackendId(sched, node);

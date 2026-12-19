@@ -13,21 +13,23 @@
 # moved onto one of the probed batch sizes).
 #
 # Usage: testing/scripts/cuda-backend-diff
-# Requires: zig build reference cuda-ref --release=fast --prefix zig-out/cuda-port
+# Requires: testing/scripts/sync-build reference cuda-ref --release=fast --prefix zig-out/cuda-port
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
 PREFIX=${CUDA_PORT_PREFIX:-zig-out/cuda-port}
-PORT_LIB=$PREFIX/lib/libggml.a
-REF_LIB=${CUDA_REF_LIB:-$PREFIX/lib/libggml-cuda-ref.a}
-for lib in "$PORT_LIB" "$REF_LIB"; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference cuda-ref --release=fast --prefix $PREFIX'" >&2; exit 2; }
-done
-if nm -A "$PORT_LIB" 2>/dev/null | grep -q '/ggml-cuda\.o:'; then
-    echo "FAIL: $PORT_LIB contains upstream's ggml-cuda.o -- it is the reference build, not the port" >&2; exit 1
-fi
+REF_LIB=${CUDA_REF_LIB:-$PREFIX/lib/ggml-cuda-ref.o}
+[ -f "$REF_LIB" ] || { echo "missing $REF_LIB -- run 'testing/scripts/sync-build reference cuda-ref --release=fast --prefix $PREFIX'" >&2; exit 2; }
+# The port is compiled into the harness from source, from that build's
+# module graph (testing/scripts/platform-libs, `port_exe`).
+. testing/scripts/platform-libs
+case "$(prefix_backend "$PREFIX/lib" cuda)" in
+    port) ;;
+    upstream) echo "FAIL: $PREFIX builds upstream's CUDA host layer -- it is the reference build, not the port" >&2; exit 1 ;;
+    *) echo "FAIL: $PREFIX has no CUDA backend -- build it with CUDA" >&2; exit 1 ;;
+esac
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -35,8 +37,8 @@ trap 'rm -rf "$tmp"' EXIT
 CUDA=/usr/local/cuda
 zig cc -c testing/harness/cuda_backend_diff.c -o "$tmp/h.o" -std=c11 -O2 -I llama.cpp/ggml/include -I llama.cpp/ggml/src 2>"$tmp/cc.log" \
     || { echo "FAIL: could not compile the harness" >&2; tail -5 "$tmp/cc.log" >&2; exit 1; }
-zig c++ "$tmp/h.o" -o "$tmp/cuda_backend_diff" "$PORT_LIB" "$REF_LIB" \
-    -L"$CUDA/lib64" -Wl,-rpath,"$CUDA/lib64" -lcudart -lcublas -lcublasLt -lcuda \
+GATE_LIBDIR="$PREFIX/lib" port_exe "$tmp/cuda_backend_diff" ggml -OReleaseFast "$tmp/h.o" "$REF_LIB" \
+    -L"$CUDA/lib64" -rpath "$CUDA/lib64" -lcudart -lcublas -lcublasLt -lcuda \
     "$(g++ -print-file-name=libstdc++.so)" -lgcc_s -lm -lpthread -ldl 2>"$tmp/ld.log" \
     || { echo "FAIL: could not link the harness" >&2; grep -m5 error "$tmp/ld.log" >&2; exit 1; }
 

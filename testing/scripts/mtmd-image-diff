@@ -20,4 +20,4 @@ cd "$ROOT" || exit 2
 # exception the reference throws, which the harness means to catch: on the
 # GB10, the torch-resize cases ended in `terminate`:
 # libstdc++'s personality aborts every throw. A no-op on macOS, where CUDA is off anyway.
-exec zig build mtmd-image-diff --release="${MTMD_IMAGE_O:-fast}" -Dcuda=false -- "$@"
+exec testing/scripts/sync-build mtmd-image-diff --release="${MTMD_IMAGE_O:-fast}" -Dcuda=false -- "$@"

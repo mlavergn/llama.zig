@@ -21,62 +21,63 @@ const llama = @import("llama");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 /// Mirrors `tensor_type_option` (quantize/quantize.cpp:24 @1579b0254).
 const TensorTypeOption = struct {
     name: [:0]u8,
-    type: llama.impl.llama_c.ggml_type = llama.impl.llama_c.GGML_TYPE_COUNT,
+    type: ggml.types.ggml_type = ggml.types.GGML_TYPE_COUNT,
 };
 
 /// Mirrors `quant_option` (quantize/quantize.cpp:29 @1579b0254).
 const QuantOption = struct {
     name: []const u8,
-    ftype: llama.impl.llama_c.llama_ftype,
+    ftype: llama.api.types.llama_ftype,
     desc: [*:0]const u8,
 };
 
 /// Ports `QUANT_OPTIONS` (quantize/quantize.cpp:35 @1579b0254).
 const quant_options = [_]QuantOption{
-    .{ .name = "Q1_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q1_0, .desc = " 1.125 bpw quantization" },
-    .{ .name = "Q2_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_0, .desc = " 2.25 bpw quantization (group 64)" },
-    .{ .name = "Q4_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_0, .desc = " 4.34G, +0.4685 ppl @ Llama-3-8B" },
-    .{ .name = "Q4_1", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_1, .desc = " 4.78G, +0.4511 ppl @ Llama-3-8B" },
-    .{ .name = "MXFP4_MOE", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_MXFP4_MOE, .desc = " MXFP4 MoE" },
-    .{ .name = "Q5_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_0, .desc = " 5.21G, +0.1316 ppl @ Llama-3-8B" },
-    .{ .name = "Q5_1", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_1, .desc = " 5.65G, +0.1062 ppl @ Llama-3-8B" },
-    .{ .name = "IQ2_XXS", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XXS, .desc = " 2.06 bpw quantization" },
-    .{ .name = "IQ2_XS", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_XS, .desc = " 2.31 bpw quantization" },
-    .{ .name = "IQ2_S", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_S, .desc = " 2.5  bpw quantization" },
-    .{ .name = "IQ2_M", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ2_M, .desc = " 2.7  bpw quantization" },
-    .{ .name = "IQ1_S", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_S, .desc = " 1.56 bpw quantization" },
-    .{ .name = "IQ1_M", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ1_M, .desc = " 1.75 bpw quantization" },
-    .{ .name = "TQ1_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_TQ1_0, .desc = " 1.69 bpw ternarization" },
-    .{ .name = "TQ2_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_TQ2_0, .desc = " 2.06 bpw ternarization" },
-    .{ .name = "Q2_K", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K, .desc = " 2.96G, +3.5199 ppl @ Llama-3-8B" },
-    .{ .name = "Q2_K_S", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q2_K_S, .desc = " 2.96G, +3.1836 ppl @ Llama-3-8B" },
-    .{ .name = "IQ3_XXS", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XXS, .desc = " 3.06 bpw quantization" },
-    .{ .name = "IQ3_S", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_S, .desc = " 3.44 bpw quantization" },
-    .{ .name = "IQ3_M", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_M, .desc = " 3.66 bpw quantization mix" },
-    .{ .name = "Q3_K", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M, .desc = "alias for Q3_K_M" },
-    .{ .name = "IQ3_XS", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ3_XS, .desc = " 3.3 bpw quantization" },
-    .{ .name = "Q3_K_S", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_S, .desc = " 3.41G, +1.6321 ppl @ Llama-3-8B" },
-    .{ .name = "Q3_K_M", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_M, .desc = " 3.74G, +0.6569 ppl @ Llama-3-8B" },
-    .{ .name = "Q3_K_L", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q3_K_L, .desc = " 4.03G, +0.5562 ppl @ Llama-3-8B" },
-    .{ .name = "IQ4_NL", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_NL, .desc = " 4.50 bpw non-linear quantization" },
-    .{ .name = "IQ4_XS", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_IQ4_XS, .desc = " 4.25 bpw non-linear quantization" },
-    .{ .name = "Q4_K", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M, .desc = "alias for Q4_K_M" },
-    .{ .name = "Q4_K_S", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_S, .desc = " 4.37G, +0.2689 ppl @ Llama-3-8B" },
-    .{ .name = "Q4_K_M", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M, .desc = " 4.58G, +0.1754 ppl @ Llama-3-8B" },
-    .{ .name = "Q5_K", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_M, .desc = "alias for Q5_K_M" },
-    .{ .name = "Q5_K_S", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_S, .desc = " 5.21G, +0.1049 ppl @ Llama-3-8B" },
-    .{ .name = "Q5_K_M", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q5_K_M, .desc = " 5.33G, +0.0569 ppl @ Llama-3-8B" },
-    .{ .name = "Q6_K", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q6_K, .desc = " 6.14G, +0.0217 ppl @ Llama-3-8B" },
-    .{ .name = "Q8_0", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q8_0, .desc = " 7.96G, +0.0026 ppl @ Llama-3-8B" },
-    .{ .name = "F16", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_F16, .desc = "14.00G, +0.0020 ppl @ Mistral-7B" },
-    .{ .name = "BF16", .ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_BF16, .desc = "14.00G, -0.0050 ppl @ Mistral-7B" },
-    .{ .name = "F32", .ftype = llama.impl.llama_c.LLAMA_FTYPE_ALL_F32, .desc = "26.00G              @ 7B" },
+    .{ .name = "Q1_0", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q1_0, .desc = " 1.125 bpw quantization" },
+    .{ .name = "Q2_0", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q2_0, .desc = " 2.25 bpw quantization (group 64)" },
+    .{ .name = "Q4_0", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q4_0, .desc = " 4.34G, +0.4685 ppl @ Llama-3-8B" },
+    .{ .name = "Q4_1", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q4_1, .desc = " 4.78G, +0.4511 ppl @ Llama-3-8B" },
+    .{ .name = "MXFP4_MOE", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_MXFP4_MOE, .desc = " MXFP4 MoE" },
+    .{ .name = "Q5_0", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q5_0, .desc = " 5.21G, +0.1316 ppl @ Llama-3-8B" },
+    .{ .name = "Q5_1", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q5_1, .desc = " 5.65G, +0.1062 ppl @ Llama-3-8B" },
+    .{ .name = "IQ2_XXS", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XXS, .desc = " 2.06 bpw quantization" },
+    .{ .name = "IQ2_XS", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ2_XS, .desc = " 2.31 bpw quantization" },
+    .{ .name = "IQ2_S", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ2_S, .desc = " 2.5  bpw quantization" },
+    .{ .name = "IQ2_M", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ2_M, .desc = " 2.7  bpw quantization" },
+    .{ .name = "IQ1_S", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ1_S, .desc = " 1.56 bpw quantization" },
+    .{ .name = "IQ1_M", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ1_M, .desc = " 1.75 bpw quantization" },
+    .{ .name = "TQ1_0", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_TQ1_0, .desc = " 1.69 bpw ternarization" },
+    .{ .name = "TQ2_0", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_TQ2_0, .desc = " 2.06 bpw ternarization" },
+    .{ .name = "Q2_K", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q2_K, .desc = " 2.96G, +3.5199 ppl @ Llama-3-8B" },
+    .{ .name = "Q2_K_S", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q2_K_S, .desc = " 2.96G, +3.1836 ppl @ Llama-3-8B" },
+    .{ .name = "IQ3_XXS", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XXS, .desc = " 3.06 bpw quantization" },
+    .{ .name = "IQ3_S", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ3_S, .desc = " 3.44 bpw quantization" },
+    .{ .name = "IQ3_M", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ3_M, .desc = " 3.66 bpw quantization mix" },
+    .{ .name = "Q3_K", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M, .desc = "alias for Q3_K_M" },
+    .{ .name = "IQ3_XS", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ3_XS, .desc = " 3.3 bpw quantization" },
+    .{ .name = "Q3_K_S", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_S, .desc = " 3.41G, +1.6321 ppl @ Llama-3-8B" },
+    .{ .name = "Q3_K_M", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_M, .desc = " 3.74G, +0.6569 ppl @ Llama-3-8B" },
+    .{ .name = "Q3_K_L", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q3_K_L, .desc = " 4.03G, +0.5562 ppl @ Llama-3-8B" },
+    .{ .name = "IQ4_NL", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ4_NL, .desc = " 4.50 bpw non-linear quantization" },
+    .{ .name = "IQ4_XS", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_IQ4_XS, .desc = " 4.25 bpw non-linear quantization" },
+    .{ .name = "Q4_K", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M, .desc = "alias for Q4_K_M" },
+    .{ .name = "Q4_K_S", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_S, .desc = " 4.37G, +0.2689 ppl @ Llama-3-8B" },
+    .{ .name = "Q4_K_M", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M, .desc = " 4.58G, +0.1754 ppl @ Llama-3-8B" },
+    .{ .name = "Q5_K", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_M, .desc = "alias for Q5_K_M" },
+    .{ .name = "Q5_K_S", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_S, .desc = " 5.21G, +0.1049 ppl @ Llama-3-8B" },
+    .{ .name = "Q5_K_M", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q5_K_M, .desc = " 5.33G, +0.0569 ppl @ Llama-3-8B" },
+    .{ .name = "Q6_K", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q6_K, .desc = " 6.14G, +0.0217 ppl @ Llama-3-8B" },
+    .{ .name = "Q8_0", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q8_0, .desc = " 7.96G, +0.0026 ppl @ Llama-3-8B" },
+    .{ .name = "F16", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_F16, .desc = "14.00G, +0.0020 ppl @ Mistral-7B" },
+    .{ .name = "BF16", .ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_BF16, .desc = "14.00G, -0.0050 ppl @ Mistral-7B" },
+    .{ .name = "F32", .ftype = llama.api.types.LLAMA_FTYPE_ALL_F32, .desc = "26.00G              @ 7B" },
     // Note: Ensure COPY comes after F32 to avoid ftype 0 from matching.
-    .{ .name = "COPY", .ftype = llama.impl.llama_c.LLAMA_FTYPE_ALL_F32, .desc = "only copy tensors, no quantizing" },
+    .{ .name = "COPY", .ftype = llama.api.types.LLAMA_FTYPE_ALL_F32, .desc = "only copy tensors, no quantizing" },
 };
 
 /// One line of the type list `usage` prints, named so its `:` is not read
@@ -98,7 +99,7 @@ fn striequals(a: []const u8, b: []const u8) bool {
 
 /// Ports `try_parse_ftype` (quantize/quantize.cpp:93 @1579b0254): a name, case
 /// folded, or the ftype's number, the first option with it.
-fn tryParseFtype(arena: std.mem.Allocator, ftype_str_in: [:0]const u8, ftype: *llama.impl.llama_c.llama_ftype, ftype_str_out: *[]const u8) !bool {
+fn tryParseFtype(arena: std.mem.Allocator, ftype_str_in: [:0]const u8, ftype: *llama.api.types.llama_ftype, ftype_str_out: *[]const u8) !bool {
     const ftype_str = try arena.dupeSentinel(u8, ftype_str_in, 0);
     for (ftype_str) |*ch| ch.* = std.ascii.toUpper(ch.*);
     for (quant_options) |it| {
@@ -362,15 +363,15 @@ fn prepareImatrix(a: std.mem.Allocator, imatrix_file: [:0]const u8, imatrix_data
 }
 
 /// Ports `parse_ggml_type` (quantize/quantize.cpp:384 @1579b0254).
-fn parseGgmlType(arg: [*:0]const u8) llama.impl.llama_c.ggml_type {
+fn parseGgmlType(arg: [*:0]const u8) ggml.types.ggml_type {
     var i: c_int = 0;
-    while (i < llama.impl.llama_c.GGML_TYPE_COUNT) : (i += 1) {
-        const t: llama.impl.llama_c.ggml_type = @intCast(i);
-        const name = llama.impl.llama_c.ggml_type_name(t);
-        if (name != null and striequals(std.mem.span(name), std.mem.span(arg))) return t;
+    while (i < ggml.types.GGML_TYPE_COUNT) : (i += 1) {
+        const t: ggml.types.ggml_type = @intCast(i);
+        const name = ggml.types.ggml_type_name(t);
+        if (striequals(std.mem.span(name), std.mem.span(arg))) return t;
     }
     tools_common.io.eprintf("\n%s: invalid ggml_type '%s'\n\n", .{ "parse_ggml_type", arg });
-    return llama.impl.llama_c.GGML_TYPE_COUNT;
+    return ggml.types.GGML_TYPE_COUNT;
 }
 
 /// Ports `parse_tensor_type` (quantize/quantize.cpp:396 @1579b0254).
@@ -396,7 +397,7 @@ fn parseTensorType(a: std.mem.Allocator, data: [:0]const u8, tensor_type: *std.A
     const qt = data[sep_idx + 1 ..];
     const opt: TensorTypeOption = .{ .name = tn, .type = parseGgmlType(qt.ptr) };
     try tensor_type.append(a, opt);
-    if (opt.type == llama.impl.llama_c.GGML_TYPE_COUNT) {
+    if (opt.type == ggml.types.GGML_TYPE_COUNT) {
         tools_common.io.printf("\n%s: invalid quantization type '%s'\n\n", .{ func, qt.ptr });
         return false;
     }
@@ -513,36 +514,36 @@ fn parseTargetSize(a: std.mem.Allocator, data: [:0]const u8, target_size: *i64) 
 
 /// Ports `parse_target_exclude` (quantize/quantize.cpp:533 @1579b0254): type
 /// names, case folded, or their ordinals; each kept once.
-fn parseTargetExclude(a: std.mem.Allocator, data: [:0]const u8, target_exclude: *std.ArrayList(llama.impl.llama_c.ggml_type)) !bool {
+fn parseTargetExclude(a: std.mem.Allocator, data: [:0]const u8, target_exclude: *std.ArrayList(ggml.types.ggml_type)) !bool {
     const func = "parse_target_exclude";
     var tokens = try stdlib.strings.split(a, data, ',');
     defer tokens.deinit(a);
     for (tokens.items) |token| {
-        var t: llama.impl.llama_c.ggml_type = llama.impl.llama_c.GGML_TYPE_COUNT;
+        var t: ggml.types.ggml_type = ggml.types.GGML_TYPE_COUNT;
         var i: c_int = 0;
-        while (i < llama.impl.llama_c.GGML_TYPE_COUNT) : (i += 1) {
-            const name = llama.impl.llama_c.ggml_type_name(@intCast(i));
-            if (name != null and striequals(std.mem.span(name), token)) {
+        while (i < ggml.types.GGML_TYPE_COUNT) : (i += 1) {
+            const name = ggml.types.ggml_type_name(@intCast(i));
+            if (striequals(std.mem.span(name), token)) {
                 t = @intCast(i);
                 break;
             }
         }
 
-        if (t == llama.impl.llama_c.GGML_TYPE_COUNT) {
+        if (t == ggml.types.GGML_TYPE_COUNT) {
             var numeric = token.len != 0;
             for (token) |ch| {
                 if (!std.ascii.isDigit(ch)) numeric = false;
             }
             const ordinal: c_long = if (numeric) stdlib.num.strtol(token, 10).value else -1;
-            if (ordinal >= 0 and ordinal < llama.impl.llama_c.GGML_TYPE_COUNT) t = @intCast(ordinal);
+            if (ordinal >= 0 and ordinal < ggml.types.GGML_TYPE_COUNT) t = @intCast(ordinal);
         }
 
-        if (t == llama.impl.llama_c.GGML_TYPE_COUNT) {
+        if (t == ggml.types.GGML_TYPE_COUNT) {
             tools_common.io.printf("\n%s: invalid quant type '%.*s' for --target-exclude\n\n", .{ func, @as(c_int, @intCast(token.len)), token.ptr });
             return false;
         }
 
-        if (std.mem.indexOfScalar(llama.impl.llama_c.ggml_type, target_exclude.items, t) == null) {
+        if (std.mem.indexOfScalar(ggml.types.ggml_type, target_exclude.items, t) == null) {
             try target_exclude.append(a, t);
         }
     }
@@ -635,7 +636,7 @@ fn pathFilename(p: []const u8) []const u8 {
 
 /// `{name, data, size}` for each entry of `map`, then the `{nullptr,
 /// nullptr, 0}` terminator; the names are copied NUL-terminated into `a`.
-fn appendImatrixData(a: std.mem.Allocator, out: *std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data), map: *const ImatrixData) !void {
+fn appendImatrixData(a: std.mem.Allocator, out: *std.ArrayList(llama.api.types.llama_model_imatrix_data), map: *const ImatrixData) !void {
     for (map.keys(), map.values()) |k, v| {
         try out.append(a, .{ .name = (try a.dupeSentinel(u8, k, 0)).ptr, .data = v.ptr, .size = v.len });
     }
@@ -655,10 +656,10 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv_in: []const [:0]const u8)
     var imatrix_file: [:0]const u8 = "";
     var included_weights: std.ArrayList([:0]const u8) = .empty;
     var excluded_weights: std.ArrayList([:0]const u8) = .empty;
-    var kv_overrides: std.ArrayList(llama.impl.llama_c.llama_model_kv_override) = .empty;
+    var kv_overrides: std.ArrayList(llama.api.types.llama_model_kv_override) = .empty;
     var tensor_type_opts: std.ArrayList(TensorTypeOption) = .empty;
     var prune_layers: std.ArrayList(i32) = .empty;
-    var target_exclude: std.ArrayList(llama.impl.llama_c.ggml_type) = .empty;
+    var target_exclude: std.ArrayList(ggml.types.ggml_type) = .empty;
     var target_bpw: f32 = -1.0;
     var target_size: i64 = -1;
 
@@ -671,12 +672,12 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv_in: []const [:0]const u8)
             if (last) usage(exe);
             arg_idx += 1;
             params.output_tensor_type = parseGgmlType(argv[arg_idx].ptr);
-            if (params.output_tensor_type == llama.impl.llama_c.GGML_TYPE_COUNT) usage(exe);
+            if (params.output_tensor_type == ggml.types.GGML_TYPE_COUNT) usage(exe);
         } else if (std.mem.eql(u8, arg, "--token-embedding-type")) {
             if (last) usage(exe);
             arg_idx += 1;
             params.token_embedding_type = parseGgmlType(argv[arg_idx].ptr);
-            if (params.token_embedding_type == llama.impl.llama_c.GGML_TYPE_COUNT) usage(exe);
+            if (params.token_embedding_type == ggml.types.GGML_TYPE_COUNT) usage(exe);
         } else if (std.mem.eql(u8, arg, "--tensor-type")) {
             if (last) usage(exe);
             arg_idx += 1;
@@ -757,43 +758,43 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv_in: []const [:0]const u8)
     var maps: ImatrixMaps = .{};
     const m_last_call = try prepareImatrix(a, imatrix_file, &imatrix_datasets, included_weights.items, excluded_weights.items, &maps);
 
-    var vdata: std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data) = .empty;
-    var adata: std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data) = .empty;
-    var sdata: std.ArrayList(llama.impl.llama_c.llama_model_imatrix_data) = .empty;
+    var vdata: std.ArrayList(llama.api.types.llama_model_imatrix_data) = .empty;
+    var adata: std.ArrayList(llama.api.types.llama_model_imatrix_data) = .empty;
+    var sdata: std.ArrayList(llama.api.types.llama_model_imatrix_data) = .empty;
     var sschema: std.ArrayList(?[*:0]const u8) = .empty;
-    var tto: std.ArrayList(llama.impl.llama_c.llama_model_tensor_override) = .empty;
+    var tto: std.ArrayList(llama.api.types.llama_model_tensor_override) = .empty;
 
     if (maps.values.count() != 0) {
         try appendImatrixData(a, &vdata, &maps.values);
         params.imatrix = vdata.items.ptr;
         {
-            var kvo = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
+            var kvo = std.mem.zeroes(llama.api.types.llama_model_kv_override);
             @memcpy(kvo.key[0..kv_imatrix_file.len], kv_imatrix_file);
-            kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_STR;
+            kvo.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_STR;
             const fname_imatrix = pathFilename(imatrix_file);
             copyStr128(&kvo.unnamed_0.val_str, fname_imatrix);
             try kv_overrides.append(a, kvo);
         }
         if (imatrix_datasets.items.len != 0) {
-            var kvo = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
+            var kvo = std.mem.zeroes(llama.api.types.llama_model_kv_override);
             // TODO: list multiple datasets when there are more than one
             @memcpy(kvo.key[0..kv_imatrix_dataset.len], kv_imatrix_dataset);
-            kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_STR;
+            kvo.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_STR;
             const fname_dataset = pathFilename(imatrix_datasets.items[0]);
             copyStr128(&kvo.unnamed_0.val_str, fname_dataset[0 .. std.mem.indexOfScalar(u8, fname_dataset, 0) orelse fname_dataset.len]);
             try kv_overrides.append(a, kvo);
         }
         {
-            var kvo = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
+            var kvo = std.mem.zeroes(llama.api.types.llama_model_kv_override);
             @memcpy(kvo.key[0..kv_imatrix_n_entries.len], kv_imatrix_n_entries);
-            kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
+            kvo.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_INT;
             kvo.unnamed_0.val_i64 = @intCast(maps.values.count());
             try kv_overrides.append(a, kvo);
         }
         if (m_last_call > 0) {
-            var kvo = std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override);
+            var kvo = std.mem.zeroes(llama.api.types.llama_model_kv_override);
             @memcpy(kvo.key[0..kv_imatrix_n_chunks.len], kv_imatrix_n_chunks);
-            kvo.tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
+            kvo.tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_INT;
             kvo.unnamed_0.val_i64 = m_last_call;
             try kv_overrides.append(a, kvo);
         }
@@ -810,16 +811,16 @@ fn quantize(a: std.mem.Allocator, std_io: std.Io, argv_in: []const [:0]const u8)
         params.stats_schema = @ptrCast(sschema.items.ptr);
     }
     if (kv_overrides.items.len != 0) {
-        try kv_overrides.append(a, std.mem.zeroes(llama.impl.llama_c.llama_model_kv_override));
+        try kv_overrides.append(a, std.mem.zeroes(llama.api.types.llama_model_kv_override));
         params.kv_overrides = kv_overrides.items.ptr;
     }
     if (tensor_type_opts.items.len != 0) {
         for (tensor_type_opts.items) |tt| try tto.append(a, .{ .pattern = tt.name.ptr, .type = tt.type });
-        try tto.append(a, .{ .pattern = null, .type = llama.impl.llama_c.GGML_TYPE_COUNT }); // array terminator
+        try tto.append(a, .{ .pattern = null, .type = ggml.types.GGML_TYPE_COUNT }); // array terminator
         params.tt_overrides = tto.items.ptr;
     }
     if (target_exclude.items.len != 0) {
-        try target_exclude.append(a, llama.impl.llama_c.GGML_TYPE_COUNT); // array terminator
+        try target_exclude.append(a, ggml.types.GGML_TYPE_COUNT); // array terminator
         params.target_exclude = target_exclude.items.ptr;
     }
     if (prune_layers.items.len != 0) {

@@ -78,6 +78,53 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
+// -----------------------------------------------------------------------------
+// gguf.h
+//
+// The header's declarations, in the C ABI's shapes: enums are the
+// integer type and constants C gives them, struct fields keep `[*c]`.
+
+/// Ports `GGUF_MAGIC` (gguf.h:42 @1579b0254).
+pub const GGUF_MAGIC = "GGUF";
+
+/// Ports `GGUF_VERSION` (gguf.h:43 @1579b0254).
+pub const GGUF_VERSION = @as(c_int, 3);
+
+/// Ports `GGUF_KEY_GENERAL_ALIGNMENT` (gguf.h:45 @1579b0254).
+pub const GGUF_KEY_GENERAL_ALIGNMENT = "general.alignment";
+
+/// Ports `GGUF_DEFAULT_ALIGNMENT` (gguf.h:47 @1579b0254).
+pub const GGUF_DEFAULT_ALIGNMENT = @as(c_int, 32);
+
+/// Ports `enum gguf_type` (gguf.h:54 @1579b0254).
+pub const gguf_type = c_uint;
+pub const GGUF_TYPE_UINT8: c_int = 0;
+pub const GGUF_TYPE_INT8: c_int = 1;
+pub const GGUF_TYPE_UINT16: c_int = 2;
+pub const GGUF_TYPE_INT16: c_int = 3;
+pub const GGUF_TYPE_UINT32: c_int = 4;
+pub const GGUF_TYPE_INT32: c_int = 5;
+pub const GGUF_TYPE_FLOAT32: c_int = 6;
+pub const GGUF_TYPE_BOOL: c_int = 7;
+pub const GGUF_TYPE_STRING: c_int = 8;
+pub const GGUF_TYPE_ARRAY: c_int = 9;
+pub const GGUF_TYPE_UINT64: c_int = 10;
+pub const GGUF_TYPE_INT64: c_int = 11;
+pub const GGUF_TYPE_FLOAT64: c_int = 12;
+pub const GGUF_TYPE_COUNT: c_int = 13;
+
+/// Ports `struct gguf_context` (gguf.h:71 @1579b0254).
+pub const gguf_context = opaque {};
+
+/// Ports `struct gguf_init_params` (gguf.h:73 @1579b0254).
+pub const gguf_init_params = extern struct {
+    no_alloc: bool = false,
+    ctx: [*c]?*mod.types.ggml_context = null,
+};
+
+/// Ports `gguf_reader_callback_t` (gguf.h:81 @1579b0254).
+pub const gguf_reader_callback_t = ?*const fn (userdata: ?*anyopaque, output: ?*anyopaque, offset: u64, len: usize) callconv(.c) usize;
+
 /// The registry's vectors never cross the C ABI, but there is no allocator to
 /// be handed one at a C entry point. libc's is the same heap the rest of ggml
 /// uses, and the same choice `backend_reg.zig` makes.
@@ -104,7 +151,7 @@ fn oom() noreturn {
 comptime {
     // Ports the `static_assert` that follows each of the two tables. Both
     // name `GGUF_TYPE_COUNT`, `GGUF_TYPE_COUNT` (gguf.cpp:109, 126 @1579b0254).
-    std.debug.assert(mod.impl.ggml_c.GGUF_TYPE_COUNT == 13);
+    std.debug.assert(mod.gguf.GGUF_TYPE_COUNT == 13);
 }
 
 /// Ports `type_to_gguf_type` (gguf.cpp:32 @1579b0254), the twelve explicit
@@ -114,18 +161,18 @@ comptime {
 /// (gguf.cpp:75 @1579b0254).
 fn typeToGgufType(comptime T: type) c_uint {
     return switch (T) {
-        u8 => mod.impl.ggml_c.GGUF_TYPE_UINT8,
-        i8 => mod.impl.ggml_c.GGUF_TYPE_INT8,
-        u16 => mod.impl.ggml_c.GGUF_TYPE_UINT16,
-        i16 => mod.impl.ggml_c.GGUF_TYPE_INT16,
-        u32 => mod.impl.ggml_c.GGUF_TYPE_UINT32,
-        i32 => mod.impl.ggml_c.GGUF_TYPE_INT32,
-        f32 => mod.impl.ggml_c.GGUF_TYPE_FLOAT32,
-        bool => mod.impl.ggml_c.GGUF_TYPE_BOOL,
-        Str => mod.impl.ggml_c.GGUF_TYPE_STRING,
-        u64 => mod.impl.ggml_c.GGUF_TYPE_UINT64,
-        i64 => mod.impl.ggml_c.GGUF_TYPE_INT64,
-        f64 => mod.impl.ggml_c.GGUF_TYPE_FLOAT64,
+        u8 => mod.gguf.GGUF_TYPE_UINT8,
+        i8 => mod.gguf.GGUF_TYPE_INT8,
+        u16 => mod.gguf.GGUF_TYPE_UINT16,
+        i16 => mod.gguf.GGUF_TYPE_INT16,
+        u32 => mod.gguf.GGUF_TYPE_UINT32,
+        i32 => mod.gguf.GGUF_TYPE_INT32,
+        f32 => mod.gguf.GGUF_TYPE_FLOAT32,
+        bool => mod.gguf.GGUF_TYPE_BOOL,
+        Str => mod.gguf.GGUF_TYPE_STRING,
+        u64 => mod.gguf.GGUF_TYPE_UINT64,
+        i64 => mod.gguf.GGUF_TYPE_INT64,
+        f64 => mod.gguf.GGUF_TYPE_FLOAT64,
         else => @compileError("no gguf_type for " ++ @typeName(T)),
     };
 }
@@ -154,13 +201,13 @@ const Str = [:0]u8;
 /// which is the `it == end` arm.
 fn typeSize(t: c_uint) usize {
     return switch (t) {
-        mod.impl.ggml_c.GGUF_TYPE_UINT8, mod.impl.ggml_c.GGUF_TYPE_INT8 => @sizeOf(u8),
-        mod.impl.ggml_c.GGUF_TYPE_UINT16, mod.impl.ggml_c.GGUF_TYPE_INT16 => @sizeOf(u16),
-        mod.impl.ggml_c.GGUF_TYPE_UINT32, mod.impl.ggml_c.GGUF_TYPE_INT32, mod.impl.ggml_c.GGUF_TYPE_FLOAT32 => @sizeOf(u32),
-        mod.impl.ggml_c.GGUF_TYPE_BOOL => @sizeOf(i8),
-        mod.impl.ggml_c.GGUF_TYPE_STRING => 0, // undefined
-        mod.impl.ggml_c.GGUF_TYPE_ARRAY => 0, // undefined
-        mod.impl.ggml_c.GGUF_TYPE_UINT64, mod.impl.ggml_c.GGUF_TYPE_INT64, mod.impl.ggml_c.GGUF_TYPE_FLOAT64 => @sizeOf(u64),
+        mod.gguf.GGUF_TYPE_UINT8, mod.gguf.GGUF_TYPE_INT8 => @sizeOf(u8),
+        mod.gguf.GGUF_TYPE_UINT16, mod.gguf.GGUF_TYPE_INT16 => @sizeOf(u16),
+        mod.gguf.GGUF_TYPE_UINT32, mod.gguf.GGUF_TYPE_INT32, mod.gguf.GGUF_TYPE_FLOAT32 => @sizeOf(u32),
+        mod.gguf.GGUF_TYPE_BOOL => @sizeOf(i8),
+        mod.gguf.GGUF_TYPE_STRING => 0, // undefined
+        mod.gguf.GGUF_TYPE_ARRAY => 0, // undefined
+        mod.gguf.GGUF_TYPE_UINT64, mod.gguf.GGUF_TYPE_INT64, mod.gguf.GGUF_TYPE_FLOAT64 => @sizeOf(u64),
         else => 0,
     };
 }
@@ -171,19 +218,19 @@ fn typeSize(t: c_uint) usize {
 /// `it == end` arm of `gguf_type_name`.
 fn typeNameOrNull(t: c_uint) ?[*:0]const u8 {
     return switch (t) {
-        mod.impl.ggml_c.GGUF_TYPE_UINT8 => "u8",
-        mod.impl.ggml_c.GGUF_TYPE_INT8 => "i8",
-        mod.impl.ggml_c.GGUF_TYPE_UINT16 => "u16",
-        mod.impl.ggml_c.GGUF_TYPE_INT16 => "i16",
-        mod.impl.ggml_c.GGUF_TYPE_UINT32 => "u32",
-        mod.impl.ggml_c.GGUF_TYPE_INT32 => "i32",
-        mod.impl.ggml_c.GGUF_TYPE_FLOAT32 => "f32",
-        mod.impl.ggml_c.GGUF_TYPE_BOOL => "bool",
-        mod.impl.ggml_c.GGUF_TYPE_STRING => "str",
-        mod.impl.ggml_c.GGUF_TYPE_ARRAY => "arr",
-        mod.impl.ggml_c.GGUF_TYPE_UINT64 => "u64",
-        mod.impl.ggml_c.GGUF_TYPE_INT64 => "i64",
-        mod.impl.ggml_c.GGUF_TYPE_FLOAT64 => "f64",
+        mod.gguf.GGUF_TYPE_UINT8 => "u8",
+        mod.gguf.GGUF_TYPE_INT8 => "i8",
+        mod.gguf.GGUF_TYPE_UINT16 => "u16",
+        mod.gguf.GGUF_TYPE_INT16 => "i16",
+        mod.gguf.GGUF_TYPE_UINT32 => "u32",
+        mod.gguf.GGUF_TYPE_INT32 => "i32",
+        mod.gguf.GGUF_TYPE_FLOAT32 => "f32",
+        mod.gguf.GGUF_TYPE_BOOL => "bool",
+        mod.gguf.GGUF_TYPE_STRING => "str",
+        mod.gguf.GGUF_TYPE_ARRAY => "arr",
+        mod.gguf.GGUF_TYPE_UINT64 => "u64",
+        mod.gguf.GGUF_TYPE_INT64 => "i64",
+        mod.gguf.GGUF_TYPE_FLOAT64 => "f64",
         else => null,
     };
 }
@@ -241,7 +288,7 @@ const Kv = struct {
     /// Ports the `std::string` `gguf_kv` constructor (gguf.cpp:161 @1579b0254).
     fn initStr(key: []const u8, value: []const u8) Kv {
         mod.impl.assert(key.len != 0, "!key.empty()");
-        var kv: Kv = .{ .key = dupeStr(key), .is_array = false, .type = mod.impl.ggml_c.GGUF_TYPE_STRING };
+        var kv: Kv = .{ .key = dupeStr(key), .is_array = false, .type = mod.gguf.GGUF_TYPE_STRING };
         kv.data_string.append(std.heap.c_allocator, dupeStr(value)) catch oom();
         return kv;
     }
@@ -255,7 +302,7 @@ const Kv = struct {
         return .{
             .key = dupeStr(key),
             .is_array = true,
-            .type = mod.impl.ggml_c.GGUF_TYPE_STRING,
+            .type = mod.gguf.GGUF_TYPE_STRING,
             .data_string = values,
         };
     }
@@ -282,7 +329,7 @@ const Kv = struct {
     ///
     /// Return: the number of elements this value holds.
     fn getNe(self: *const Kv) usize {
-        if (self.type == mod.impl.ggml_c.GGUF_TYPE_STRING) {
+        if (self.type == mod.gguf.GGUF_TYPE_STRING) {
             const ne = self.data_string.items.len;
             mod.impl.assert(self.is_array or ne == 1, "is_array || ne == 1");
             return ne;
@@ -308,7 +355,7 @@ const Kv = struct {
     /// Ports `gguf_kv`'s `get_val` (gguf.cpp:195 @1579b0254), the
     /// `std::string` `if constexpr` arm.
     fn getValStr(self: *const Kv, i: usize) Str {
-        mod.impl.assert(mod.impl.ggml_c.GGUF_TYPE_STRING == self.type, "type_to_gguf_type<T>::value == type");
+        mod.impl.assert(mod.gguf.GGUF_TYPE_STRING == self.type, "type_to_gguf_type<T>::value == type");
         mod.impl.assert(self.data_string.items.len >= i + 1, "data_string.size() >= i+1");
         return self.data_string.items[i];
     }
@@ -332,7 +379,7 @@ const Kv = struct {
 const TensorInfo = struct {
     /// `struct ggml_tensor t` — held for the shape, type and name it carries,
     /// not as a live tensor. Zero-initialised; see the file header.
-    t: mod.impl.ggml_c.ggml_tensor,
+    t: mod.types.ggml_tensor,
     /// Offset from the start of `data`, a multiple of `alignment`.
     offset: u64,
 };
@@ -342,12 +389,12 @@ const TensorInfo = struct {
 /// The C++ gives every field a default member initialiser and relies on `new
 /// gguf_context` to apply them; the defaults here are the same values.
 const Context = struct {
-    version: u32 = mod.impl.ggml_c.GGUF_VERSION,
+    version: u32 = mod.gguf.GGUF_VERSION,
 
     kv: std.ArrayList(Kv) = .empty,
     info: std.ArrayList(TensorInfo) = .empty,
 
-    alignment: usize = mod.impl.ggml_c.GGUF_DEFAULT_ALIGNMENT,
+    alignment: usize = mod.gguf.GGUF_DEFAULT_ALIGNMENT,
     /// Offset of `data` from the beginning of the file.
     offset: usize = 0,
     /// Size of `data` in bytes.
@@ -373,12 +420,12 @@ const Context = struct {
 };
 
 /// Narrows the opaque `struct gguf_context *` the C ABI passes to the real type.
-inline fn ctxOf(p: ?*mod.impl.ggml_c.struct_gguf_context) *Context {
+inline fn ctxOf(p: ?*mod.gguf.gguf_context) *Context {
     return @ptrCast(@alignCast(p.?));
 }
 
 /// Narrows a `const struct gguf_context *`.
-inline fn ctxOfConst(p: ?*const mod.impl.ggml_c.struct_gguf_context) *const Context {
+inline fn ctxOfConst(p: ?*const mod.gguf.gguf_context) *const Context {
     return @ptrCast(@alignCast(p.?));
 }
 
@@ -406,7 +453,7 @@ const Libc = struct {
 };
 
 const Reader = struct {
-    callback: mod.impl.ggml_c.gguf_reader_callback_t,
+    callback: mod.gguf.gguf_reader_callback_t,
     userdata: ?*anyopaque,
     max_chunk_read: usize,
     start_offset: u64 = 0,
@@ -415,7 +462,7 @@ const Reader = struct {
 
     /// Ports the `gguf_reader` constructor (gguf.cpp:233 @1579b0254).
     fn init(
-        callback: mod.impl.ggml_c.gguf_reader_callback_t,
+        callback: mod.gguf.gguf_reader_callback_t,
         userdata: ?*anyopaque,
         max_chunk_read: usize,
         data_offset: u64,
@@ -437,7 +484,7 @@ const Reader = struct {
     /// Return: bytes from the current position to end of file, or 0 if any of
     /// the three seeks fails — in which case the original position is restored
     /// first, as the C++ does.
-    fn fileRemain(file: *mod.impl.ggml_c.FILE) u64 {
+    fn fileRemain(file: *anyopaque) u64 {
         const cur = stdlib.libc.ftello(file);
         if (cur < 0) return 0;
         if (stdlib.libc.fseeko(file, 0, Libc.SEEK_END) != 0) {
@@ -633,7 +680,7 @@ const Reader = struct {
 ///
 /// Return: a context with no keys and no tensors, owned by the caller and
 /// released with `gguf_free`.
-pub fn gguf_init_empty() callconv(.c) ?*mod.impl.ggml_c.struct_gguf_context {
+pub fn gguf_init_empty() callconv(.c) ?*mod.gguf.gguf_context {
     return @ptrCast(Context.create());
 }
 
@@ -743,7 +790,7 @@ fn insertNew(set: *std.BufSet, key: []const u8) bool {
 ///
 /// Return: the parsed context, or null on any malformed input. Every failure
 /// path frees what it built, as the C++ does.
-fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Context {
+fn initFromReader(gr: *Reader, params: mod.gguf.gguf_init_params) ?*Context {
     const ctx = Context.create();
 
     var ok = true;
@@ -761,7 +808,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
         }
 
         for (magic.items, 0..) |ch, i| {
-            if (ch != mod.impl.ggml_c.GGUF_MAGIC[i]) {
+            if (ch != mod.gguf.GGUF_MAGIC[i]) {
                 const c0 = if (std.ascii.isPrint(magic.items[0])) magic.items[0] else '?';
                 const c1 = if (std.ascii.isPrint(magic.items[1])) magic.items[1] else '?';
                 const c2 = if (std.ascii.isPrint(magic.items[2])) magic.items[2] else '?';
@@ -803,10 +850,10 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
             );
             ok = false;
         }
-        if (ok and ctx.version > mod.impl.ggml_c.GGUF_VERSION) {
+        if (ok and ctx.version > mod.gguf.GGUF_VERSION) {
             mod.impl.logError(
                 "%s: this GGUF file is version %u but this software only supports up to version %d\n",
-                .{ "gguf_init_from_reader", ctx.version, @as(c_int, mod.impl.ggml_c.GGUF_VERSION) },
+                .{ "gguf_init_from_reader", ctx.version, @as(c_int, mod.gguf.GGUF_VERSION) },
             );
             ok = false;
         }
@@ -884,7 +931,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
             var n: u64 = 1;
 
             ok = ok and gr.readInto(i32, &kv_type);
-            if (kv_type == mod.impl.ggml_c.GGUF_TYPE_ARRAY) {
+            if (kv_type == mod.gguf.GGUF_TYPE_ARRAY) {
                 is_array = true;
                 ok = ok and gr.readInto(i32, &kv_type);
                 ok = ok and gr.readInto(u64, &n);
@@ -892,18 +939,18 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
             if (!ok) break;
 
             ok = ok and switch (kv_type) {
-                mod.impl.ggml_c.GGUF_TYPE_UINT8 => readEmplaceHelper(u8, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_INT8 => readEmplaceHelper(i8, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_UINT16 => readEmplaceHelper(u16, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_INT16 => readEmplaceHelper(i16, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_UINT32 => readEmplaceHelper(u32, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_INT32 => readEmplaceHelper(i32, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_FLOAT32 => readEmplaceHelper(f32, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_BOOL => readEmplaceHelperBool(gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_STRING => readEmplaceHelperStr(gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_UINT64 => readEmplaceHelper(u64, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_INT64 => readEmplaceHelper(i64, gr, &ctx.kv, key, is_array, n),
-                mod.impl.ggml_c.GGUF_TYPE_FLOAT64 => readEmplaceHelper(f64, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_UINT8 => readEmplaceHelper(u8, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_INT8 => readEmplaceHelper(i8, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_UINT16 => readEmplaceHelper(u16, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_INT16 => readEmplaceHelper(i16, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_UINT32 => readEmplaceHelper(u32, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_INT32 => readEmplaceHelper(i32, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_FLOAT32 => readEmplaceHelper(f32, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_BOOL => readEmplaceHelperBool(gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_STRING => readEmplaceHelperStr(gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_UINT64 => readEmplaceHelper(u64, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_INT64 => readEmplaceHelper(i64, gr, &ctx.kv, key, is_array, n),
+                mod.gguf.GGUF_TYPE_FLOAT64 => readEmplaceHelper(f64, gr, &ctx.kv, key, is_array, n),
                 else => blk: {
                     mod.impl.logError(
                         "%s: key '%s' has invalid GGUF type %d\n",
@@ -921,14 +968,14 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
         }
         mod.impl.assert(@as(i64, @intCast(ctx.kv.items.len)) == n_kv, "int64_t(ctx->kv.size()) == n_kv");
 
-        const alignment_idx = gguf_find_key(@ptrCast(ctx), mod.impl.ggml_c.GGUF_KEY_GENERAL_ALIGNMENT);
-        if (alignment_idx != -1 and gguf_get_kv_type(@ptrCast(ctx), alignment_idx) != mod.impl.ggml_c.GGUF_TYPE_UINT32) {
+        const alignment_idx = gguf_find_key(@ptrCast(ctx), mod.gguf.GGUF_KEY_GENERAL_ALIGNMENT);
+        if (alignment_idx != -1 and gguf_get_kv_type(@ptrCast(ctx), alignment_idx) != mod.gguf.GGUF_TYPE_UINT32) {
             mod.impl.logError(
                 "%s: key '%s' must be of type %s but is %s\n",
                 .{
                     "gguf_init_from_reader",
-                    @as([*:0]const u8, mod.impl.ggml_c.GGUF_KEY_GENERAL_ALIGNMENT),
-                    gguf_type_name(mod.impl.ggml_c.GGUF_TYPE_UINT32),
+                    @as([*:0]const u8, mod.gguf.GGUF_KEY_GENERAL_ALIGNMENT),
+                    gguf_type_name(mod.gguf.GGUF_TYPE_UINT32),
                     gguf_type_name(gguf_get_kv_type(@ptrCast(ctx), alignment_idx)),
                 },
             );
@@ -936,7 +983,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
             return null;
         }
         ctx.alignment = if (alignment_idx == -1)
-            mod.impl.ggml_c.GGUF_DEFAULT_ALIGNMENT
+            mod.gguf.GGUF_DEFAULT_ALIGNMENT
         else
             gguf_get_val_u32(@ptrCast(ctx), alignment_idx);
 
@@ -958,7 +1005,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
         var i: i64 = 0;
         while (ok and i < n_tensors) : (i += 1) {
             // Zeroed rather than left indeterminate; see the file header.
-            var info: TensorInfo = .{ .t = std.mem.zeroes(mod.impl.ggml_c.ggml_tensor), .offset = 0 };
+            var info: TensorInfo = .{ .t = std.mem.zeroes(mod.types.ggml_tensor), .offset = 0 };
 
             // tensor name
             {
@@ -972,10 +1019,10 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
                     ok = false;
                     break;
                 }
-                if (name.len >= mod.impl.ggml_c.GGML_MAX_NAME) {
+                if (name.len >= mod.types.GGML_MAX_NAME) {
                     mod.impl.logError(
                         "%s: tensor name %lld is too long: %zu >= %d\n",
-                        .{ "gguf_init_from_reader", i, name.len, @as(c_int, mod.impl.ggml_c.GGML_MAX_NAME) },
+                        .{ "gguf_init_from_reader", i, name.len, @as(c_int, mod.types.GGML_MAX_NAME) },
                     );
                     ok = false;
                     break;
@@ -1000,17 +1047,17 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
             {
                 var n_dims: u32 = 0;
                 ok = ok and gr.readInto(u32, &n_dims);
-                if (n_dims > mod.impl.ggml_c.GGML_MAX_DIMS) {
+                if (n_dims > mod.types.GGML_MAX_DIMS) {
                     mod.impl.logError(
                         "%s: tensor '%s' has invalid number of dimensions: %u > %u\n",
-                        .{ "gguf_init_from_reader", @as([*:0]const u8, @ptrCast(&info.t.name)), n_dims, @as(c_uint, mod.impl.ggml_c.GGML_MAX_DIMS) },
+                        .{ "gguf_init_from_reader", @as([*:0]const u8, @ptrCast(&info.t.name)), n_dims, @as(c_uint, mod.types.GGML_MAX_DIMS) },
                     );
                     ok = false;
                     break;
                 }
                 var bad_dim = false;
                 var j: u32 = 0;
-                while (ok and j < mod.impl.ggml_c.GGML_MAX_DIMS) : (j += 1) {
+                while (ok and j < mod.types.GGML_MAX_DIMS) : (j += 1) {
                     info.t.ne[j] = 1;
                     if (j < n_dims) {
                         ok = ok and gr.readInto(i64, &info.t.ne[j]);
@@ -1035,7 +1082,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
                 // and 0 or 1 cannot grow it.
                 if (ok) {
                     var current_nelements: i64 = info.t.ne[0];
-                    for (1..mod.impl.ggml_c.GGML_MAX_DIMS) |k| {
+                    for (1..mod.types.GGML_MAX_DIMS) |k| {
                         if (info.t.ne[k] > 1) { // 1 or 0 won't cause an overflow
                             if (@divTrunc(std.math.maxInt(i64), info.t.ne[k]) < current_nelements) {
                                 ok = false;
@@ -1072,14 +1119,14 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
                 }
 
                 // check that tensor type is within defined range
-                if (t_type < 0 or t_type >= mod.impl.ggml_c.GGML_TYPE_COUNT) {
+                if (t_type < 0 or t_type >= mod.types.GGML_TYPE_COUNT) {
                     mod.impl.logError(
                         "%s: tensor '%s' has invalid ggml type %d. should be in [0, %d)\n",
                         .{
                             "gguf_init_from_reader",
                             @as([*:0]const u8, @ptrCast(&info.t.name)),
                             @as(c_int, t_type),
-                            @as(c_int, mod.impl.ggml_c.GGML_TYPE_COUNT),
+                            @as(c_int, mod.types.GGML_TYPE_COUNT),
                         },
                     );
                     ok = false;
@@ -1129,7 +1176,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
                 // calculate byte offsets given the tensor shape and type
                 info.t.nb[0] = type_size;
                 info.t.nb[1] = info.t.nb[0] * @as(usize, @intCast(@divTrunc(info.t.ne[0], blck_size)));
-                for (2..mod.impl.ggml_c.GGML_MAX_DIMS) |j| {
+                for (2..mod.types.GGML_MAX_DIMS) |j| {
                     info.t.nb[j] = info.t.nb[j - 1] * @as(usize, @intCast(info.t.ne[j - 1]));
                 }
             }
@@ -1232,7 +1279,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
             mem_size = overhead + ctx.size;
         }
 
-        const pdata: mod.impl.ggml_c.ggml_init_params = .{
+        const pdata: mod.types.ggml_init_params = .{
             .mem_size = mem_size,
             .mem_buffer = null,
             .no_alloc = params.no_alloc,
@@ -1247,10 +1294,10 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
 
         const ctx_data: *mod.context.Context = @ptrCast(@alignCast(params.ctx.*.?));
 
-        var data: ?*mod.impl.ggml_c.ggml_tensor = null;
+        var data: ?*mod.types.ggml_tensor = null;
 
         if (!params.no_alloc) {
-            data = mod.context.ggml_new_tensor_1d(ctx_data, mod.impl.ggml_c.GGML_TYPE_I8, @intCast(ctx.size));
+            data = mod.context.ggml_new_tensor_1d(ctx_data, mod.types.GGML_TYPE_I8, @intCast(ctx.size));
 
             ok = ok and data != null;
 
@@ -1276,7 +1323,7 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
 
         // create the tensors
         for (ctx.info.items) |*info| {
-            const cur: ?*mod.impl.ggml_c.ggml_tensor = mod.context.ggml_new_tensor(ctx_data, info.t.type, mod.impl.ggml_c.GGML_MAX_DIMS, &info.t.ne);
+            const cur: ?*mod.types.ggml_tensor = mod.context.ggml_new_tensor(ctx_data, info.t.type, mod.types.GGML_MAX_DIMS, &info.t.ne);
 
             ok = ok and cur != null;
 
@@ -1316,12 +1363,12 @@ fn initFromReader(gr: *Reader, params: mod.impl.ggml_c.gguf_init_params) ?*Conte
 ///
 /// Return: the parsed context, or null.
 pub fn gguf_init_from_callback(
-    callback: mod.impl.ggml_c.gguf_reader_callback_t,
+    callback: mod.gguf.gguf_reader_callback_t,
     userdata: ?*anyopaque,
     max_chunk_read: usize,
     max_expected_size: u64,
-    params: mod.impl.ggml_c.gguf_init_params,
-) callconv(.c) ?*mod.impl.ggml_c.struct_gguf_context {
+    params: mod.gguf.gguf_init_params,
+) callconv(.c) ?*mod.gguf.gguf_context {
     if (callback == null) return null;
 
     var gr = Reader.init(
@@ -1336,7 +1383,7 @@ pub fn gguf_init_from_callback(
 
 /// Ports `struct gguf_file_reader` (gguf.cpp:939 @1579b0254).
 const FileReader = struct {
-    file: *mod.impl.ggml_c.FILE,
+    file: *anyopaque,
     offset: u64,
 };
 
@@ -1372,7 +1419,7 @@ fn fileReaderCallback(userdata: ?*anyopaque, output: ?*anyopaque, offset: u64, l
 ///
 /// Return: the parsed context, or null. The stream is left where the parse
 /// stopped and is not closed.
-pub fn gguf_init_from_file_ptr(file: ?*mod.impl.ggml_c.FILE, params: mod.impl.ggml_c.gguf_init_params) callconv(.c) ?*mod.impl.ggml_c.struct_gguf_context {
+pub fn gguf_init_from_file_ptr(file: ?*anyopaque, params: mod.gguf.gguf_init_params) callconv(.c) ?*mod.gguf.gguf_context {
     const f = file orelse return null;
 
     const cur = stdlib.libc.ftello(f);
@@ -1417,7 +1464,7 @@ fn bufferReaderCallback(userdata: ?*anyopaque, output: ?*anyopaque, offset: u64,
 /// - `params`: forwarded to the reader.
 ///
 /// Return: the parsed context, or null. `data` is only read during the call.
-pub fn gguf_init_from_buffer(data: ?*const anyopaque, size: usize, params: mod.impl.ggml_c.gguf_init_params) callconv(.c) ?*mod.impl.ggml_c.struct_gguf_context {
+pub fn gguf_init_from_buffer(data: ?*const anyopaque, size: usize, params: mod.gguf.gguf_init_params) callconv(.c) ?*mod.gguf.gguf_context {
     if (data == null or size == 0) return null;
 
     var reader: BufferReader = .{ .data = @ptrCast(data.?), .size = size };
@@ -1433,7 +1480,7 @@ pub fn gguf_init_from_buffer(data: ?*const anyopaque, size: usize, params: mod.i
 ///
 /// Return: the parsed context, or null. The file is closed before returning
 /// either way.
-pub fn gguf_init_from_file(fname: [*:0]const u8, params: mod.impl.ggml_c.gguf_init_params) callconv(.c) ?*mod.impl.ggml_c.struct_gguf_context {
+pub fn gguf_init_from_file(fname: [*:0]const u8, params: mod.gguf.gguf_init_params) callconv(.c) ?*mod.gguf.gguf_context {
     const file = mod.runtime.ggml_fopen(fname, "rb") orelse {
         mod.impl.logError(
             "%s: failed to open GGUF file '%s' (%s)\n",
@@ -1450,7 +1497,7 @@ pub fn gguf_init_from_file(fname: [*:0]const u8, params: mod.impl.ggml_c.gguf_in
 /// Ports `gguf_free` (gguf.cpp:1026 @1579b0254).
 ///
 /// Return: nothing. Null is accepted and ignored, as the C++'s `delete` is.
-pub fn gguf_free(ctx: ?*mod.impl.ggml_c.struct_gguf_context) callconv(.c) void {
+pub fn gguf_free(ctx: ?*mod.gguf.gguf_context) callconv(.c) void {
     if (ctx == null) return;
     ctxOf(ctx).destroy();
 }
@@ -1470,22 +1517,22 @@ pub fn gguf_type_name(t: c_uint) callconv(.c) ?[*:0]const u8 {
 // than reporting.
 
 /// Ports `gguf_get_version` (gguf.cpp:1038 @1579b0254).
-pub fn gguf_get_version(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) u32 {
+pub fn gguf_get_version(ctx: ?*const mod.gguf.gguf_context) callconv(.c) u32 {
     return ctxOfConst(ctx).version;
 }
 
 /// Ports `gguf_get_alignment` (gguf.cpp:1042 @1579b0254).
-pub fn gguf_get_alignment(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) usize {
+pub fn gguf_get_alignment(ctx: ?*const mod.gguf.gguf_context) callconv(.c) usize {
     return ctxOfConst(ctx).alignment;
 }
 
 /// Ports `gguf_get_data_offset` (gguf.cpp:1046 @1579b0254).
-pub fn gguf_get_data_offset(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) usize {
+pub fn gguf_get_data_offset(ctx: ?*const mod.gguf.gguf_context) callconv(.c) usize {
     return ctxOfConst(ctx).offset;
 }
 
 /// Ports `gguf_get_n_kv` (gguf.cpp:1050 @1579b0254).
-pub fn gguf_get_n_kv(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) i64 {
+pub fn gguf_get_n_kv(ctx: ?*const mod.gguf.gguf_context) callconv(.c) i64 {
     return @intCast(ctxOfConst(ctx).kv.items.len);
 }
 
@@ -1494,7 +1541,7 @@ pub fn gguf_get_n_kv(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(
 /// Return: the key's index, or -1 if absent. Matching is `strcmp`, so it stops
 /// at the first NUL in either string — unlike the duplicate-key check in
 /// `initFromReader`, which compares full lengths.
-pub fn gguf_find_key(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8) callconv(.c) i64 {
+pub fn gguf_find_key(ctx: ?*const mod.gguf.gguf_context, key: [*:0]const u8) callconv(.c) i64 {
     var keyfound: i64 = -1;
 
     const n_kv = gguf_get_n_kv(ctx);
@@ -1514,7 +1561,7 @@ pub fn gguf_find_key(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key: [*:0
 ///
 /// Return: the key, borrowed from the context and valid until it is freed or
 /// the key is removed.
-pub fn gguf_get_key(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) [*:0]const u8 {
+pub fn gguf_get_key(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) [*:0]const u8 {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     return ctxOfConst(ctx).kv.items[@intCast(key_id)].getKey().ptr;
 }
@@ -1523,14 +1570,14 @@ pub fn gguf_get_key(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i6
 ///
 /// Return: `GGUF_TYPE_ARRAY` for any array-valued key, whatever its elements
 /// are; `gguf_get_arr_type` reports the element type.
-pub fn gguf_get_kv_type(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) c_uint {
+pub fn gguf_get_kv_type(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) c_uint {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
-    return if (kv.is_array) mod.impl.ggml_c.GGUF_TYPE_ARRAY else kv.getType();
+    return if (kv.is_array) mod.gguf.GGUF_TYPE_ARRAY else kv.getType();
 }
 
 /// Ports `gguf_get_arr_type` (gguf.cpp:1080 @1579b0254).
-pub fn gguf_get_arr_type(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) c_uint {
+pub fn gguf_get_arr_type(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) c_uint {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
     mod.impl.assert(kv.is_array, "ctx->kv[key_id].is_array");
@@ -1541,20 +1588,20 @@ pub fn gguf_get_arr_type(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_i
 ///
 /// Return: the first element of the array, borrowed. Bool arrays are stored
 /// one byte per element, as the header notes.
-pub fn gguf_get_arr_data(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) ?*const anyopaque {
+pub fn gguf_get_arr_data(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) ?*const anyopaque {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
-    mod.impl.assert(kv.getType() != mod.impl.ggml_c.GGUF_TYPE_STRING, "ctx->kv[key_id].get_type() != GGUF_TYPE_STRING");
+    mod.impl.assert(kv.getType() != mod.gguf.GGUF_TYPE_STRING, "ctx->kv[key_id].get_type() != GGUF_TYPE_STRING");
     return @ptrCast(kv.data.items.ptr);
 }
 
 /// Ports `gguf_get_arr_str` (gguf.cpp:1092 @1579b0254).
 ///
 /// Return: the `i`th string, borrowed from the context.
-pub fn gguf_get_arr_str(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64, i: usize) callconv(.c) [*:0]const u8 {
+pub fn gguf_get_arr_str(ctx: ?*const mod.gguf.gguf_context, key_id: i64, i: usize) callconv(.c) [*:0]const u8 {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
-    mod.impl.assert(kv.getType() == mod.impl.ggml_c.GGUF_TYPE_STRING, "ctx->kv[key_id].get_type() == GGUF_TYPE_STRING");
+    mod.impl.assert(kv.getType() == mod.gguf.GGUF_TYPE_STRING, "ctx->kv[key_id].get_type() == GGUF_TYPE_STRING");
     return kv.data_string.items[i].ptr;
 }
 
@@ -1562,11 +1609,11 @@ pub fn gguf_get_arr_str(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id
 ///
 /// Return: the element count. Computed from the byte length rather than by
 /// calling `get_ne`, so it does not assert the non-array single-element rule.
-pub fn gguf_get_arr_n(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) usize {
+pub fn gguf_get_arr_n(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) usize {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
 
-    if (kv.type == mod.impl.ggml_c.GGUF_TYPE_STRING) {
+    if (kv.type == mod.gguf.GGUF_TYPE_STRING) {
         return kv.data_string.items.len;
     }
 
@@ -1578,7 +1625,7 @@ pub fn gguf_get_arr_n(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: 
 /// Shared body of the twelve `gguf_get_val_*` accessors, each the same three
 /// lines over a different type. The family begins at `gguf_get_val_u8`
 /// (gguf.cpp:1110 @1579b0254) and ends at `gguf_get_val_data`.
-inline fn getVal(comptime T: type, ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) T {
+inline fn getVal(comptime T: type, ctx: ?*const mod.gguf.gguf_context, key_id: i64) T {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
     mod.impl.assert(kv.getNe() == 1, "ctx->kv[key_id].get_ne() == 1");
@@ -1586,64 +1633,64 @@ inline fn getVal(comptime T: type, ctx: ?*const mod.impl.ggml_c.struct_gguf_cont
 }
 
 /// Ports `gguf_get_val_u8` (gguf.cpp:1110 @1579b0254).
-pub fn gguf_get_val_u8(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) u8 {
+pub fn gguf_get_val_u8(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) u8 {
     return getVal(u8, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_i8` (gguf.cpp:1116 @1579b0254).
-pub fn gguf_get_val_i8(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) i8 {
+pub fn gguf_get_val_i8(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) i8 {
     return getVal(i8, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_u16` (gguf.cpp:1122 @1579b0254).
-pub fn gguf_get_val_u16(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) u16 {
+pub fn gguf_get_val_u16(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) u16 {
     return getVal(u16, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_i16` (gguf.cpp:1128 @1579b0254).
-pub fn gguf_get_val_i16(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) i16 {
+pub fn gguf_get_val_i16(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) i16 {
     return getVal(i16, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_u32` (gguf.cpp:1134 @1579b0254).
-pub fn gguf_get_val_u32(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) u32 {
+pub fn gguf_get_val_u32(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) u32 {
     return getVal(u32, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_i32` (gguf.cpp:1140 @1579b0254).
-pub fn gguf_get_val_i32(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) i32 {
+pub fn gguf_get_val_i32(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) i32 {
     return getVal(i32, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_f32` (gguf.cpp:1146 @1579b0254).
-pub fn gguf_get_val_f32(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) f32 {
+pub fn gguf_get_val_f32(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) f32 {
     return getVal(f32, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_u64` (gguf.cpp:1152 @1579b0254).
-pub fn gguf_get_val_u64(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) u64 {
+pub fn gguf_get_val_u64(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) u64 {
     return getVal(u64, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_i64` (gguf.cpp:1158 @1579b0254).
-pub fn gguf_get_val_i64(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) i64 {
+pub fn gguf_get_val_i64(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) i64 {
     return getVal(i64, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_f64` (gguf.cpp:1164 @1579b0254).
-pub fn gguf_get_val_f64(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) f64 {
+pub fn gguf_get_val_f64(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) f64 {
     return getVal(f64, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_bool` (gguf.cpp:1170 @1579b0254).
-pub fn gguf_get_val_bool(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) bool {
+pub fn gguf_get_val_bool(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) bool {
     return getVal(bool, ctx, key_id);
 }
 
 /// Ports `gguf_get_val_str` (gguf.cpp:1176 @1579b0254).
 ///
 /// Return: the value, borrowed from the context.
-pub fn gguf_get_val_str(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) [*:0]const u8 {
+pub fn gguf_get_val_str(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) [*:0]const u8 {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
     mod.impl.assert(kv.getNe() == 1, "ctx->kv[key_id].get_ne() == 1");
@@ -1653,23 +1700,23 @@ pub fn gguf_get_val_str(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id
 /// Ports `gguf_get_val_data` (gguf.cpp:1182 @1579b0254).
 ///
 /// Return: the raw bytes of a single non-string value, borrowed.
-pub fn gguf_get_val_data(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, key_id: i64) callconv(.c) ?*const anyopaque {
+pub fn gguf_get_val_data(ctx: ?*const mod.gguf.gguf_context, key_id: i64) callconv(.c) ?*const anyopaque {
     mod.impl.assert(key_id >= 0 and key_id < gguf_get_n_kv(ctx), "key_id >= 0 && key_id < gguf_get_n_kv(ctx)");
     const kv = &ctxOfConst(ctx).kv.items[@intCast(key_id)];
     mod.impl.assert(kv.getNe() == 1, "ctx->kv[key_id].get_ne() == 1");
-    mod.impl.assert(kv.getType() != mod.impl.ggml_c.GGUF_TYPE_STRING, "ctx->kv[key_id].get_type() != GGUF_TYPE_STRING");
+    mod.impl.assert(kv.getType() != mod.gguf.GGUF_TYPE_STRING, "ctx->kv[key_id].get_type() != GGUF_TYPE_STRING");
     return @ptrCast(kv.data.items.ptr);
 }
 
 /// Ports `gguf_get_n_tensors` (gguf.cpp:1189 @1579b0254).
-pub fn gguf_get_n_tensors(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) i64 {
+pub fn gguf_get_n_tensors(ctx: ?*const mod.gguf.gguf_context) callconv(.c) i64 {
     return @intCast(ctxOfConst(ctx).info.items.len);
 }
 
 /// Ports `gguf_find_tensor` (gguf.cpp:1193 @1579b0254).
 ///
 /// Return: the tensor's index, or -1 if absent.
-pub fn gguf_find_tensor(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, name: [*:0]const u8) callconv(.c) i64 {
+pub fn gguf_find_tensor(ctx: ?*const mod.gguf.gguf_context, name: [*:0]const u8) callconv(.c) i64 {
     var tensor_id: i64 = -1;
 
     const n_tensors = gguf_get_n_tensors(ctx);
@@ -1686,7 +1733,7 @@ pub fn gguf_find_tensor(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, name: 
 }
 
 /// Ports `gguf_get_tensor_offset` (gguf.cpp:1209 @1579b0254).
-pub fn gguf_get_tensor_offset(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) usize {
+pub fn gguf_get_tensor_offset(ctx: ?*const mod.gguf.gguf_context, tensor_id: i64) callconv(.c) usize {
     mod.impl.assert(tensor_id >= 0 and tensor_id < gguf_get_n_tensors(ctx), "tensor_id >= 0 && tensor_id < gguf_get_n_tensors(ctx)");
     return @intCast(ctxOfConst(ctx).info.items[@intCast(tensor_id)].offset);
 }
@@ -1694,7 +1741,7 @@ pub fn gguf_get_tensor_offset(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, 
 /// Ports `gguf_get_tensor_name` (gguf.cpp:1214 @1579b0254).
 ///
 /// Return: the name, borrowed from the context.
-pub fn gguf_get_tensor_name(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) [*:0]const u8 {
+pub fn gguf_get_tensor_name(ctx: ?*const mod.gguf.gguf_context, tensor_id: i64) callconv(.c) [*:0]const u8 {
     mod.impl.assert(tensor_id >= 0 and tensor_id < gguf_get_n_tensors(ctx), "tensor_id >= 0 && tensor_id < gguf_get_n_tensors(ctx)");
     return @ptrCast(&ctxOfConst(ctx).info.items[@intCast(tensor_id)].t.name);
 }
@@ -1703,19 +1750,19 @@ pub fn gguf_get_tensor_name(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, te
 ///
 /// Return: `GGML_MAX_DIMS` extents, borrowed; entries past the tensor's rank
 /// are 1.
-pub fn gguf_get_tensor_ne(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) [*]const i64 {
+pub fn gguf_get_tensor_ne(ctx: ?*const mod.gguf.gguf_context, tensor_id: i64) callconv(.c) [*]const i64 {
     mod.impl.assert(tensor_id >= 0 and tensor_id < gguf_get_n_tensors(ctx), "tensor_id >= 0 && tensor_id < gguf_get_n_tensors(ctx)");
     return &ctxOfConst(ctx).info.items[@intCast(tensor_id)].t.ne;
 }
 
 /// Ports `gguf_get_tensor_type` (gguf.cpp:1224 @1579b0254).
-pub fn gguf_get_tensor_type(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) c_uint {
+pub fn gguf_get_tensor_type(ctx: ?*const mod.gguf.gguf_context, tensor_id: i64) callconv(.c) c_uint {
     mod.impl.assert(tensor_id >= 0 and tensor_id < gguf_get_n_tensors(ctx), "tensor_id >= 0 && tensor_id < gguf_get_n_tensors(ctx)");
     return ctxOfConst(ctx).info.items[@intCast(tensor_id)].t.type;
 }
 
 /// Ports `gguf_get_tensor_size` (gguf.cpp:1229 @1579b0254).
-pub fn gguf_get_tensor_size(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, tensor_id: i64) callconv(.c) usize {
+pub fn gguf_get_tensor_size(ctx: ?*const mod.gguf.gguf_context, tensor_id: i64) callconv(.c) usize {
     mod.impl.assert(tensor_id >= 0 and tensor_id < gguf_get_n_tensors(ctx), "tensor_id >= 0 && tensor_id < gguf_get_n_tensors(ctx)");
     return mod.types.ggml_nbytes(&ctxOfConst(ctx).info.items[@intCast(tensor_id)].t);
 }
@@ -1727,7 +1774,7 @@ pub fn gguf_get_tensor_size(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, te
 ///
 /// Return: the index the key held before removal, or -1 if it was absent.
 /// Later keys shift down, which is what `std::vector::erase` does.
-pub fn gguf_remove_key(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8) callconv(.c) i64 {
+pub fn gguf_remove_key(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8) callconv(.c) i64 {
     const key_id = gguf_find_key(ctx, key);
     if (key_id >= 0) {
         var removed = ctxOf(ctx).kv.orderedRemove(@intCast(key_id));
@@ -1742,14 +1789,14 @@ pub fn gguf_remove_key(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]con
 /// Only `general.alignment` is reserved: it must be a `u32` power of two,
 /// because `gguf_init_from_reader` pads the data section by it.
 fn checkReservedKeys(comptime T: type, key: [*:0]const u8, val: T) void {
-    if (std.mem.orderZ(u8, key, mod.impl.ggml_c.GGUF_KEY_GENERAL_ALIGNMENT) == .eq) {
+    if (std.mem.orderZ(u8, key, mod.gguf.GGUF_KEY_GENERAL_ALIGNMENT) == .eq) {
         if (T == u32) {
             mod.impl.assert(
                 val > 0 and (val & (val - 1)) == 0,
-                mod.impl.ggml_c.GGUF_KEY_GENERAL_ALIGNMENT ++ " must be power of 2",
+                mod.gguf.GGUF_KEY_GENERAL_ALIGNMENT ++ " must be power of 2",
             );
         } else {
-            mod.impl.abort(mod.impl.ggml_c.GGUF_KEY_GENERAL_ALIGNMENT ++ " must be type u32");
+            mod.impl.abort(mod.gguf.GGUF_KEY_GENERAL_ALIGNMENT ++ " must be type u32");
         }
     }
 }
@@ -1758,71 +1805,71 @@ fn checkReservedKeys(comptime T: type, key: [*:0]const u8, val: T) void {
 /// `gguf_set_val_u8` (gguf.cpp:1254 @1579b0254). Each removes any existing key
 /// of that name and appends the new pair at the back, so a set is also a
 /// move-to-end.
-inline fn setVal(comptime T: type, ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: T) void {
+inline fn setVal(comptime T: type, ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: T) void {
     checkReservedKeys(T, key, val);
     _ = gguf_remove_key(ctx, key);
     ctxOf(ctx).kv.append(std.heap.c_allocator, Kv.initScalar(std.mem.span(key), T, val)) catch oom();
 }
 
 /// Ports `gguf_set_val_u8` (gguf.cpp:1254 @1579b0254).
-pub fn gguf_set_val_u8(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: u8) callconv(.c) void {
+pub fn gguf_set_val_u8(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: u8) callconv(.c) void {
     setVal(u8, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_i8` (gguf.cpp:1260 @1579b0254).
-pub fn gguf_set_val_i8(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: i8) callconv(.c) void {
+pub fn gguf_set_val_i8(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: i8) callconv(.c) void {
     setVal(i8, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_u16` (gguf.cpp:1266 @1579b0254).
-pub fn gguf_set_val_u16(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: u16) callconv(.c) void {
+pub fn gguf_set_val_u16(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: u16) callconv(.c) void {
     setVal(u16, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_i16` (gguf.cpp:1272 @1579b0254).
-pub fn gguf_set_val_i16(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: i16) callconv(.c) void {
+pub fn gguf_set_val_i16(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: i16) callconv(.c) void {
     setVal(i16, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_u32` (gguf.cpp:1278 @1579b0254).
-pub fn gguf_set_val_u32(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: u32) callconv(.c) void {
+pub fn gguf_set_val_u32(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: u32) callconv(.c) void {
     setVal(u32, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_i32` (gguf.cpp:1284 @1579b0254).
-pub fn gguf_set_val_i32(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: i32) callconv(.c) void {
+pub fn gguf_set_val_i32(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: i32) callconv(.c) void {
     setVal(i32, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_f32` (gguf.cpp:1290 @1579b0254).
-pub fn gguf_set_val_f32(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: f32) callconv(.c) void {
+pub fn gguf_set_val_f32(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: f32) callconv(.c) void {
     setVal(f32, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_u64` (gguf.cpp:1296 @1579b0254).
-pub fn gguf_set_val_u64(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: u64) callconv(.c) void {
+pub fn gguf_set_val_u64(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: u64) callconv(.c) void {
     setVal(u64, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_i64` (gguf.cpp:1302 @1579b0254).
-pub fn gguf_set_val_i64(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: i64) callconv(.c) void {
+pub fn gguf_set_val_i64(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: i64) callconv(.c) void {
     setVal(i64, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_f64` (gguf.cpp:1308 @1579b0254).
-pub fn gguf_set_val_f64(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: f64) callconv(.c) void {
+pub fn gguf_set_val_f64(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: f64) callconv(.c) void {
     setVal(f64, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_bool` (gguf.cpp:1314 @1579b0254).
-pub fn gguf_set_val_bool(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: bool) callconv(.c) void {
+pub fn gguf_set_val_bool(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: bool) callconv(.c) void {
     setVal(bool, ctx, key, val);
 }
 
 /// Ports `gguf_set_val_str` (gguf.cpp:1320 @1579b0254).
 ///
 /// `val` is copied; the caller keeps ownership of what it passed.
-pub fn gguf_set_val_str(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]const u8, val: [*:0]const u8) callconv(.c) void {
+pub fn gguf_set_val_str(ctx: ?*mod.gguf.gguf_context, key: [*:0]const u8, val: [*:0]const u8) callconv(.c) void {
     checkReservedKeys([*:0]const u8, key, val);
     _ = gguf_remove_key(ctx, key);
     ctxOf(ctx).kv.append(std.heap.c_allocator, Kv.initStr(std.mem.span(key), std.mem.span(val))) catch oom();
@@ -1836,7 +1883,7 @@ pub fn gguf_set_val_str(ctx: ?*mod.impl.ggml_c.struct_gguf_context, key: [*:0]co
 /// - `data`: `n * gguf_type_size(t)` bytes, copied.
 /// - `n`: element count.
 pub fn gguf_set_arr_data(
-    ctx: ?*mod.impl.ggml_c.struct_gguf_context,
+    ctx: ?*mod.gguf.gguf_context,
     key: [*:0]const u8,
     t: c_uint,
     data: ?*const anyopaque,
@@ -1866,7 +1913,7 @@ pub fn gguf_set_arr_data(
 /// - `data`: `n` NUL-terminated strings, each copied.
 /// - `n`: element count.
 pub fn gguf_set_arr_str(
-    ctx: ?*mod.impl.ggml_c.struct_gguf_context,
+    ctx: ?*mod.gguf.gguf_context,
     key: [*:0]const u8,
     data: [*]const [*:0]const u8,
     n: usize,
@@ -1883,7 +1930,7 @@ pub fn gguf_set_arr_str(
 /// Ports `gguf_set_kv` (gguf.cpp:1351 @1579b0254).
 ///
 /// Copies every key from `src` into `ctx`, overwriting same-named keys.
-pub fn gguf_set_kv(ctx: ?*mod.impl.ggml_c.struct_gguf_context, src: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) void {
+pub fn gguf_set_kv(ctx: ?*mod.gguf.gguf_context, src: ?*const mod.gguf.gguf_context) callconv(.c) void {
     const n_kv = gguf_get_n_kv(src);
     var i: i64 = 0;
     while (i < n_kv) : (i += 1) {
@@ -1891,18 +1938,18 @@ pub fn gguf_set_kv(ctx: ?*mod.impl.ggml_c.struct_gguf_context, src: ?*const mod.
 
         if (!kv.is_array) {
             switch (kv.getType()) {
-                mod.impl.ggml_c.GGUF_TYPE_UINT8 => gguf_set_val_u8(ctx, kv.getKey().ptr, kv.getVal(u8, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_INT8 => gguf_set_val_i8(ctx, kv.getKey().ptr, kv.getVal(i8, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_UINT16 => gguf_set_val_u16(ctx, kv.getKey().ptr, kv.getVal(u16, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_INT16 => gguf_set_val_i16(ctx, kv.getKey().ptr, kv.getVal(i16, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_UINT32 => gguf_set_val_u32(ctx, kv.getKey().ptr, kv.getVal(u32, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_INT32 => gguf_set_val_i32(ctx, kv.getKey().ptr, kv.getVal(i32, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_FLOAT32 => gguf_set_val_f32(ctx, kv.getKey().ptr, kv.getVal(f32, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_UINT64 => gguf_set_val_u64(ctx, kv.getKey().ptr, kv.getVal(u64, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_INT64 => gguf_set_val_i64(ctx, kv.getKey().ptr, kv.getVal(i64, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_FLOAT64 => gguf_set_val_f64(ctx, kv.getKey().ptr, kv.getVal(f64, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_BOOL => gguf_set_val_bool(ctx, kv.getKey().ptr, kv.getVal(bool, 0)),
-                mod.impl.ggml_c.GGUF_TYPE_STRING => gguf_set_val_str(ctx, kv.getKey().ptr, kv.getValStr(0).ptr),
+                mod.gguf.GGUF_TYPE_UINT8 => gguf_set_val_u8(ctx, kv.getKey().ptr, kv.getVal(u8, 0)),
+                mod.gguf.GGUF_TYPE_INT8 => gguf_set_val_i8(ctx, kv.getKey().ptr, kv.getVal(i8, 0)),
+                mod.gguf.GGUF_TYPE_UINT16 => gguf_set_val_u16(ctx, kv.getKey().ptr, kv.getVal(u16, 0)),
+                mod.gguf.GGUF_TYPE_INT16 => gguf_set_val_i16(ctx, kv.getKey().ptr, kv.getVal(i16, 0)),
+                mod.gguf.GGUF_TYPE_UINT32 => gguf_set_val_u32(ctx, kv.getKey().ptr, kv.getVal(u32, 0)),
+                mod.gguf.GGUF_TYPE_INT32 => gguf_set_val_i32(ctx, kv.getKey().ptr, kv.getVal(i32, 0)),
+                mod.gguf.GGUF_TYPE_FLOAT32 => gguf_set_val_f32(ctx, kv.getKey().ptr, kv.getVal(f32, 0)),
+                mod.gguf.GGUF_TYPE_UINT64 => gguf_set_val_u64(ctx, kv.getKey().ptr, kv.getVal(u64, 0)),
+                mod.gguf.GGUF_TYPE_INT64 => gguf_set_val_i64(ctx, kv.getKey().ptr, kv.getVal(i64, 0)),
+                mod.gguf.GGUF_TYPE_FLOAT64 => gguf_set_val_f64(ctx, kv.getKey().ptr, kv.getVal(f64, 0)),
+                mod.gguf.GGUF_TYPE_BOOL => gguf_set_val_bool(ctx, kv.getKey().ptr, kv.getVal(bool, 0)),
+                mod.gguf.GGUF_TYPE_STRING => gguf_set_val_str(ctx, kv.getKey().ptr, kv.getValStr(0).ptr),
                 else => mod.impl.abort("invalid type"),
             }
             continue;
@@ -1911,19 +1958,19 @@ pub fn gguf_set_kv(ctx: ?*mod.impl.ggml_c.struct_gguf_context, src: ?*const mod.
         const ne = kv.getNe();
 
         switch (kv.getType()) {
-            mod.impl.ggml_c.GGUF_TYPE_UINT8,
-            mod.impl.ggml_c.GGUF_TYPE_INT8,
-            mod.impl.ggml_c.GGUF_TYPE_UINT16,
-            mod.impl.ggml_c.GGUF_TYPE_INT16,
-            mod.impl.ggml_c.GGUF_TYPE_UINT32,
-            mod.impl.ggml_c.GGUF_TYPE_INT32,
-            mod.impl.ggml_c.GGUF_TYPE_FLOAT32,
-            mod.impl.ggml_c.GGUF_TYPE_UINT64,
-            mod.impl.ggml_c.GGUF_TYPE_INT64,
-            mod.impl.ggml_c.GGUF_TYPE_FLOAT64,
-            mod.impl.ggml_c.GGUF_TYPE_BOOL,
+            mod.gguf.GGUF_TYPE_UINT8,
+            mod.gguf.GGUF_TYPE_INT8,
+            mod.gguf.GGUF_TYPE_UINT16,
+            mod.gguf.GGUF_TYPE_INT16,
+            mod.gguf.GGUF_TYPE_UINT32,
+            mod.gguf.GGUF_TYPE_INT32,
+            mod.gguf.GGUF_TYPE_FLOAT32,
+            mod.gguf.GGUF_TYPE_UINT64,
+            mod.gguf.GGUF_TYPE_INT64,
+            mod.gguf.GGUF_TYPE_FLOAT64,
+            mod.gguf.GGUF_TYPE_BOOL,
             => gguf_set_arr_data(ctx, kv.getKey().ptr, kv.getType(), @ptrCast(kv.data.items.ptr), ne),
-            mod.impl.ggml_c.GGUF_TYPE_STRING => {
+            mod.gguf.GGUF_TYPE_STRING => {
                 var tmp: std.ArrayList([*:0]const u8) = .empty;
                 defer tmp.deinit(std.heap.c_allocator);
                 tmp.resize(std.heap.c_allocator, ne) catch oom();
@@ -1939,7 +1986,7 @@ pub fn gguf_set_kv(ctx: ?*mod.impl.ggml_c.struct_gguf_context, src: ?*const mod.
 ///
 /// The tensor struct is copied by value; only its shape, type, name and data
 /// pointer are used. Aborts on a duplicate name, as the C++ does.
-pub fn gguf_add_tensor(ctx: ?*mod.impl.ggml_c.struct_gguf_context, tensor: ?*const mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn gguf_add_tensor(ctx: ?*mod.gguf.gguf_context, tensor: ?*const mod.types.ggml_tensor) callconv(.c) void {
     mod.impl.assert(tensor != null, "tensor");
     if (gguf_find_tensor(@ptrCast(ctx), @ptrCast(&tensor.?.name)) != -1) {
         mod.impl.abort("duplicate tensor name");
@@ -1958,7 +2005,7 @@ pub fn gguf_add_tensor(ctx: ?*mod.impl.ggml_c.struct_gguf_context, tensor: ?*con
 ///
 /// Recomputes this tensor's strides and then every later tensor's offset, so
 /// the data section stays one contiguous block.
-pub fn gguf_set_tensor_type(ctx: ?*mod.impl.ggml_c.struct_gguf_context, name: [*:0]const u8, t: c_uint) callconv(.c) void {
+pub fn gguf_set_tensor_type(ctx: ?*mod.gguf.gguf_context, name: [*:0]const u8, t: c_uint) callconv(.c) void {
     const tensor_id = gguf_find_tensor(@ptrCast(ctx), name);
     if (tensor_id < 0) {
         mod.impl.abort("tensor not found");
@@ -1973,7 +2020,7 @@ pub fn gguf_set_tensor_type(ctx: ?*mod.impl.ggml_c.struct_gguf_context, name: [*
 
     tensor.nb[0] = type_size;
     tensor.nb[1] = tensor.nb[0] * @as(usize, @intCast(@divTrunc(tensor.ne[0], blck_size)));
-    for (2..mod.impl.ggml_c.GGML_MAX_DIMS) |i| {
+    for (2..mod.types.GGML_MAX_DIMS) |i| {
         tensor.nb[i] = tensor.nb[i - 1] * @as(usize, @intCast(tensor.ne[i - 1]));
     }
 
@@ -1990,7 +2037,7 @@ pub fn gguf_set_tensor_type(ctx: ?*mod.impl.ggml_c.struct_gguf_context, name: [*
 ///
 /// Records where the tensor's bytes live; the context does not take ownership
 /// and does not copy.
-pub fn gguf_set_tensor_data(ctx: ?*mod.impl.ggml_c.struct_gguf_context, name: [*:0]const u8, data: ?*const anyopaque) callconv(.c) void {
+pub fn gguf_set_tensor_data(ctx: ?*mod.gguf.gguf_context, name: [*:0]const u8, data: ?*const anyopaque) callconv(.c) void {
     const tensor_id = gguf_find_tensor(@ptrCast(ctx), name);
     if (tensor_id < 0) {
         mod.impl.abort("tensor not found");
@@ -2090,7 +2137,7 @@ fn Writer(comptime Impl: type) type {
             try self.writeStr(kv.getKey());
 
             if (kv.is_array) {
-                try self.writeEnum(mod.impl.ggml_c.GGUF_TYPE_ARRAY);
+                try self.writeEnum(mod.gguf.GGUF_TYPE_ARRAY);
                 try self.writeEnum(kv.getType());
                 try self.write(ne);
             } else {
@@ -2098,21 +2145,21 @@ fn Writer(comptime Impl: type) type {
             }
 
             switch (kv.getType()) {
-                mod.impl.ggml_c.GGUF_TYPE_UINT8,
-                mod.impl.ggml_c.GGUF_TYPE_INT8,
-                mod.impl.ggml_c.GGUF_TYPE_UINT16,
-                mod.impl.ggml_c.GGUF_TYPE_INT16,
-                mod.impl.ggml_c.GGUF_TYPE_UINT32,
-                mod.impl.ggml_c.GGUF_TYPE_INT32,
-                mod.impl.ggml_c.GGUF_TYPE_FLOAT32,
-                mod.impl.ggml_c.GGUF_TYPE_UINT64,
-                mod.impl.ggml_c.GGUF_TYPE_INT64,
-                mod.impl.ggml_c.GGUF_TYPE_FLOAT64,
+                mod.gguf.GGUF_TYPE_UINT8,
+                mod.gguf.GGUF_TYPE_INT8,
+                mod.gguf.GGUF_TYPE_UINT16,
+                mod.gguf.GGUF_TYPE_INT16,
+                mod.gguf.GGUF_TYPE_UINT32,
+                mod.gguf.GGUF_TYPE_INT32,
+                mod.gguf.GGUF_TYPE_FLOAT32,
+                mod.gguf.GGUF_TYPE_UINT64,
+                mod.gguf.GGUF_TYPE_INT64,
+                mod.gguf.GGUF_TYPE_FLOAT64,
                 => try self.writeBytes(kv.data.items),
-                mod.impl.ggml_c.GGUF_TYPE_BOOL => {
+                mod.gguf.GGUF_TYPE_BOOL => {
                     for (0..ne) |i| try self.writeBool(kv.getVal(bool, i));
                 },
-                mod.impl.ggml_c.GGUF_TYPE_STRING => {
+                mod.gguf.GGUF_TYPE_STRING => {
                     for (0..ne) |i| try self.writeStr(kv.getValStr(i));
                 },
                 else => mod.impl.abort("invalid type"),
@@ -2217,7 +2264,7 @@ const BufWriter = struct {
 
 /// Ports `struct gguf_writer_file` (gguf.cpp:1610 @1579b0254).
 const FileWriter = struct {
-    file: *mod.impl.ggml_c.FILE,
+    file: *anyopaque,
 
     /// Ports `gguf_writer_file`'s `int8_t` `write` (gguf.cpp:1617 @1579b0254).
     ///
@@ -2310,10 +2357,10 @@ fn writeOut(ctx: *const Context, gw: anytype, only_meta: bool) WriteError!void {
     const n_tensors = ctx.info.items.len;
 
     // write header
-    try gw.write(@as(u8, mod.impl.ggml_c.GGUF_MAGIC[0]));
-    try gw.write(@as(u8, mod.impl.ggml_c.GGUF_MAGIC[1]));
-    try gw.write(@as(u8, mod.impl.ggml_c.GGUF_MAGIC[2]));
-    try gw.write(@as(u8, mod.impl.ggml_c.GGUF_MAGIC[3]));
+    try gw.write(@as(u8, mod.gguf.GGUF_MAGIC[0]));
+    try gw.write(@as(u8, mod.gguf.GGUF_MAGIC[1]));
+    try gw.write(@as(u8, mod.gguf.GGUF_MAGIC[2]));
+    try gw.write(@as(u8, mod.gguf.GGUF_MAGIC[3]));
     try gw.write(ctx.version);
     try gw.write(@as(i64, @intCast(n_tensors)));
     try gw.write(@as(i64, @intCast(n_kv)));
@@ -2357,7 +2404,7 @@ fn writeToBuf(ctx: *const Context, buf: *std.ArrayList(u8), only_meta: bool) voi
 ///
 /// Return: true on success. The C++'s `catch (const std::runtime_error &)` is
 /// this `catch`; the message it logged is emitted at the failing write.
-pub fn gguf_write_to_file_ptr(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, file: ?*mod.impl.ggml_c.FILE, only_meta: bool) callconv(.c) bool {
+pub fn gguf_write_to_file_ptr(ctx: ?*const mod.gguf.gguf_context, file: ?*anyopaque, only_meta: bool) callconv(.c) bool {
     mod.impl.assert(file != null, "file");
 
     const backing: FileWriter = .{ .file = file.? };
@@ -2369,7 +2416,7 @@ pub fn gguf_write_to_file_ptr(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, 
 /// Ports `gguf_write_to_file` (gguf.cpp:1723 @1579b0254).
 ///
 /// Return: true on success. The file is closed either way.
-pub fn gguf_write_to_file(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, fname: [*:0]const u8, only_meta: bool) callconv(.c) bool {
+pub fn gguf_write_to_file(ctx: ?*const mod.gguf.gguf_context, fname: [*:0]const u8, only_meta: bool) callconv(.c) bool {
     const file = mod.runtime.ggml_fopen(fname, "wb") orelse {
         mod.impl.logError(
             "%s: failed to open file '%s' for writing GGUF data\n",
@@ -2391,7 +2438,7 @@ pub fn gguf_write_to_file(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, fnam
 ///
 /// Return: the byte length of the metadata section, padding included. Computed
 /// by serialising it and measuring, as the C++ does.
-pub fn gguf_get_meta_size(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) callconv(.c) usize {
+pub fn gguf_get_meta_size(ctx: ?*const mod.gguf.gguf_context) callconv(.c) usize {
     // only return size
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(std.heap.c_allocator);
@@ -2403,7 +2450,7 @@ pub fn gguf_get_meta_size(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) call
 ///
 /// Parameters:
 /// - `data`: at least `gguf_get_meta_size` bytes, written in full.
-pub fn gguf_get_meta_data(ctx: ?*const mod.impl.ggml_c.struct_gguf_context, data: ?*anyopaque) callconv(.c) void {
+pub fn gguf_get_meta_data(ctx: ?*const mod.gguf.gguf_context, data: ?*anyopaque) callconv(.c) void {
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(std.heap.c_allocator);
     writeToBuf(ctxOfConst(ctx), &buf, true);
@@ -2424,27 +2471,27 @@ test {
 }
 
 test "type sizes and names match the C's two tables" {
-    try std.testing.expectEqual(@as(usize, 1), typeSize(mod.impl.ggml_c.GGUF_TYPE_UINT8));
-    try std.testing.expectEqual(@as(usize, 1), typeSize(mod.impl.ggml_c.GGUF_TYPE_INT8));
-    try std.testing.expectEqual(@as(usize, 2), typeSize(mod.impl.ggml_c.GGUF_TYPE_UINT16));
-    try std.testing.expectEqual(@as(usize, 4), typeSize(mod.impl.ggml_c.GGUF_TYPE_FLOAT32));
-    try std.testing.expectEqual(@as(usize, 8), typeSize(mod.impl.ggml_c.GGUF_TYPE_FLOAT64));
+    try std.testing.expectEqual(@as(usize, 1), typeSize(mod.gguf.GGUF_TYPE_UINT8));
+    try std.testing.expectEqual(@as(usize, 1), typeSize(mod.gguf.GGUF_TYPE_INT8));
+    try std.testing.expectEqual(@as(usize, 2), typeSize(mod.gguf.GGUF_TYPE_UINT16));
+    try std.testing.expectEqual(@as(usize, 4), typeSize(mod.gguf.GGUF_TYPE_FLOAT32));
+    try std.testing.expectEqual(@as(usize, 8), typeSize(mod.gguf.GGUF_TYPE_FLOAT64));
     // The C++ map gives these entries 0 and comments them "undefined".
-    try std.testing.expectEqual(@as(usize, 0), typeSize(mod.impl.ggml_c.GGUF_TYPE_STRING));
-    try std.testing.expectEqual(@as(usize, 0), typeSize(mod.impl.ggml_c.GGUF_TYPE_ARRAY));
+    try std.testing.expectEqual(@as(usize, 0), typeSize(mod.gguf.GGUF_TYPE_STRING));
+    try std.testing.expectEqual(@as(usize, 0), typeSize(mod.gguf.GGUF_TYPE_ARRAY));
     // The `it == end` arm.
     try std.testing.expectEqual(@as(usize, 0), typeSize(999));
 
-    try std.testing.expectEqualStrings("u8", std.mem.span(gguf_type_name(mod.impl.ggml_c.GGUF_TYPE_UINT8).?));
-    try std.testing.expectEqualStrings("f32", std.mem.span(gguf_type_name(mod.impl.ggml_c.GGUF_TYPE_FLOAT32).?));
-    try std.testing.expectEqualStrings("arr", std.mem.span(gguf_type_name(mod.impl.ggml_c.GGUF_TYPE_ARRAY).?));
-    try std.testing.expectEqualStrings("f64", std.mem.span(gguf_type_name(mod.impl.ggml_c.GGUF_TYPE_FLOAT64).?));
+    try std.testing.expectEqualStrings("u8", std.mem.span(gguf_type_name(mod.gguf.GGUF_TYPE_UINT8).?));
+    try std.testing.expectEqualStrings("f32", std.mem.span(gguf_type_name(mod.gguf.GGUF_TYPE_FLOAT32).?));
+    try std.testing.expectEqualStrings("arr", std.mem.span(gguf_type_name(mod.gguf.GGUF_TYPE_ARRAY).?));
+    try std.testing.expectEqualStrings("f64", std.mem.span(gguf_type_name(mod.gguf.GGUF_TYPE_FLOAT64).?));
     try std.testing.expect(gguf_type_name(999) == null);
 }
 
 /// Serialises `ctx` the way `gguf_get_meta_data` does and hands back the bytes.
 /// The caller frees them.
-fn metaBytes(ctx: ?*const mod.impl.ggml_c.struct_gguf_context) ![]u8 {
+fn metaBytes(ctx: ?*const mod.gguf.gguf_context) ![]u8 {
     const n = gguf_get_meta_size(ctx);
     const buf = try std.testing.allocator.alloc(u8, n);
     gguf_get_meta_data(ctx, buf.ptr);
@@ -2477,7 +2524,7 @@ test "every scalar type round-trips through write and read" {
     defer gguf_free(back);
 
     try std.testing.expectEqual(gguf_get_n_kv(ctx), gguf_get_n_kv(back));
-    try std.testing.expectEqual(@as(u32, mod.impl.ggml_c.GGUF_VERSION), gguf_get_version(back));
+    try std.testing.expectEqual(@as(u32, mod.gguf.GGUF_VERSION), gguf_get_version(back));
 
     try std.testing.expectEqual(@as(u8, 0xAB), gguf_get_val_u8(back, gguf_find_key(back, "k.u8")));
     try std.testing.expectEqual(@as(i8, -7), gguf_get_val_i8(back, gguf_find_key(back, "k.i8")));
@@ -2510,13 +2557,13 @@ test "arrays round-trip, and a bool array stays one byte per element" {
     defer gguf_free(ctx);
 
     const i32s = [_]i32{ 1, -2, 3, -4, 5 };
-    gguf_set_arr_data(ctx, "a.i32", mod.impl.ggml_c.GGUF_TYPE_INT32, &i32s, i32s.len);
+    gguf_set_arr_data(ctx, "a.i32", mod.gguf.GGUF_TYPE_INT32, &i32s, i32s.len);
 
     const f32s = [_]f32{ 0.5, 0.25, 0.125 };
-    gguf_set_arr_data(ctx, "a.f32", mod.impl.ggml_c.GGUF_TYPE_FLOAT32, &f32s, f32s.len);
+    gguf_set_arr_data(ctx, "a.f32", mod.gguf.GGUF_TYPE_FLOAT32, &f32s, f32s.len);
 
     const bools = [_]i8{ 1, 0, 1, 1 };
-    gguf_set_arr_data(ctx, "a.bool", mod.impl.ggml_c.GGUF_TYPE_BOOL, &bools, bools.len);
+    gguf_set_arr_data(ctx, "a.bool", mod.gguf.GGUF_TYPE_BOOL, &bools, bools.len);
 
     const strs = [_][*:0]const u8{ "alpha", "beta", "" };
     gguf_set_arr_str(ctx, "a.str", &strs, strs.len);
@@ -2530,8 +2577,8 @@ test "arrays round-trip, and a bool array stays one byte per element" {
 
     {
         const id = gguf_find_key(back, "a.i32");
-        try std.testing.expectEqual(@as(c_uint, mod.impl.ggml_c.GGUF_TYPE_ARRAY), gguf_get_kv_type(back, id));
-        try std.testing.expectEqual(@as(c_uint, mod.impl.ggml_c.GGUF_TYPE_INT32), gguf_get_arr_type(back, id));
+        try std.testing.expectEqual(@as(c_uint, mod.gguf.GGUF_TYPE_ARRAY), gguf_get_kv_type(back, id));
+        try std.testing.expectEqual(@as(c_uint, mod.gguf.GGUF_TYPE_INT32), gguf_get_arr_type(back, id));
         try std.testing.expectEqual(@as(usize, i32s.len), gguf_get_arr_n(back, id));
         const got: [*]const i32 = @ptrCast(@alignCast(gguf_get_arr_data(back, id).?));
         try std.testing.expectEqualSlices(i32, &i32s, got[0..i32s.len]);
@@ -2544,14 +2591,14 @@ test "arrays round-trip, and a bool array stays one byte per element" {
     {
         // The header promises bool arrays are stored as int8 on all platforms.
         const id = gguf_find_key(back, "a.bool");
-        try std.testing.expectEqual(@as(c_uint, mod.impl.ggml_c.GGUF_TYPE_BOOL), gguf_get_arr_type(back, id));
+        try std.testing.expectEqual(@as(c_uint, mod.gguf.GGUF_TYPE_BOOL), gguf_get_arr_type(back, id));
         try std.testing.expectEqual(@as(usize, bools.len), gguf_get_arr_n(back, id));
         const got: [*]const i8 = @ptrCast(gguf_get_arr_data(back, id).?);
         try std.testing.expectEqualSlices(i8, &bools, got[0..bools.len]);
     }
     {
         const id = gguf_find_key(back, "a.str");
-        try std.testing.expectEqual(@as(c_uint, mod.impl.ggml_c.GGUF_TYPE_STRING), gguf_get_arr_type(back, id));
+        try std.testing.expectEqual(@as(c_uint, mod.gguf.GGUF_TYPE_STRING), gguf_get_arr_type(back, id));
         try std.testing.expectEqual(@as(usize, strs.len), gguf_get_arr_n(back, id));
         try std.testing.expectEqualStrings("alpha", std.mem.span(gguf_get_arr_str(back, id, 0)));
         try std.testing.expectEqualStrings("beta", std.mem.span(gguf_get_arr_str(back, id, 1)));
@@ -2569,9 +2616,9 @@ test "tensor metadata round-trips with shape, type and offset" {
     // A shape whose size is already a multiple of the alignment would let an
     // unpadded offset calculation pass -- measured: with 8x4 f32 (128 bytes,
     // pad(128, 32) == 128) dropping the `GGML_PAD` here changes nothing.
-    const a = mod.context.ggml_new_tensor_1d(gctx, mod.impl.ggml_c.GGML_TYPE_F32, 5);
+    const a = mod.context.ggml_new_tensor_1d(gctx, mod.types.GGML_TYPE_F32, 5);
     _ = mod.context.ggml_set_name(a, "weight.a");
-    const b = mod.context.ggml_new_tensor_1d(gctx, mod.impl.ggml_c.GGML_TYPE_F16, 16);
+    const b = mod.context.ggml_new_tensor_1d(gctx, mod.types.GGML_TYPE_F16, 16);
     _ = mod.context.ggml_set_name(b, "bias.b");
 
     const ctx = gguf_init_empty().?;
@@ -2599,7 +2646,7 @@ test "tensor metadata round-trips with shape, type and offset" {
 
     const ia = gguf_find_tensor(back, "weight.a");
     try std.testing.expectEqual(@as(i64, 0), ia);
-    try std.testing.expectEqual(@as(c_uint, mod.impl.ggml_c.GGML_TYPE_F32), gguf_get_tensor_type(back, ia));
+    try std.testing.expectEqual(@as(c_uint, mod.types.GGML_TYPE_F32), gguf_get_tensor_type(back, ia));
     const ne = gguf_get_tensor_ne(back, ia);
     try std.testing.expectEqual(@as(i64, 5), ne[0]);
     // Trailing extents are not written; the reader fills them back in as 1.
@@ -2609,7 +2656,7 @@ test "tensor metadata round-trips with shape, type and offset" {
     try std.testing.expectEqual(mod.types.ggml_nbytes(a), gguf_get_tensor_size(back, ia));
 
     const ib = gguf_find_tensor(back, "bias.b");
-    try std.testing.expectEqual(@as(c_uint, mod.impl.ggml_c.GGML_TYPE_F16), gguf_get_tensor_type(back, ib));
+    try std.testing.expectEqual(@as(c_uint, mod.types.GGML_TYPE_F16), gguf_get_tensor_type(back, ib));
     try std.testing.expectEqual(gguf_get_tensor_offset(ctx, 1), gguf_get_tensor_offset(back, ib));
 
     try std.testing.expectEqual(@as(i64, -1), gguf_find_tensor(back, "nope"));
@@ -2622,7 +2669,7 @@ test "a GGUF that starts mid-file aligns its data section to its own start" {
     // alignment is what tells the two apart.
     const gctx = mod.context.ggml_init(.{ .mem_size = 1024 * 1024, .mem_buffer = null, .no_alloc = true }).?;
     defer mod.context.ggml_free(gctx);
-    const a = mod.context.ggml_new_tensor_1d(gctx, mod.impl.ggml_c.GGML_TYPE_F32, 5);
+    const a = mod.context.ggml_new_tensor_1d(gctx, mod.types.GGML_TYPE_F32, 5);
     _ = mod.context.ggml_set_name(a, "weight.a");
 
     const ctx = gguf_init_empty().?;
@@ -2653,7 +2700,7 @@ test "a GGUF that starts mid-file aligns its data section to its own start" {
 }
 
 test "a malformed buffer is rejected rather than parsed" {
-    const params: mod.impl.ggml_c.gguf_init_params = .{ .no_alloc = true, .ctx = null };
+    const params: mod.gguf.gguf_init_params = .{ .no_alloc = true, .ctx = null };
 
     try std.testing.expect(gguf_init_from_buffer(null, 0, params) == null);
 
@@ -2739,7 +2786,7 @@ test "gguf_set_kv copies every key from another context" {
     gguf_set_val_i32(src, "s.i32", -42);
     gguf_set_val_str(src, "s.str", "copied");
     const arr = [_]u16{ 7, 8, 9 };
-    gguf_set_arr_data(src, "s.arr", mod.impl.ggml_c.GGUF_TYPE_UINT16, &arr, arr.len);
+    gguf_set_arr_data(src, "s.arr", mod.gguf.GGUF_TYPE_UINT16, &arr, arr.len);
     const strs = [_][*:0]const u8{ "x", "y" };
     gguf_set_arr_str(src, "s.strs", &strs, strs.len);
 
@@ -2764,9 +2811,9 @@ test "general.alignment is honoured and validated" {
     const ctx = gguf_init_empty().?;
     defer gguf_free(ctx);
 
-    try std.testing.expectEqual(@as(usize, mod.impl.ggml_c.GGUF_DEFAULT_ALIGNMENT), gguf_get_alignment(ctx));
+    try std.testing.expectEqual(@as(usize, mod.gguf.GGUF_DEFAULT_ALIGNMENT), gguf_get_alignment(ctx));
 
-    gguf_set_val_u32(ctx, mod.impl.ggml_c.GGUF_KEY_GENERAL_ALIGNMENT, 64);
+    gguf_set_val_u32(ctx, mod.gguf.GGUF_KEY_GENERAL_ALIGNMENT, 64);
     const bytes = try metaBytes(ctx);
     defer std.testing.allocator.free(bytes);
 
@@ -2846,7 +2893,7 @@ const RawGguf = struct {
     }
     fn kvU32(self: *RawGguf, key: []const u8, v: u32) !void {
         try self.str(key);
-        try self.int(u32, mod.impl.ggml_c.GGUF_TYPE_UINT32);
+        try self.int(u32, mod.gguf.GGUF_TYPE_UINT32);
         try self.int(u32, v);
     }
     fn tensor(self: *RawGguf, name: []const u8, ne: []const i64, t: u32, offset: u64) !void {
@@ -2858,7 +2905,7 @@ const RawGguf = struct {
     }
     /// Pads to the default alignment, where the data section would start.
     fn pad(self: *RawGguf) !void {
-        while (self.buf.items.len % mod.impl.ggml_c.GGUF_DEFAULT_ALIGNMENT != 0) try self.buf.append(std.testing.allocator, 0);
+        while (self.buf.items.len % mod.gguf.GGUF_DEFAULT_ALIGNMENT != 0) try self.buf.append(std.testing.allocator, 0);
     }
     fn parses(self: *RawGguf) bool {
         const ctx = gguf_init_from_buffer(self.buf.items.ptr, self.buf.items.len, .{ .no_alloc = true, .ctx = null }) orelse return false;
@@ -2871,9 +2918,9 @@ const RawGguf = struct {
 var captured_log: [512]u8 = undefined;
 var captured_len: usize = 0;
 
-fn captureLog(level: mod.impl.ggml_c.enum_ggml_log_level, text: [*c]const u8, user_data: ?*anyopaque) callconv(.c) void {
+fn captureLog(level: mod.types.ggml_log_level, text: [*c]const u8, user_data: ?*anyopaque) callconv(.c) void {
     _ = user_data;
-    if (level != mod.impl.ggml_c.GGML_LOG_LEVEL_ERROR) return;
+    if (level != mod.types.GGML_LOG_LEVEL_ERROR) return;
     const s = std.mem.span(text);
     if (std.mem.indexOf(u8, s, "failed to read") != null) return; // the generic trailer
     captured_len = @min(s.len, captured_log.len);
@@ -2924,8 +2971,8 @@ test "a NUL byte in a key or a tensor name is rejected with upstream's message" 
         var raw: RawGguf = .{};
         defer raw.deinit();
         try raw.header(2, 0);
-        try raw.tensor("u", &.{8}, mod.impl.ggml_c.GGML_TYPE_F32, 0);
-        try raw.tensor("t\x00", &.{8}, mod.impl.ggml_c.GGML_TYPE_F32, 32);
+        try raw.tensor("u", &.{8}, mod.types.GGML_TYPE_F32, 0);
+        try raw.tensor("t\x00", &.{8}, mod.types.GGML_TYPE_F32, 32);
         try expectRejected(&raw, "gguf_init_from_reader: tensor name 1 contains a NUL byte\n");
     }
     {
@@ -2934,7 +2981,7 @@ test "a NUL byte in a key or a tensor name is rejected with upstream's message" 
         defer raw.deinit();
         try raw.header(0, 1);
         try raw.str("s");
-        try raw.int(u32, mod.impl.ggml_c.GGUF_TYPE_STRING);
+        try raw.int(u32, mod.gguf.GGUF_TYPE_STRING);
         try raw.str("a\x00b");
         try raw.pad();
         try std.testing.expect(raw.parses());
@@ -2945,9 +2992,9 @@ test "a duplicate tensor name is rejected with upstream's message" {
     var raw: RawGguf = .{};
     defer raw.deinit();
     try raw.header(3, 0);
-    try raw.tensor("u", &.{8}, mod.impl.ggml_c.GGML_TYPE_F32, 0);
-    try raw.tensor("t", &.{8}, mod.impl.ggml_c.GGML_TYPE_F32, 32);
-    try raw.tensor("t", &.{8}, mod.impl.ggml_c.GGML_TYPE_F32, 64);
+    try raw.tensor("u", &.{8}, mod.types.GGML_TYPE_F32, 0);
+    try raw.tensor("t", &.{8}, mod.types.GGML_TYPE_F32, 32);
+    try raw.tensor("t", &.{8}, mod.types.GGML_TYPE_F32, 64);
     try expectRejected(&raw, "gguf_init_from_reader: duplicate tensor name 't' for tensor 2\n");
 }
 
@@ -2956,7 +3003,7 @@ test "a shape whose element count overflows int64 is rejected" {
         var raw: RawGguf = .{};
         defer raw.deinit();
         try raw.header(1, 0);
-        try raw.tensor("big", &.{ 1 << 32, 1 << 31 }, mod.impl.ggml_c.GGML_TYPE_I8, 0);
+        try raw.tensor("big", &.{ 1 << 32, 1 << 31 }, mod.types.GGML_TYPE_I8, 0);
         try expectRejected(&raw, "gguf_init_from_reader: incorrect shape for a tensor 'big' may cause overflow errors: (4294967296, 2147483648, 1, 1) is >= INT64_MAX (9223372036854775807)\n");
     }
     {
@@ -2964,7 +3011,7 @@ test "a shape whose element count overflows int64 is rejected" {
         var raw: RawGguf = .{};
         defer raw.deinit();
         try raw.header(1, 0);
-        try raw.tensor("big", &.{ 4, 1 << 20, 1, 1 << 41 }, mod.impl.ggml_c.GGML_TYPE_I8, 0);
+        try raw.tensor("big", &.{ 4, 1 << 20, 1, 1 << 41 }, mod.types.GGML_TYPE_I8, 0);
         try expectRejected(&raw, "gguf_init_from_reader: incorrect shape for a tensor 'big' may cause overflow errors: (4, 1048576, 1, 2199023255552) is >= INT64_MAX (9223372036854775807)\n");
     }
     {
@@ -2972,7 +3019,7 @@ test "a shape whose element count overflows int64 is rejected" {
         var raw: RawGguf = .{};
         defer raw.deinit();
         try raw.header(1, 0);
-        try raw.tensor("empty", &.{ 3, 0, 1 << 62 }, mod.impl.ggml_c.GGML_TYPE_I8, 0);
+        try raw.tensor("empty", &.{ 3, 0, 1 << 62 }, mod.types.GGML_TYPE_I8, 0);
         try raw.pad();
         try std.testing.expect(raw.parses());
     }
@@ -2983,7 +3030,7 @@ test "a tensor whose padded size wraps is rejected" {
     var raw: RawGguf = .{};
     defer raw.deinit();
     try raw.header(1, 0);
-    try raw.tensor("huge", &.{(1 << 62) - 1}, mod.impl.ggml_c.GGML_TYPE_F32, 0);
+    try raw.tensor("huge", &.{(1 << 62) - 1}, mod.types.GGML_TYPE_F32, 0);
     try raw.pad();
     try expectRejected(&raw, "gguf_init_from_reader: tensor 'huge' size 18446744073709551612 overflows after padding (alignment 32)\n");
 }

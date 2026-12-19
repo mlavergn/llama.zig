@@ -93,11 +93,12 @@ pub const Reference = struct {
 
 /// Extensions that can hold a definition worth citing. `.cu` and `.cuh` are
 /// the CUDA host layer's sources (`src/ggml/cuda/`); without them every one
-/// of its citations read "no such file". `.cpp.in` and `.h.in` are
-/// templates CMake configures, `build-info.cpp.in` and the web UI's
-/// `ui.cpp.in`/`ui.h.in`.
+/// of its citations read "no such file". `.m` is the Metal host layer's
+/// Objective-C (`src/ggml/metal/device.zig`, `context.zig`). `.cpp.in` and
+/// `.h.in` are templates CMake configures, `build-info.cpp.in` and the web
+/// UI's `ui.cpp.in`/`ui.h.in`.
 pub fn isSource(name: []const u8) bool {
-    for ([_][]const u8{ ".c", ".h", ".cpp", ".hpp", ".cu", ".cuh", ".cpp.in", ".h.in" }) |ext| {
+    for ([_][]const u8{ ".c", ".h", ".cpp", ".hpp", ".m", ".cu", ".cuh", ".cpp.in", ".h.in" }) |ext| {
         if (std.mem.endsWith(u8, name, ext)) return true;
     }
     return false;
@@ -351,7 +352,8 @@ pub fn scanFile(
     }
 }
 
-/// Collects every source file under `root`, recursively.
+/// Collects every source file under `root`, recursively; `root` may also be
+/// one file, as `build/vulkan_shaders_gen.zig` is the one port in `build/`.
 pub fn collect(
     arena: std.mem.Allocator,
     io: std.Io,
@@ -359,7 +361,13 @@ pub fn collect(
     root: []const u8,
     comptime want_zig: bool,
 ) !void {
-    var dir = std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true }) catch return;
+    var dir = std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true }) catch |err| {
+        if (err == error.NotDir) {
+            const ok = if (want_zig) std.mem.endsWith(u8, root, ".zig") else isSource(root);
+            if (ok) try out.append(arena, root);
+        }
+        return;
+    };
     defer dir.close(io);
 
     var walker = try dir.walk(arena);

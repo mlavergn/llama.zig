@@ -648,9 +648,10 @@ pub fn parse(argv: []const []const u8, w: *std.Io.Writer) !Result {
     return .{ .ok = args };
 }
 
-/// The version this binary reports. Ours, not llama.cpp's: a user asking a
-/// llamazig binary what it is should not be told a version of another project.
-pub const version = "0.0.1";
+/// The version this binary reports: the package's (`build.zig.zon`). Ours,
+/// not llama.cpp's: a user asking a llamazig binary what it is should not be
+/// told a version of another project.
+pub const version = @import("config").version;
 
 fn eq(a: []const u8, names: []const []const u8) bool {
     for (names) |n| {

@@ -72,8 +72,8 @@ grep -q '\$PLAIN_SFT' "$cases" && [ ! -f "$PLAIN_SFT" ] && { echo "FAIL: missing
 grep -q '\$FIX' "$cases" && [ ! -d "$FIX" ] && { echo "FAIL: missing $FIX -- run 'make arch-fixtures'" >&2; exit 2; }
 grep -q '\$MM' "$cases" && [ ! -d "$MM" ] && { echo "FAIL: missing $MM -- run 'make mmproj-fixtures'" >&2; exit 2; }
 
-zig build tools tools-ref --release="${TOOLS_O:-fast}" >/dev/null 2>&1 \
-    || { echo "FAIL: could not build the tools (zig build tools tools-ref)" >&2; exit 2; }
+testing/scripts/sync-build tools tools-ref --release="${TOOLS_O:-fast}" >/dev/null 2>&1 \
+    || { echo "FAIL: could not build the tools (testing/scripts/sync-build tools tools-ref)" >&2; exit 2; }
 
 port="$ROOT/zig-out/bin/llama-$tool"
 ref="$ROOT/zig-out/tools-ref/bin/llama-$tool"

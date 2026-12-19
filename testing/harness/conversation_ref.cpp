@@ -13,7 +13,7 @@
 //
 // This is that loop written a second time, from that contract, against the stock
 // pieces -- `llama.cpp.zmake`'s libllama decodes, and upstream's
-// `llama-common` (`libllama-common-ref.a`, `zig build tools-ref`) does the
+// `llama-common` (`llama-common-ref.o`, `zig build tools-ref`) does the
 // rest, as upstream's `llama-cli` reaches it through the server it runs:
 //   - `common_chat_templates_init` (chat.cpp:729 @620d2225c) and a
 //     `common_chat_session` (chat.cpp:1683 @620d2225c) render the request

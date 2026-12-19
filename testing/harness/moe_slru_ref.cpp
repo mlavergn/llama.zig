@@ -3,7 +3,7 @@
 // **Not a port.** `moe_cache_lru` lives in an anonymous namespace in
 // llama-moe-cache.cpp, so nothing outside that translation unit can name it.
 // This file includes the unmodified source, with `llama_moe_cache` renamed so
-// the class does not collide with libllama-ref.a's, and wraps the struct in
+// the class does not collide with llama-ref.o's, and wraps the struct in
 // plain C functions. The `n_cpu` callback is `impl::copy`'s lambda
 // (llama-moe-cache.cpp:814 @171527522), over a share and a carry the caller
 // owns.

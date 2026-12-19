@@ -26,6 +26,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 const src = "models/dflash.cpp";
 
@@ -314,15 +315,15 @@ fn otherModel(b: *const llama.graph.Builder) *const llama.model.Model {
 /// Ports `llama_model_dflash`'s `graph<true>`'s `build_inp_embd_enc`
 /// (models/dflash.cpp:192 @1579b0254): the target model's features, its
 /// chosen layers concatenated, given as the batch's embeddings.
-fn buildInpEmbdEnc(b: *const llama.graph.Builder) *llama.impl.llama_c.ggml_tensor {
+fn buildInpEmbdEnc(b: *const llama.graph.Builder) *ggml.types.ggml_tensor {
     const hp = b.hparams;
 
     const n_embd_inp: i64 = hp.nEmbdInpEnc();
     const inp_target = std.heap.c_allocator.create(llama.graph.InpEmbd) catch oom();
     inp_target.* = .{ .n_embd = n_embd_inp };
 
-    inp_target.embd = llama.impl.llama_c.ggml_new_tensor_2d(b.ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_embd_inp, b.n_tokens);
-    llama.impl.llama_c.ggml_set_input(inp_target.embd);
+    inp_target.embd = ggml.context.ggml_new_tensor_2d(b.ctx0, ggml.types.GGML_TYPE_F32, n_embd_inp, b.n_tokens);
+    ggml.ops.ggml_set_input(inp_target.embd.?);
 
     const cur = inp_target.embd.?;
     b.cb(cur, "inp_embd", -1);
@@ -344,27 +345,27 @@ fn buildGraphEnc(model: *const llama.model.Model, b: *const llama.graph.Builder)
     cur = b.buildNorm(cur, model.output_norm_enc, null, .rms, -1);
     b.cb(cur, "enc_norm_out", -1);
 
-    llama.impl.llama_c.ggml_set_output(cur);
+    ggml.ops.ggml_set_output(cur);
     b.res.t_h_nextn = cur;
 
-    llama.impl.llama_c.ggml_build_forward_expand(b.gf, cur);
+    ggml.graph.ggml_build_forward_expand(b.gf, cur);
 }
 
 /// Ports `build_inp_target_features` (models/dflash.cpp:225 @1579b0254): the
 /// target features of an injection batch, the batch's host embeddings or
 /// rows of the target's layer-input device buffer.
-fn buildInpTargetFeatures(b: *const llama.graph.Builder, inp: *llama.graph.InpEmbd, n_embd_inp: i64) *llama.impl.llama_c.ggml_tensor {
+fn buildInpTargetFeatures(b: *const llama.graph.Builder, inp: *llama.graph.InpEmbd, n_embd_inp: i64) *ggml.types.ggml_tensor {
     if (b.ubatch.embd_row != null) {
         llama.impl.assert(b.layer_inp_src != null and b.layer_inp_src.?.ne[0] == n_embd_inp, src, 227, "g.layer_inp_src != nullptr && g.layer_inp_src->ne[0] == n_embd_inp");
 
-        inp.embd_rows = llama.impl.llama_c.ggml_new_tensor_1d(b.ctx0, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
-        llama.impl.llama_c.ggml_set_input(inp.embd_rows);
+        inp.embd_rows = ggml.context.ggml_new_tensor_1d(b.ctx0, ggml.types.GGML_TYPE_I32, b.n_tokens);
+        ggml.ops.ggml_set_input(inp.embd_rows.?);
 
-        return llama.impl.llama_c.ggml_get_rows(b.ctx0, b.layer_inp_src, inp.embd_rows);
+        return ggml.ops.ggml_get_rows(b.ctx0, b.layer_inp_src.?, inp.embd_rows.?);
     }
 
-    inp.embd = llama.impl.llama_c.ggml_new_tensor_2d(b.ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_embd_inp, b.n_tokens);
-    llama.impl.llama_c.ggml_set_input(inp.embd);
+    inp.embd = ggml.context.ggml_new_tensor_2d(b.ctx0, ggml.types.GGML_TYPE_F32, n_embd_inp, b.n_tokens);
+    ggml.ops.ggml_set_input(inp.embd.?);
 
     return inp.embd.?;
 }
@@ -378,7 +379,7 @@ fn buildInpTargetFeatures(b: *const llama.graph.Builder, inp: *llama.graph.InpEm
 /// - `model`: the draft.
 ///
 /// Return: the fused features, `[n_embd, n_tokens]`, a graph node.
-pub fn buildInjectInp(b: *const llama.graph.Builder, model: *const llama.model.Model) *llama.impl.llama_c.ggml_tensor {
+pub fn buildInjectInp(b: *const llama.graph.Builder, model: *const llama.model.Model) *ggml.types.ggml_tensor {
     const n_embd_inp: i64 = b.hparams.nEmbdInpEnc();
 
     const inp = std.heap.c_allocator.create(llama.graph.InpEmbd) catch oom();
@@ -402,7 +403,7 @@ pub fn buildInjectInp(b: *const llama.graph.Builder, model: *const llama.model.M
 ///
 /// Return: the draft's token embeddings, or the target model's (shared
 /// through `ctx_other`) when the draft has none; owned by that model.
-pub fn getTokEmbd(b: *const llama.graph.Builder, model: *const llama.model.Model) *llama.impl.llama_c.ggml_tensor {
+pub fn getTokEmbd(b: *const llama.graph.Builder, model: *const llama.model.Model) *ggml.types.ggml_tensor {
     if (model.tok_embd) |t| {
         return t;
     }
@@ -422,7 +423,7 @@ pub fn getTokEmbd(b: *const llama.graph.Builder, model: *const llama.model.Model
 ///
 /// Return: the draft's LM head, or the target model's (shared through
 /// `ctx_other`) when the draft has none; owned by that model.
-pub fn getLmHead(b: *const llama.graph.Builder, model: *const llama.model.Model) *llama.impl.llama_c.ggml_tensor {
+pub fn getLmHead(b: *const llama.graph.Builder, model: *const llama.model.Model) *ggml.types.ggml_tensor {
     if (model.output) |o| {
         return o;
     }
@@ -446,7 +447,7 @@ pub const GraphBase = struct {
     use_iswa: bool,
     sections: [4]c_int,
 
-    inp_pos: *llama.impl.llama_c.ggml_tensor,
+    inp_pos: *ggml.types.ggml_tensor,
 
     inp_attn: ?*llama.graph.InpAttnKv = null,
     inp_attn_iswa: ?*llama.graph.InpAttnKvIswa = null,
@@ -496,23 +497,23 @@ pub const GraphBase = struct {
     /// the others the first layer's `rope_freqs`, if any.
     ///
     /// Return: `cur` roped, a graph node, or `cur` itself.
-    pub fn buildRope(self: *const GraphBase, cur: *llama.impl.llama_c.ggml_tensor, pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+    pub fn buildRope(self: *const GraphBase, cur: *ggml.types.ggml_tensor, pos: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         const b = self.b;
         if (!b.hparams.hasRope(@intCast(il))) {
             return cur;
         }
 
         var sections = self.sections;
-        return if (b.rope_type == llama.impl.llama_c.GGML_ROPE_TYPE_MROPE)
-            llama.impl.llama_c.ggml_rope_multi(b.ctx0, cur, pos, null, @intCast(b.n_rot), &sections, b.rope_type, b.n_ctx_orig, b.freq_base, b.freq_scale, b.ext_factor, b.attn_factor, b.beta_fast, b.beta_slow)
+        return if (b.rope_type == ggml.types.GGML_ROPE_TYPE_MROPE)
+            ggml.ops.ggml_rope_multi(b.ctx0, cur, pos, null, @intCast(b.n_rot), &sections, b.rope_type, b.n_ctx_orig, b.freq_base, b.freq_scale, b.ext_factor, b.attn_factor, b.beta_fast, b.beta_slow)
         else
-            llama.impl.llama_c.ggml_rope_ext(b.ctx0, cur, pos, self.model.layers[0].rope_freqs, @intCast(b.n_rot), b.rope_type, b.n_ctx_orig, b.freq_base, b.freq_scale, b.ext_factor, b.attn_factor, b.beta_fast, b.beta_slow);
+            ggml.ops.ggml_rope_ext(b.ctx0, cur, pos, self.model.layers[0].rope_freqs, @intCast(b.n_rot), b.rope_type, b.n_ctx_orig, b.freq_base, b.freq_scale, b.ext_factor, b.attn_factor, b.beta_fast, b.beta_slow);
     }
 
     /// Ports `graph_base`'s `store_inject_kv` (models/dflash.cpp:317
     /// @1579b0254): one layer's injected K and V, rotated into the cache's
     /// rotated space, written to its (sub-)cache.
-    pub fn storeInjectKv(self: *const GraphBase, Kcur_: *llama.impl.llama_c.ggml_tensor, Vcur_: *llama.impl.llama_c.ggml_tensor, il: c_int) void {
+    pub fn storeInjectKv(self: *const GraphBase, Kcur_: *ggml.types.ggml_tensor, Vcur_: *ggml.types.ggml_tensor, il: c_int) void {
         const b = self.b;
         const ctx = b.ctx0;
         var Kcur = Kcur_;
@@ -534,8 +535,8 @@ pub const GraphBase = struct {
             if (v_rot) |r| {
                 Vcur = llama.graph.mulMatHadamard(ctx, Vcur, r);
             }
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, kv.cpyK(ctx, Kcur, k_idxs, il));
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, kv.cpyV(ctx, Vcur, v_idxs, il));
+            ggml.graph.ggml_build_forward_expand(b.gf, kv.cpyK(ctx, Kcur, k_idxs, il));
+            ggml.graph.ggml_build_forward_expand(b.gf, kv.cpyV(ctx, Vcur, v_idxs, il));
         } else {
             const inp_attn = self.inp_attn.?;
             if (inp_attn.self_k_rot[uil]) |r| {
@@ -544,8 +545,8 @@ pub const GraphBase = struct {
             if (inp_attn.self_v_rot[uil]) |r| {
                 Vcur = llama.graph.mulMatHadamard(ctx, Vcur, r);
             }
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, inp_attn.mctx.cpyK(ctx, Kcur, inp_attn.getKIdxs(), il));
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, inp_attn.mctx.cpyV(ctx, Vcur, inp_attn.getVIdxs(), il));
+            ggml.graph.ggml_build_forward_expand(b.gf, inp_attn.mctx.cpyK(ctx, Kcur, inp_attn.getKIdxs(), il));
+            ggml.graph.ggml_build_forward_expand(b.gf, inp_attn.mctx.cpyV(ctx, Vcur, inp_attn.getVIdxs(), il));
         }
     }
 
@@ -555,7 +556,7 @@ pub const GraphBase = struct {
     /// (`build_inject_ctx_mix`).
     ///
     /// Return: the fused features, or null on the per-layer path.
-    pub fn buildInject(self: *const GraphBase) ?*llama.impl.llama_c.ggml_tensor {
+    pub fn buildInject(self: *const GraphBase) ?*ggml.types.ggml_tensor {
         const b = self.b;
         const model = self.model;
         const ctx = b.ctx0;
@@ -576,12 +577,12 @@ pub const GraphBase = struct {
             const shared_kv = layer.wv == null;
             var Vcur = if (shared_kv) Kcur else b.buildLoraMm(layer.wv.?, inp_g);
 
-            Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, self.n_embd_head, b.n_head_kv, b.n_tokens);
-            Vcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Vcur, self.n_embd_head, b.n_head_kv, b.n_tokens);
+            Kcur = ggml.ops.ggml_reshape_3d(ctx, Kcur, self.n_embd_head, b.n_head_kv, b.n_tokens);
+            Vcur = ggml.ops.ggml_reshape_3d(ctx, Vcur, self.n_embd_head, b.n_head_kv, b.n_tokens);
 
             Kcur = b.buildNorm(Kcur, layer.attn_k_norm, null, .rms, il);
             if (shared_kv) {
-                Vcur = llama.impl.llama_c.ggml_rms_norm(ctx, Vcur, b.hparams.f_norm_rms_eps);
+                Vcur = ggml.ops.ggml_rms_norm(ctx, Vcur, b.hparams.f_norm_rms_eps);
             }
             Kcur = self.buildRope(Kcur, self.inp_pos, il);
             b.cb(Kcur, "Kcur_injected", il);
@@ -592,7 +593,7 @@ pub const GraphBase = struct {
 
         b.res.t_embd = inp_g;
 
-        llama.impl.llama_c.ggml_build_forward_expand(b.gf, inp_g);
+        ggml.graph.ggml_build_forward_expand(b.gf, inp_g);
 
         return inp_g;
     }
@@ -619,7 +620,7 @@ pub const GraphBase = struct {
 
         // [n_target, n_embd, n_tokens]: the mix is a matmul over the target
         // taps.
-        feats = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, feats, n_embd, n_target, n_tokens), 1, 0, 2, 3));
+        feats = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_permute(ctx, ggml.ops.ggml_reshape_3d(ctx, feats, n_embd, n_target, n_tokens), 1, 0, 2, 3));
         b.cb(feats, "inp_target_features", -1);
 
         // The driver keeps the f_rnn rows of the context positions.
@@ -627,7 +628,7 @@ pub const GraphBase = struct {
             const t = buildMix(b, feats, mix, model.dspark_markov_ctx_norm, -1);
             b.res.t_h_nextn = t;
             b.cb(t, "f_rnn", -1);
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, t);
+            ggml.graph.ggml_build_forward_expand(b.gf, t);
         }
 
         var il: c_int = 0;
@@ -637,8 +638,8 @@ pub const GraphBase = struct {
 
             const cur = buildMix(b, feats, layer.dflash_ctx_mix.?, layer.dflash_ctx_norm, il);
 
-            var Kcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, b.buildLoraMm(layer.dflash_wk_ctx.?, cur), self.n_embd_head, b.n_head_kv, n_tokens);
-            const Vcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, b.buildLoraMm(layer.dflash_wv_ctx.?, cur), self.n_embd_head, b.n_head_kv, n_tokens);
+            var Kcur: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, b.buildLoraMm(layer.dflash_wk_ctx.?, cur), self.n_embd_head, b.n_head_kv, n_tokens);
+            const Vcur: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, b.buildLoraMm(layer.dflash_wv_ctx.?, cur), self.n_embd_head, b.n_head_kv, n_tokens);
 
             Kcur = b.buildNorm(Kcur, layer.dflash_attn_k_ctx_norm, null, .rms, il);
             Kcur = self.buildRope(Kcur, self.inp_pos, il);
@@ -651,8 +652,8 @@ pub const GraphBase = struct {
 
     /// `build_mix`, a lambda of `build_inject_ctx_mix` (models/dflash.cpp:389
     /// @1579b0254): the mix of the target taps, normed.
-    fn buildMix(b: *const llama.graph.Builder, feats: *llama.impl.llama_c.ggml_tensor, mix: *llama.impl.llama_c.ggml_tensor, norm: ?*llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
-        const cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(b.ctx0, b.buildLoraMm(mix, feats), b.n_embd, b.n_tokens);
+    fn buildMix(b: *const llama.graph.Builder, feats: *ggml.types.ggml_tensor, mix: *ggml.types.ggml_tensor, norm: ?*ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
+        const cur: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(b.ctx0, b.buildLoraMm(mix, feats), b.n_embd, b.n_tokens);
         return b.buildNorm(cur, norm, null, .rms, il);
     }
 
@@ -660,10 +661,10 @@ pub const GraphBase = struct {
     /// @1579b0254): a token batch's ids, as the graph's token input.
     ///
     /// Return: the I32 `[n_tokens]` input.
-    pub fn buildInpTokens(self: *const GraphBase) *llama.impl.llama_c.ggml_tensor {
+    pub fn buildInpTokens(self: *const GraphBase) *ggml.types.ggml_tensor {
         const b = self.b;
-        const inp_tokens: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_new_tensor_1d(b.ctx0, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
-        llama.impl.llama_c.ggml_set_input(inp_tokens);
+        const inp_tokens: *ggml.types.ggml_tensor = ggml.context.ggml_new_tensor_1d(b.ctx0, ggml.types.GGML_TYPE_I32, b.n_tokens);
+        ggml.ops.ggml_set_input(inp_tokens);
         b.res.t_inp_tokens = inp_tokens;
 
         const inp = std.heap.c_allocator.create(llama.graph.InpEmbd) catch oom();
@@ -681,7 +682,7 @@ pub const GraphBase = struct {
     /// present -- and the final norm.
     ///
     /// Return: the normed hidden state, `[n_embd, n_tokens]`, also `t_embd`.
-    pub fn buildLayers(self: *const GraphBase, inp_tokens: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
+    pub fn buildLayers(self: *const GraphBase, inp_tokens: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const b = self.b;
         const model = self.model;
         const ctx = b.ctx0;
@@ -690,15 +691,15 @@ pub const GraphBase = struct {
 
         const kq_scale: f32 = if (hp.f_attention_scale != 0.0) hp.f_attention_scale else 1.0 / stdlib.libm.sqrtfInt(n_embd_head);
 
-        var inpL: *llama.impl.llama_c.ggml_tensor = if (model.dspark_mask_embd != null)
+        var inpL: *ggml.types.ggml_tensor = if (model.dspark_mask_embd != null)
             llama.models.dspark.buildDsparkInpBlock(b, model, inp_tokens)
         else
-            llama.impl.llama_c.ggml_get_rows(ctx, getTokEmbd(b, model), inp_tokens);
+            ggml.ops.ggml_get_rows(ctx, getTokEmbd(b, model), inp_tokens);
         if (model.tok_norm != null and model.dspark_mask_embd == null) {
             inpL = b.buildNorm(inpL, model.tok_norm, null, .rms, -1);
         }
         if (hp.f_embedding_scale != 0.0) {
-            inpL = llama.impl.llama_c.ggml_scale(ctx, inpL, hp.f_embedding_scale);
+            inpL = ggml.ops.ggml_scale(ctx, inpL, hp.f_embedding_scale);
         }
         b.cb(inpL, "inp_noise_embd", -1);
 
@@ -709,7 +710,7 @@ pub const GraphBase = struct {
             var noise_norm = b.buildNorm(inpL, layer.attn_norm, null, .rms, il);
             b.cb(noise_norm, "noise_norm", il);
 
-            var attn_dynamic: ?*llama.impl.llama_c.ggml_tensor = null;
+            var attn_dynamic: ?*ggml.types.ggml_tensor = null;
             if (layer.dflash_attn_conv_proj) |proj| {
                 attn_dynamic = b.buildLoraMm(proj, noise_norm);
                 noise_norm = llama.models.dflash2.buildDflash2Conv(b, noise_norm, attn_dynamic, layer.dflash_attn_conv_base, 0);
@@ -721,14 +722,14 @@ pub const GraphBase = struct {
             const shared_kv = layer.wv == null;
             var Vcur = if (shared_kv) Kcur else b.buildLoraMm(layer.wv.?, noise_norm);
 
-            Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
-            Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
-            Vcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Vcur, n_embd_head, b.n_head_kv, b.n_tokens);
+            Qcur = ggml.ops.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
+            Kcur = ggml.ops.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
+            Vcur = ggml.ops.ggml_reshape_3d(ctx, Vcur, n_embd_head, b.n_head_kv, b.n_tokens);
 
             Qcur = b.buildNorm(Qcur, layer.attn_q_norm, null, .rms, il);
             Kcur = b.buildNorm(Kcur, layer.attn_k_norm, null, .rms, il);
             if (shared_kv) {
-                Vcur = llama.impl.llama_c.ggml_rms_norm(ctx, Vcur, hp.f_norm_rms_eps);
+                Vcur = ggml.ops.ggml_rms_norm(ctx, Vcur, hp.f_norm_rms_eps);
             }
 
             Qcur = self.buildRope(Qcur, self.inp_pos, il);
@@ -744,7 +745,7 @@ pub const GraphBase = struct {
                 b.buildAttn(self.inp_attn.?, layer.wo, null, Qcur, Kcur, Vcur, null, layer.attn_sinks, null, kq_scale, il);
 
             if (hp.f_attn_value_scale != 0.0) {
-                cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_attn_value_scale);
+                cur = ggml.ops.ggml_scale(ctx, cur, hp.f_attn_value_scale);
                 b.cb(cur, "attn_out_scaled", il);
             }
 
@@ -758,13 +759,13 @@ pub const GraphBase = struct {
                 b.cb(cur, "attn_post_norm", il);
             }
 
-            const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+            const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
             b.cb(ffn_inp, "ffn_inp", il);
 
             cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
             b.cb(cur, "ffn_norm", il);
 
-            var ffn_dynamic: ?*llama.impl.llama_c.ggml_tensor = null;
+            var ffn_dynamic: ?*ggml.types.ggml_tensor = null;
             if (layer.dflash_ffn_conv_proj) |proj| {
                 ffn_dynamic = b.buildLoraMm(proj, cur);
                 cur = llama.models.dflash2.buildDflash2Conv(b, cur, ffn_dynamic, layer.dflash_ffn_conv_base, 0);
@@ -784,9 +785,9 @@ pub const GraphBase = struct {
                 b.cb(cur, "ffn_post_norm", il);
             }
 
-            cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+            cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
             if (layer.out_scale) |sc| {
-                cur = llama.impl.llama_c.ggml_mul(ctx, cur, sc);
+                cur = ggml.ops.ggml_mul(ctx, cur, sc);
             }
             b.cb(cur, "l_out", il);
 
@@ -807,7 +808,7 @@ pub const GraphBase = struct {
     /// and a reduced vocabulary scattered to the target's.
     ///
     /// Return: the logits, also `t_logits`.
-    pub fn buildLogits(self: *const GraphBase, cur_: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
+    pub fn buildLogits(self: *const GraphBase, cur_: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const b = self.b;
         const model = self.model;
         const ctx = b.ctx0;
@@ -820,7 +821,7 @@ pub const GraphBase = struct {
         // vocabulary are dropped.
         const n_vocab: i64 = model.vocab.nTokens();
         if (model.d2t == null and cur.ne[0] > n_vocab) {
-            cur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, cur, n_vocab, cur.ne[1], cur.nb[1], 0));
+            cur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_2d(ctx, cur, n_vocab, cur.ne[1], cur.nb[1], 0));
         }
 
         // DFlash2 feeds these logits to the selector, so they need the
@@ -828,13 +829,13 @@ pub const GraphBase = struct {
         // the sampler instead.
         if (model.dflash_selector_hidden != null) {
             if (hp.f_logit_scale != 0.0) {
-                cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
+                cur = ggml.ops.ggml_scale(ctx, cur, hp.f_logit_scale);
             }
             // A softcap after the selector's correction is applied there instead.
             if (hp.f_final_logit_softcapping > 0.0 and !hp.dflash_softcap_post) {
-                cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
-                cur = llama.impl.llama_c.ggml_tanh(ctx, cur);
-                cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
+                cur = ggml.ops.ggml_scale(ctx, cur, 1.0 / hp.f_final_logit_softcapping);
+                cur = ggml.ops.ggml_tanh(ctx, cur);
+                cur = ggml.ops.ggml_scale(ctx, cur, hp.f_final_logit_softcapping);
             }
         }
 
@@ -844,12 +845,12 @@ pub const GraphBase = struct {
             const n_draft_vocab = cur.ne[0];
             const n_outputs = cur.ne[1];
 
-            llama.impl.assert(d2t.type == llama.impl.llama_c.GGML_TYPE_I64, src, 587, "model.d2t->type == GGML_TYPE_I64");
+            llama.impl.assert(d2t.type == ggml.types.GGML_TYPE_I64, src, 587, "model.d2t->type == GGML_TYPE_I64");
             llama.impl.assert(d2t.ne[0] == n_draft_vocab, src, 588, "model.d2t->ne[0] == n_draft_vocab");
 
-            const logits: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_fill(ctx, llama.impl.llama_c.ggml_new_tensor_3d(ctx, llama.impl.llama_c.GGML_TYPE_F32, 1, n_vocab, n_outputs), -std.math.inf(f32));
-            cur = llama.impl.llama_c.ggml_set_rows(ctx, logits, llama.impl.llama_c.ggml_reshape_3d(ctx, cur, 1, n_draft_vocab, n_outputs), llama.impl.llama_c.ggml_reshape_3d(ctx, d2t, n_draft_vocab, 1, 1));
-            cur = llama.impl.llama_c.ggml_reshape_2d(ctx, cur, n_vocab, n_outputs);
+            const logits: *ggml.types.ggml_tensor = ggml.ops.ggml_fill(ctx, ggml.context.ggml_new_tensor_3d(ctx, ggml.types.GGML_TYPE_F32, 1, n_vocab, n_outputs), -std.math.inf(f32));
+            cur = ggml.ops.ggml_set_rows(ctx, logits, ggml.ops.ggml_reshape_3d(ctx, cur, 1, n_draft_vocab, n_outputs), ggml.ops.ggml_reshape_3d(ctx, d2t, n_draft_vocab, 1, 1));
+            cur = ggml.ops.ggml_reshape_2d(ctx, cur, n_vocab, n_outputs);
         }
         b.cb(cur, "result_output", -1);
         b.res.t_logits = cur;

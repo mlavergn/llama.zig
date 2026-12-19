@@ -1,0 +1,125 @@
+#!/bin/bash
+# Copy the upstream files the port builds from into the port's own tree, or
+# check that the copies match.
+#
+# **Not a port.** Sync tooling. The port never reads `llama.cpp/` outside the
+# sync: what its build needs from upstream -- GPU kernels, shader sources,
+# the headers `nvcc` and `src/ggml/varargs.c` compile against, the Windows
+# manifest, the web UI's sources -- is carried beside the code that uses it, and
+# this script is the one place that list lives.
+#
+# The carried paths do not mirror upstream's, so each entry names both:
+#
+#   <kind> <carried path> <source path> [<exclude>...]
+#
+# `file` copies one file; `dir` mirrors a directory (files under it that
+# upstream deletes are deleted here), skipping the excluded names. Sources
+# are relative to the repository root, under `llama.cpp/`. The web UI is
+# carried as source, never as a built bundle: `-Dui` runs npm on it
+# (build/ui.zig), and an npm tree left in the submodule (`node_modules`,
+# `.svelte-kit`, `dist`) is not carried.
+#
+# Usage (from the repository root):
+#   testing/scripts/carry-upstream           copy every entry
+#   testing/scripts/carry-upstream --check   compare; exit 1 on any difference
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+MODE=copy
+if [ "${1:-}" = "--check" ]; then MODE=check; fi
+
+UP=llama.cpp/ggml
+
+# The table. The shared headers are exactly the closure the carried CUDA
+# sources, `varargs.c` and upstream's Vulkan host layer (`-Dvulkan-port=false`)
+# include (`ggml-impl.h` -> `gguf.h`,
+# `ggml-backend-impl.h` -> `ggml-backend.h` -> `ggml-alloc.h`); the Metal
+# kernels take `ggml-common.h` from the same place. CUDA keeps upstream's
+# directory name: six of its sources include `"ggml-cuda/<x>.cuh"`.
+ENTRIES=$(cat <<EOF
+file src/ggml/include/ggml.h                $UP/include/ggml.h
+file src/ggml/include/ggml-alloc.h          $UP/include/ggml-alloc.h
+file src/ggml/include/ggml-backend.h        $UP/include/ggml-backend.h
+file src/ggml/include/ggml-cuda.h           $UP/include/ggml-cuda.h
+file src/ggml/include/gguf.h                $UP/include/gguf.h
+file src/ggml/include/ggml-common.h         $UP/src/ggml-common.h
+file src/ggml/include/ggml-impl.h           $UP/src/ggml-impl.h
+file src/ggml/include/ggml-backend-impl.h   $UP/src/ggml-backend-impl.h
+file src/ggml/include/ggml-backend-dl.h     $UP/src/ggml-backend-dl.h
+file src/ggml/include/ggml-cpp.h            $UP/include/ggml-cpp.h
+file src/ggml/include/ggml-cpu.h            $UP/include/ggml-cpu.h
+file src/ggml/include/ggml-vulkan.h         $UP/include/ggml-vulkan.h
+dir  src/ggml/metal/kernels                 $UP/src/ggml-metal/kernels           ggml-metal-impl.h
+file src/ggml/metal/kernels/ggml-metal-impl.h $UP/src/ggml-metal/ggml-metal-impl.h
+dir  src/ggml/cuda/kernels/ggml-cuda        $UP/src/ggml-cuda                    CMakeLists.txt
+dir  src/ggml/vulkan/shaders                $UP/src/ggml-vulkan/vulkan-shaders   CMakeLists.txt vulkan-shaders-gen.cpp
+file build/win-app.manifest                 llama.cpp/common/win-app.manifest
+dir  tools/server/ui                        llama.cpp/ui                         node_modules .svelte-kit dist
+EOF
+)
+
+fail=0
+files=0
+
+while read -r kind dst src excludes; do
+    [ -n "$kind" ] || continue
+    if [ ! -e "$src" ]; then
+        echo "carry-upstream: missing source $src" >&2
+        exit 2
+    fi
+    case "$kind" in
+    file)
+        if [ "$MODE" = copy ]; then
+            mkdir -p "$(dirname "$dst")"
+            cp -p "$src" "$dst"
+        elif ! cmp -s "$src" "$dst"; then
+            echo "DIFF $dst (from $src)"
+            fail=1
+        fi
+        files=$((files + 1))
+        ;;
+    dir)
+        args=()
+        for e in $excludes; do args+=(--exclude "$e"); done
+        if [ "$MODE" = copy ]; then
+            mkdir -p "$dst"
+            rsync -a --delete ${args[@]+"${args[@]}"} "$src/" "$dst/"
+        else
+            # rsync's dry run, by checksum and ignoring times and modes,
+            # lists exactly what a copy would change: differing or missing
+            # files, and extra files it would delete. Unchanged entries
+            # itemize as `.`.
+            out=$(rsync -rlnic --delete ${args[@]+"${args[@]}"} "$src/" "$dst/" | grep -v '^\.' || true)
+            if [ -n "$out" ]; then
+                echo "DIFF $dst (from $src):"
+                echo "$out" | sed 's/^/  /'
+                fail=1
+            fi
+        fi
+        n=$(cd "$src" && find . -type f $(for e in $excludes; do printf -- "-not -name %s " "$e"; done) | wc -l)
+        files=$((files + n))
+        ;;
+    *)
+        echo "carry-upstream: bad entry kind '$kind'" >&2
+        exit 2
+        ;;
+    esac
+done <<< "$ENTRIES"
+
+if [ "$files" -eq 0 ]; then
+    echo "carry-upstream: no files compared" >&2
+    exit 2
+fi
+if [ "$MODE" = check ]; then
+    # The tables generated from a carried header's source are held the same way.
+    testing/scripts/gen-common-tables --check >/dev/null || { echo "DIFF src/ggml/quants/tables.zig"; fail=1; }
+    testing/scripts/gen-header-golden --check >/dev/null || { echo "DIFF testing/golden/header_layout_golden.zig"; fail=1; }
+    if [ "$fail" -ne 0 ]; then
+        echo "check-carried: FAIL -- run testing/scripts/carry-upstream" >&2
+        exit 1
+    fi
+    echo "check-carried: $files files match their upstream sources"
+else
+    echo "carry-upstream: $files files carried"
+fi

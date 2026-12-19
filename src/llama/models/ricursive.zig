@@ -13,6 +13,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// A `runtime_error` whose `what()` is upstream's `format(...)`, which is
 /// `snprintf`: `%g` has no `std.fmt` equivalent.
@@ -211,15 +212,15 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             // per layer.
             var v_in = attn_in;
             if (layer.attn_vres_lambda) |lambda| {
-                const mix = llama.impl.llama_c.ggml_sigmoid(ctx, lambda);
-                v_in = llama.impl.llama_c.ggml_add(ctx, inp_vres, llama.impl.llama_c.ggml_mul(ctx, llama.impl.llama_c.ggml_sub(ctx, attn_in, inp_vres), mix));
+                const mix = ggml.ops.ggml_sigmoid(ctx, lambda);
+                v_in = ggml.ops.ggml_add(ctx, inp_vres, ggml.ops.ggml_mul(ctx, ggml.ops.ggml_sub(ctx, attn_in, inp_vres), mix));
                 b.cb(v_in, "vres_in", il);
             }
             var Vcur = b.buildLoraMm(layer.wv.?, v_in);
 
-            Qcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
-            Kcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
-            Vcur = llama.impl.llama_c.ggml_reshape_3d(ctx, Vcur, n_embd_head, b.n_head_kv, b.n_tokens);
+            Qcur = ggml.ops.ggml_reshape_3d(ctx, Qcur, n_embd_head, b.n_head, b.n_tokens);
+            Kcur = ggml.ops.ggml_reshape_3d(ctx, Kcur, n_embd_head, b.n_head_kv, b.n_tokens);
+            Vcur = ggml.ops.ggml_reshape_3d(ctx, Vcur, n_embd_head, b.n_head_kv, b.n_tokens);
 
             Qcur = b.buildNorm(Qcur, layer.attn_q_norm, null, .rms, il);
             Kcur = b.buildNorm(Kcur, layer.attn_k_norm, null, .rms, il);
@@ -239,9 +240,9 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
             if (layer.wqkv_gate) |wg| {
                 var gate = b.buildLoraMm(wg, attn_in);
-                gate = llama.impl.llama_c.ggml_sigmoid(ctx, gate);
+                gate = ggml.ops.ggml_sigmoid(ctx, gate);
                 b.cb(gate, "attn_gate", il);
-                cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
+                cur = ggml.ops.ggml_mul(ctx, cur, gate);
                 b.cb(cur, "attn_gated", il);
             }
 
@@ -250,14 +251,14 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
         // `inp_out_ids` is never null here.
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
 
         cur = b.buildNorm(cur, layer.attn_post_norm, null, .rms, il);
         b.cb(cur, "attn_post_norm", il);
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(ffn_inp, "ffn_inp", il);
 
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
@@ -267,9 +268,9 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             const gate = b.buildLoraMm(layer.ffn_gate.?, cur);
             const up = b.buildLoraMm(layer.ffn_up.?, cur);
             cur = if (hp.swiglu_clamp[ilu] > 0.0)
-                llama.impl.llama_c.ggml_swiglu_clamp(ctx, gate, up, hp.swiglu_clamp[ilu])
+                ggml.ops.ggml_swiglu_clamp(ctx, gate, up, hp.swiglu_clamp[ilu])
             else
-                llama.impl.llama_c.ggml_swiglu_split(ctx, gate, up);
+                ggml.ops.ggml_swiglu_split(ctx, gate, up);
             b.cb(cur, "ffn_swiglu", il);
             cur = b.buildLoraMm(layer.ffn_down.?, cur);
             b.cb(cur, "ffn_out", il);
@@ -278,7 +279,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         cur = b.buildNorm(cur, layer.ffn_post_norm, null, .rms, il);
         b.cb(cur, "ffn_post_norm", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
 

@@ -13,11 +13,11 @@ const block_size = 256;
 
 /// Ports `ggml_cuda_conv_2d_transpose_p0` (conv2d-transpose.cu:71
 /// @1579b0254). Input is (W, H, C_in, N), kernel is (W, H, C_out, C_in).
-pub fn conv2dTransposeP0(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const kernel = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const input = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    ggml.impl.assert(kernel.type == ggml.impl.ggml_c.GGML_TYPE_F16 or kernel.type == ggml.impl.ggml_c.GGML_TYPE_F32, "kernel->type == GGML_TYPE_F16 || kernel->type == GGML_TYPE_F32");
-    ggml.impl.assert(input.type == ggml.impl.ggml_c.GGML_TYPE_F32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "input->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32");
+pub fn conv2dTransposeP0(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const kernel = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const input = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    ggml.impl.assert(kernel.type == ggml.types.GGML_TYPE_F16 or kernel.type == ggml.types.GGML_TYPE_F32, "kernel->type == GGML_TYPE_F16 || kernel->type == GGML_TYPE_F32");
+    ggml.impl.assert(input.type == ggml.types.GGML_TYPE_F32 and dst.type == ggml.types.GGML_TYPE_F32, "input->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32");
 
     const input_data: ?*const anyopaque = input.data;
     const output_data: ?*anyopaque = dst.data;
@@ -48,7 +48,7 @@ pub fn conv2dTransposeP0(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.
 
     const p: ggml.cuda.kernels.LaunchParams = .{ .grid = .{ .x = @bitCast(blocks) }, .block = .{ .x = block_size }, .shmem = 0, .stream = st };
     const args = .{ input_data, kernel_data, output_data, input_w, input_h, output_w, output_h, kernel_w, kernel_h, stride, channels_in, channels_out, batches };
-    if (kernel.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
+    if (kernel.type == ggml.types.GGML_TYPE_F16) {
         ggml.cuda.kernels.launch(ggml.cuda.kernels.get("conv2d-transpose", "conv2d_transpose_kernel<__half>"), p, args);
     } else {
         ggml.cuda.kernels.launch(ggml.cuda.kernels.get("conv2d-transpose", "conv2d_transpose_kernel<float>"), p, args);

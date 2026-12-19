@@ -12,8 +12,8 @@ const block_size = 256;
 
 /// Ports `ggml_cuda_op_diag` (diag.cu:36 @1579b0254), which launches with
 /// `<<<>>>`.
-pub fn opDiag(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn opDiag(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     const dst_d: ?*anyopaque = dst.data;
     const src0_d: ?*const anyopaque = src0.data;
@@ -47,8 +47,8 @@ pub fn opDiag(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor
     };
 
     switch (dst.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("diag", "diag_kernel<float>"), p, .{ dst_d, src0_d, ne0, ne1, ne2, ne3, n_elems }),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("diag", "diag_kernel<__half>"), p, .{ dst_d, src0_d, ne0, ne1, ne2, ne3, n_elems }),
+        ggml.types.GGML_TYPE_F32 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("diag", "diag_kernel<float>"), p, .{ dst_d, src0_d, ne0, ne1, ne2, ne3, n_elems }),
+        ggml.types.GGML_TYPE_F16 => ggml.cuda.kernels.launch(ggml.cuda.kernels.get("diag", "diag_kernel<__half>"), p, .{ dst_d, src0_d, ne0, ne1, ne2, ne3, n_elems }),
         else => ggml.impl.abort("unsupported type"),
     }
 }

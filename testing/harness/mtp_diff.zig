@@ -5,7 +5,7 @@
 //! `testing/harness/context_diff.zig`, which creates only target contexts: an MTP
 //! graph (`LLM_GRAPH_TYPE_DECODER_MTP`) is built only in a context of type
 //! `LLAMA_CONTEXT_TYPE_MTP`, fed the target's next-token hidden state. This
-//! loads one fixture with `load_mtp` through the C++ (`libllama-ref.a`) and
+//! loads one fixture with `load_mtp` through the C++ (`llama-ref.o`) and
 //! through the port's `api` functions of the same names, and runs one script
 //! on each, as `common/speculative.cpp`'s MTP drafter drives the two
 //! contexts:
@@ -31,6 +31,13 @@
 const std = @import("std");
 const input_tensor_order = @import("input_tensor_order.zig");
 const llama = @import("llama");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 /// The port, under the C names.
 const P = struct {
@@ -63,30 +70,30 @@ const P = struct {
 /// The C++, under the C names. The next-token embedding calls are in
 /// `llama.h`, so they are C symbols too.
 const R = struct {
-    pub const llama_model_load_from_file = llama.impl.llama_c.llama_model_load_from_file;
-    pub const llama_model_free = llama.impl.llama_c.llama_model_free;
-    pub const llama_model_n_embd_inp = llama.impl.llama_c.llama_model_n_embd_inp;
-    pub const llama_model_n_embd_out = llama.impl.llama_c.llama_model_n_embd_out;
-    pub const llama_model_get_vocab = llama.impl.llama_c.llama_model_get_vocab;
-    pub const llama_vocab_n_tokens = llama.impl.llama_c.llama_vocab_n_tokens;
-    pub const llama_init_from_model = llama.impl.llama_c.llama_init_from_model;
-    pub const llama_free = llama.impl.llama_c.llama_free;
-    pub const llama_decode = llama.impl.llama_c.llama_decode;
-    pub const llama_process = llama.impl.llama_c.llama_process;
-    pub const llama_get_logits_ith = llama.impl.llama_c.llama_get_logits_ith;
-    pub const llama_get_memory = llama.impl.llama_c.llama_get_memory;
-    pub const llama_memory_seq_pos_min = llama.impl.llama_c.llama_memory_seq_pos_min;
-    pub const llama_memory_seq_pos_max = llama.impl.llama_c.llama_memory_seq_pos_max;
-    pub const llama_batch_ext_init = llama.impl.llama_c.llama_batch_ext_init;
-    pub const llama_batch_ext_free = llama.impl.llama_c.llama_batch_ext_free;
-    pub const llama_batch_ext_clear = llama.impl.llama_c.llama_batch_ext_clear;
-    pub const llama_batch_ext_add_token = llama.impl.llama_c.llama_batch_ext_add_token;
-    pub const llama_batch_ext_add_embd = llama.impl.llama_c.llama_batch_ext_add_embd;
-    pub const llama_batch_ext_set_pos = llama.impl.llama_c.llama_batch_ext_set_pos;
-    pub const llama_batch_ext_set_embd_state = llama.impl.llama_c.llama_batch_ext_set_embd_state;
-    pub const llama_batch_ext_set_output_logits = llama.impl.llama_c.llama_batch_ext_set_output_logits;
-    pub const llama_set_embeddings_nextn = llama.impl.llama_c.llama_set_embeddings_nextn;
-    pub const llama_get_embeddings_nextn_ith = llama.impl.llama_c.llama_get_embeddings_nextn_ith;
+    pub const llama_model_load_from_file = reference.c("llama_model_load_from_file");
+    pub const llama_model_free = reference.c("llama_model_free");
+    pub const llama_model_n_embd_inp = reference.c("llama_model_n_embd_inp");
+    pub const llama_model_n_embd_out = reference.c("llama_model_n_embd_out");
+    pub const llama_model_get_vocab = reference.c("llama_model_get_vocab");
+    pub const llama_vocab_n_tokens = reference.c("llama_vocab_n_tokens");
+    pub const llama_init_from_model = reference.c("llama_init_from_model");
+    pub const llama_free = reference.c("llama_free");
+    pub const llama_decode = reference.c("llama_decode");
+    pub const llama_process = reference.c("llama_process");
+    pub const llama_get_logits_ith = reference.c("llama_get_logits_ith");
+    pub const llama_get_memory = reference.c("llama_get_memory");
+    pub const llama_memory_seq_pos_min = reference.c("llama_memory_seq_pos_min");
+    pub const llama_memory_seq_pos_max = reference.c("llama_memory_seq_pos_max");
+    pub const llama_batch_ext_init = reference.c("llama_batch_ext_init");
+    pub const llama_batch_ext_free = reference.c("llama_batch_ext_free");
+    pub const llama_batch_ext_clear = reference.c("llama_batch_ext_clear");
+    pub const llama_batch_ext_add_token = reference.c("llama_batch_ext_add_token");
+    pub const llama_batch_ext_add_embd = reference.c("llama_batch_ext_add_embd");
+    pub const llama_batch_ext_set_pos = reference.c("llama_batch_ext_set_pos");
+    pub const llama_batch_ext_set_embd_state = reference.c("llama_batch_ext_set_embd_state");
+    pub const llama_batch_ext_set_output_logits = reference.c("llama_batch_ext_set_output_logits");
+    pub const llama_set_embeddings_nextn = reference.c("llama_set_embeddings_nextn");
+    pub const llama_get_embeddings_nextn_ith = reference.c("llama_get_embeddings_nextn_ith");
 };
 
 // -----------------------------------------------------------------------------
@@ -105,7 +112,7 @@ fn note(comptime fmt: []const u8, args: anytype) void {
     if (stream) std.debug.print(fmt ++ "\n", args);
 }
 
-fn logCb(_: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(_: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     const r = rec orelse return;
     const t = std.mem.span(@as([*:0]const u8, @ptrCast(text)));
     r.appendSlice(std.heap.c_allocator, t) catch unreachable;
@@ -119,31 +126,31 @@ fn hashBytes(p: [*]const u8, n: usize) u64 {
 var scratch: std.ArrayList(u8) = .empty;
 var n_nodes: usize = 0;
 
-fn nodeCb(t: [*c]llama.impl.llama_c.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
+fn nodeCb(t: [*c]ggml.types.ggml_tensor, ask: bool, _: ?*anyopaque) callconv(.c) bool {
     if (ask) return true;
-    const node: *llama.impl.llama_c.ggml_tensor = t;
+    const node: *ggml.types.ggml_tensor = t;
     n_nodes += 1;
     const r = rec orelse return true;
     r.print(std.heap.c_allocator, "node {s} {s} {s} [{d},{d},{d},{d}] [{d},{d},{d},{d}] p", .{
-        std.mem.sliceTo(&node.name, 0), llama.impl.llama_c.ggml_op_desc(node), llama.impl.llama_c.ggml_type_name(node.type),
-        node.ne[0],                     node.ne[1],                            node.ne[2],
-        node.ne[3],                     node.nb[0],                            node.nb[1],
+        std.mem.sliceTo(&node.name, 0), reference.c("ggml_op_desc")(node), reference.c("ggml_type_name")(node.type),
+        node.ne[0],                     node.ne[1],                        node.ne[2],
+        node.ne[3],                     node.nb[0],                        node.nb[1],
         node.nb[2],                     node.nb[3],
     }) catch unreachable;
     for (node.op_params) |w| r.print(std.heap.c_allocator, " {x}", .{@as(u32, @bitCast(w))}) catch unreachable;
     r.appendSlice(std.heap.c_allocator, " src") catch unreachable;
     for (node.src) |s| {
         if (s == null) continue;
-        const src: *llama.impl.llama_c.ggml_tensor = s;
-        r.print(std.heap.c_allocator, " {s}:{s}", .{ std.mem.sliceTo(&src.name, 0), llama.impl.llama_c.ggml_op_desc(src) }) catch unreachable;
+        const src: *ggml.types.ggml_tensor = s;
+        r.print(std.heap.c_allocator, " {s}:{s}", .{ std.mem.sliceTo(&src.name, 0), reference.c("ggml_op_desc")(src) }) catch unreachable;
     }
     if (node.view_src != null) {
-        const v: *llama.impl.llama_c.ggml_tensor = node.view_src;
+        const v: *ggml.types.ggml_tensor = node.view_src;
         r.print(std.heap.c_allocator, " view {s}+{d}", .{ std.mem.sliceTo(&v.name, 0), node.view_offs }) catch unreachable;
     }
-    const n = llama.impl.llama_c.ggml_nbytes(node);
+    const n = reference.c("ggml_nbytes")(node);
     scratch.resize(std.heap.c_allocator, n) catch unreachable;
-    llama.impl.llama_c.ggml_backend_tensor_get(node, scratch.items.ptr, 0, n);
+    reference.c("ggml_backend_tensor_get")(node, scratch.items.ptr, 0, n);
     r.print(std.heap.c_allocator, " flags {x} h {x}\n", .{ node.flags, hashBytes(scratch.items.ptr, n) }) catch unreachable;
     return true;
 }
@@ -238,12 +245,12 @@ fn row(comptime what: []const u8, p: ?[*]f32, n: usize, i: i32) void {
 
 const n_prompt = 24;
 
-fn embd(p: [*]const f32, n: usize) llama.impl.llama_c.struct_llama_embd {
+fn embd(p: [*]const f32, n: usize) llama.api.types.llama_embd {
     return .{ .data = p, .n_rows = 1, .n_embd = n };
 }
 
 fn script(comptime A: type, path: [:0]const u8, gpu: bool) void {
-    var mp = llama.impl.llama_c.llama_model_default_params();
+    var mp = reference.c("llama_model_default_params")();
     if (!gpu) mp.n_gpu_layers = 0;
     mp.load_mtp = true;
 
@@ -257,7 +264,7 @@ fn script(comptime A: type, path: [:0]const u8, gpu: bool) void {
     const n_embd_out: usize = @intCast(A.llama_model_n_embd_out(model));
     note("n_vocab {d} n_embd_inp {d} n_embd_out {d}", .{ n_vocab, n_embd_inp, n_embd_out });
 
-    var cp = llama.impl.llama_c.llama_context_default_params();
+    var cp = reference.c("llama_context_default_params")();
     cp.n_ctx = 128;
     cp.n_ubatch = 64;
     cp.cb_eval = nodeCb;
@@ -270,8 +277,8 @@ fn script(comptime A: type, path: [:0]const u8, gpu: bool) void {
     // Unmasked: every row's hidden state, the trunk's crop_after_nextn.
     A.llama_set_embeddings_nextn(tctx, true, false);
 
-    var tb = llama.impl.llama_c.llama_batch_init(64, 0, 1);
-    defer llama.impl.llama_c.llama_batch_free(tb);
+    var tb = reference.c("llama_batch_init")(64, 0, 1);
+    defer reference.c("llama_batch_free")(tb);
     var tokens: [n_prompt]i32 = undefined;
     for (&tokens, 0..) |*t, k| t.* = @intCast((k * 37 + 11) % n_vocab);
     for (tokens, 0..) |t, k| {
@@ -297,10 +304,10 @@ fn script(comptime A: type, path: [:0]const u8, gpu: bool) void {
         if (r) |p| @memcpy(h_tgt[k * n_embd_out ..][0..n_embd_out], p[0..n_embd_out]);
     }
 
-    var dcp = llama.impl.llama_c.llama_context_default_params();
+    var dcp = reference.c("llama_context_default_params")();
     dcp.cb_eval = nodeCb;
     dcp.no_perf = true;
-    dcp.ctx_type = llama.impl.llama_c.LLAMA_CONTEXT_TYPE_MTP;
+    dcp.ctx_type = llama.api.types.LLAMA_CONTEXT_TYPE_MTP;
     dcp.n_ctx = 128;
     dcp.n_ubatch = 64;
     const dctx = A.llama_init_from_model(model, dcp) orelse {
@@ -330,7 +337,7 @@ fn script(comptime A: type, path: [:0]const u8, gpu: bool) void {
         const h_row: [*]const f32 = if (k == 0) zeros.ptr else h_tgt[(k - 1) * n_embd_out ..].ptr;
         note("catch-up {d}: idx {d} state {}", .{ k, idx, A.llama_batch_ext_set_embd_state(eb, idx, embd(h_row, n_embd_out)) });
     }
-    note("mtp catch-up: {d}", .{A.llama_process(dctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, eb)});
+    note("mtp catch-up: {d}", .{A.llama_process(dctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, eb)});
     note("mtp seq 0: [{d}, {d}]", .{ A.llama_memory_seq_pos_min(dmem, 0), A.llama_memory_seq_pos_max(dmem, 0) });
 
     // Three single-token drafts, each chaining the head's own state.
@@ -344,7 +351,7 @@ fn script(comptime A: type, path: [:0]const u8, gpu: bool) void {
         _ = A.llama_batch_ext_set_pos(eb, idx, &pos);
         _ = A.llama_batch_ext_set_embd_state(eb, idx, embd(h.ptr, n_embd_out));
         _ = A.llama_batch_ext_set_output_logits(eb, idx, true);
-        note("draft {d} at {d}: {d}", .{ s, pos, A.llama_process(dctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, eb) });
+        note("draft {d} at {d}: {d}", .{ s, pos, A.llama_process(dctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, eb) });
         const l = A.llama_get_logits_ith(dctx, 0);
         row("draft logits", l, n_vocab, 0);
         if (l) |r| id = argmax(r, n_vocab);
@@ -366,7 +373,7 @@ fn script(comptime A: type, path: [:0]const u8, gpu: bool) void {
         _ = A.llama_batch_ext_set_output_logits(eb, idx, true);
         pos += 1;
     }
-    note("draft batch: {d}", .{A.llama_process(dctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, eb)});
+    note("draft batch: {d}", .{A.llama_process(dctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, eb)});
     for (0..4) |k| {
         row("draft logits", A.llama_get_logits_ith(dctx, @intCast(k)), n_vocab, @intCast(k));
         row("draft h", A.llama_get_embeddings_nextn_ith(dctx, @intCast(k)), n_embd_out, @intCast(k));
@@ -389,7 +396,7 @@ fn script(comptime A: type, path: [:0]const u8, gpu: bool) void {
         _ = A.llama_batch_ext_set_output_logits(eb, idx, k == 2);
         pos += 1;
     }
-    note("draft embd batch: {d}", .{A.llama_process(dctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, eb)});
+    note("draft embd batch: {d}", .{A.llama_process(dctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, eb)});
     row("draft logits", A.llama_get_logits_ith(dctx, -1), n_vocab, -1);
     row("draft h", A.llama_get_embeddings_nextn_ith(dctx, -1), n_embd_out, -1);
     note("mtp seq 0: [{d}, {d}]", .{ A.llama_memory_seq_pos_min(dmem, 0), A.llama_memory_seq_pos_max(dmem, 0) });
@@ -420,10 +427,10 @@ pub fn main(init: std.process.Init) !void {
     const path: [:0]const u8 = args[1];
     const gpu = !(args.len > 2 and std.mem.eql(u8, args[2], "cpu"));
 
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.ggml_log_set(logCb, null);
-    llama.impl.llama_c.llama_backend_init();
+    reference.c("ggml_log_set")(logCb, null);
+    reference.c("llama_backend_init")();
 
     var ref: std.ArrayList(u8) = .empty;
     var port: std.ArrayList(u8) = .empty;

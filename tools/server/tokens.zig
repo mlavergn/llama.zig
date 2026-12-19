@@ -33,6 +33,7 @@ const stdlib = @import("stdlib");
 const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 /// `raw_buffer` (server-common.h:43 @1579b0254): a file's bytes.
 pub const RawBuffer = []u8;
@@ -61,7 +62,7 @@ pub const ServerTokens = struct {
     // list of tokens
     //   if the token is LLAMA_TOKEN_NULL, it indicates that this position is occupied by media chunk
     //   otherwise, it is a normal text token
-    tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    tokens: std.ArrayList(llama.api.types.llama_token) = .empty,
 
     // chained hashes: entry k covers the first (k + 1) * hash_block_size tokens
     // set_token() drops the entries after the change, the next append brings them back
@@ -98,7 +99,7 @@ pub const ServerTokens = struct {
     }
 
     /// Ports the constructor from `llama_tokens` (server-common.cpp:529 @1579b0254).
-    pub fn fromTokens(gpa: std.mem.Allocator, tokens: []const llama.impl.llama_c.llama_token, has_mtmd: bool) common_chat.exception.Error!ServerTokens {
+    pub fn fromTokens(gpa: std.mem.Allocator, tokens: []const llama.api.types.llama_token, has_mtmd: bool) common_chat.exception.Error!ServerTokens {
         var self: ServerTokens = .{ .gpa = gpa, .has_mtmd = has_mtmd };
         errdefer self.deinit();
         try self.tokens.appendSlice(gpa, tokens);
@@ -107,7 +108,7 @@ pub const ServerTokens = struct {
     }
 
     /// Ports `server_tokens`'s `operator` `[]` (server-common.h:215 @1579b0254), the const one.
-    pub fn at(self: *const ServerTokens, index: usize) llama.impl.llama_c.llama_token {
+    pub fn at(self: *const ServerTokens, index: usize) llama.api.types.llama_token {
         return self.tokens.items[index];
     }
 
@@ -158,7 +159,7 @@ pub const ServerTokens = struct {
 
     /// Ports `pos_next` (server-common.cpp:533 @1579b0254): the next position
     /// after `n_tokens` tokens, or after all of them when `n_tokens < 0`.
-    pub fn posNext(self: *const ServerTokens, n_tokens: i64) llama.impl.llama_c.llama_pos {
+    pub fn posNext(self: *const ServerTokens, n_tokens: i64) llama.api.types.llama_pos {
         if (!self.has_mtmd) {
             if (n_tokens < 0) {
                 return @truncate(@as(i64, @intCast(self.tokens.items.len)));
@@ -178,7 +179,7 @@ pub const ServerTokens = struct {
         }
 
         var idx: i64 = 0;
-        var pos: llama.impl.llama_c.llama_pos = 0;
+        var pos: llama.api.types.llama_pos = 0;
 
         tools_common.ggml.ggmlAssert(n_tokens <= @as(i64, @intCast(self.tokens.items.len)), "server-common.cpp", 556, "n_tokens <= (int64_t)tokens.size()");
 
@@ -201,14 +202,14 @@ pub const ServerTokens = struct {
 
     /// Ports `size_up_to_pos` (server-common.cpp:576 @1579b0254): the number
     /// of tokens with a position below `max_pos`.
-    pub fn sizeUpToPos(self: *const ServerTokens, max_pos: llama.impl.llama_c.llama_pos) usize {
+    pub fn sizeUpToPos(self: *const ServerTokens, max_pos: llama.api.types.llama_pos) usize {
         if (!self.has_mtmd) {
             const mp: usize = @bitCast(@as(isize, max_pos));
             return @min(mp, self.tokens.items.len);
         }
 
         var idx: usize = 0;
-        var pos: llama.impl.llama_c.llama_pos = 0;
+        var pos: llama.api.types.llama_pos = 0;
 
         while (idx < self.tokens.items.len) {
             if (self.mediaFind(idx)) |mi| {
@@ -274,7 +275,7 @@ pub const ServerTokens = struct {
     }
 
     /// Ports the `push_back` overload taking a token (server-common.cpp:642 @1579b0254).
-    pub fn pushBackToken(self: *ServerTokens, tok: llama.impl.llama_c.llama_token) common_chat.exception.Error!void {
+    pub fn pushBackToken(self: *ServerTokens, tok: llama.api.types.llama_token) common_chat.exception.Error!void {
         if (tok == mod.common.token_null) {
             return common_chat.exception.throw(error.RuntimeError, "Invalid token", .{});
         }
@@ -301,7 +302,7 @@ pub const ServerTokens = struct {
                 try self.pushBackToken(text_tokens.?[i]);
             }
         } else {
-            _ = llama.impl.llama_c.ggml_abort("server-common.cpp", 669, "Invalid chunk type");
+            _ = ggml.runtime.ggml_abort("server-common.cpp", 669, "Invalid chunk type");
         }
     }
 
@@ -353,7 +354,7 @@ pub const ServerTokens = struct {
 
     /// Ports `insert` (server-common.cpp:708 @1579b0254): for compatibility
     /// with context shift and prompt truncation.
-    pub fn insert(self: *ServerTokens, inp_tokens: []const llama.impl.llama_c.llama_token) common_chat.exception.Error!void {
+    pub fn insert(self: *ServerTokens, inp_tokens: []const llama.api.types.llama_token) common_chat.exception.Error!void {
         try self.tokens.appendSlice(self.gpa, inp_tokens);
         try self.updateHashes();
     }
@@ -361,7 +362,7 @@ pub const ServerTokens = struct {
     /// Ports `get_tokens` (server-common.cpp:713 @1579b0254).
     ///
     /// Return: borrowed until the next change.
-    pub fn getTokens(self: *const ServerTokens) []const llama.impl.llama_c.llama_token {
+    pub fn getTokens(self: *const ServerTokens) []const llama.api.types.llama_token {
         tools_common.ggml.ggmlAssert(!self.has_mtmd, "server-common.cpp", 714, "!has_mtmd");
         return self.tokens.items;
     }
@@ -369,8 +370,8 @@ pub const ServerTokens = struct {
     /// Ports `get_text_tokens` (server-common.cpp:789 @1579b0254).
     ///
     /// Return: owned by `a`.
-    pub fn getTextTokens(self: *const ServerTokens, a: std.mem.Allocator) common_chat.exception.Error![]llama.impl.llama_c.llama_token {
-        var res: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    pub fn getTextTokens(self: *const ServerTokens, a: std.mem.Allocator) common_chat.exception.Error![]llama.api.types.llama_token {
+        var res: std.ArrayList(llama.api.types.llama_token) = .empty;
         errdefer res.deinit(a);
         try res.ensureTotalCapacity(a, self.tokens.items.len);
         for (self.tokens.items) |t| {
@@ -382,7 +383,7 @@ pub const ServerTokens = struct {
     }
 
     /// Ports `set_token` (server-common.cpp:800 @1579b0254).
-    pub fn setToken(self: *ServerTokens, pos: llama.impl.llama_c.llama_pos, id: llama.impl.llama_c.llama_token) void {
+    pub fn setToken(self: *ServerTokens, pos: llama.api.types.llama_pos, id: llama.api.types.llama_token) void {
         tools_common.ggml.ggmlAssert(!self.has_mtmd, "server-common.cpp", 801, "!has_mtmd"); // only allow this if mtmd is disabled
         self.tokens.items[@intCast(pos)] = id;
         // `(size_t) pos / hash_block_size`
@@ -427,7 +428,7 @@ pub const ServerTokens = struct {
     /// text.
     ///
     /// Return: owned by `a`.
-    pub fn detokenize(self: *const ServerTokens, a: std.mem.Allocator, ctx: ?*const llama.impl.llama_c.llama_context, special: bool) common_chat.exception.Error![]u8 {
+    pub fn detokenize(self: *const ServerTokens, a: std.mem.Allocator, ctx: ?*const llama.api.types.llama_context, special: bool) common_chat.exception.Error![]u8 {
         const text_tokens = try self.getTextTokens(a);
         defer a.free(text_tokens);
         const model = llama.api.context.llama_get_model(ctx);
@@ -581,7 +582,7 @@ pub const ServerTokens = struct {
 
     /// Ports `validate` (server-common.cpp:972 @1579b0254): every text token in
     /// the vocabulary, every media position covered by exactly one chunk.
-    pub fn validate(self: *const ServerTokens, ctx: ?*const llama.impl.llama_c.llama_context) bool {
+    pub fn validate(self: *const ServerTokens, ctx: ?*const llama.api.types.llama_context) bool {
         const model = llama.api.context.llama_get_model(ctx);
         const vocab = llama.api.model.llama_model_get_vocab(model);
         const n_vocab = llama.api.vocab.llama_vocab_n_tokens(vocab);
@@ -681,7 +682,7 @@ pub const ServerTokens = struct {
         /// Ports `take` (server-common.cpp:470 @1579b0254): padded with zeros
         /// to a whole number of tokens.
         fn take(self: *Writer) common_chat.exception.Error![]u8 {
-            const n = (self.data.items.len + @sizeOf(llama.impl.llama_c.llama_token) - 1) / @sizeOf(llama.impl.llama_c.llama_token) * @sizeOf(llama.impl.llama_c.llama_token);
+            const n = (self.data.items.len + @sizeOf(llama.api.types.llama_token) - 1) / @sizeOf(llama.api.types.llama_token) * @sizeOf(llama.api.types.llama_token);
             try self.data.appendNTimes(self.a, 0, n - self.data.items.len);
             return self.data.toOwnedSlice(self.a);
         }
@@ -751,19 +752,19 @@ pub const ServerTokens = struct {
     /// Ports `deserialize` (server-common.cpp:740 @1579b0254): a list that
     /// does not start with the marker is a plain token list, as older
     /// versions wrote.
-    pub fn deserialize(gpa: std.mem.Allocator, packed_tokens: []const llama.impl.llama_c.llama_token, has_mtmd: bool) common_chat.exception.Error!ServerTokens {
+    pub fn deserialize(gpa: std.mem.Allocator, packed_tokens: []const llama.api.types.llama_token, has_mtmd: bool) common_chat.exception.Error!ServerTokens {
         if (packed_tokens.len == 0 or packed_tokens[0] != mod.common.token_null) {
             // plain token list, as written by older versions
             return fromTokens(gpa, packed_tokens, has_mtmd);
         }
 
         var reader: Reader = .{ .data = std.mem.sliceAsBytes(packed_tokens) };
-        _ = try reader.read(llama.impl.llama_c.llama_token); // format marker
+        _ = try reader.read(llama.api.types.llama_token); // format marker
         if (try reader.read(u32) != state_version) {
             return common_chat.exception.throw(error.RuntimeError, "Unsupported server tokens state version", .{});
         }
 
-        const tokens_bytes = try reader.readVector(llama.impl.llama_c.llama_token);
+        const tokens_bytes = try reader.readVector(llama.api.types.llama_token);
 
         // the media start indices, followed by the media chunks in the same order
         const media_bytes = try reader.readVector(u32);
@@ -773,10 +774,10 @@ pub const ServerTokens = struct {
 
         var result: ServerTokens = .{ .gpa = gpa, .has_mtmd = has_mtmd };
         errdefer result.deinit();
-        const n_tokens = tokens_bytes.len / @sizeOf(llama.impl.llama_c.llama_token);
+        const n_tokens = tokens_bytes.len / @sizeOf(llama.api.types.llama_token);
         try result.tokens.ensureTotalCapacity(gpa, n_tokens);
         for (0..n_tokens) |i| {
-            result.tokens.appendAssumeCapacity(std.mem.bytesToValue(llama.impl.llama_c.llama_token, tokens_bytes[i * 4 ..][0..4]));
+            result.tokens.appendAssumeCapacity(std.mem.bytesToValue(llama.api.types.llama_token, tokens_bytes[i * 4 ..][0..4]));
         }
 
         for (0..media_bytes.len / 4) |k| {
@@ -795,7 +796,7 @@ pub const ServerTokens = struct {
         result.hashes.clearRetainingCapacity();
         try result.updateHashes();
 
-        if (reader.remaining() >= @sizeOf(llama.impl.llama_c.llama_token)) {
+        if (reader.remaining() >= @sizeOf(llama.api.types.llama_token)) {
             return common_chat.exception.throw(error.RuntimeError, "Trailing data in server tokens state", .{});
         }
 
@@ -811,10 +812,10 @@ pub const ServerTokens = struct {
 /// string, gets the special tokens.
 ///
 /// Return: owned by `a`.
-pub fn tokenizeMixed(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, json_prompt: *const json.Value, add_special: bool, parse_special: bool) common_chat.exception.Error![]llama.impl.llama_c.llama_token {
+pub fn tokenizeMixed(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, json_prompt: *const json.Value, add_special: bool, parse_special: bool) common_chat.exception.Error![]llama.api.types.llama_token {
     // If `add_bos` is true, we only add BOS, when json_prompt is a string,
     // or the first element of the json_prompt array is a string.
-    var prompt_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    var prompt_tokens: std.ArrayList(llama.api.types.llama_token) = .empty;
     errdefer prompt_tokens.deinit(a);
 
     if (json_prompt.isArray()) {
@@ -823,7 +824,7 @@ pub fn tokenizeMixed(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.lla
             if (p.isString()) {
                 const s = try p.get([]const u8);
 
-                var toks: []llama.impl.llama_c.llama_token = undefined;
+                var toks: []llama.api.types.llama_token = undefined;
                 if (first) {
                     toks = try mod.common.tokenize(a, vocab, s, add_special, parse_special);
                     first = false;
@@ -838,7 +839,7 @@ pub fn tokenizeMixed(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.lla
                     first = false;
                 }
 
-                try prompt_tokens.append(a, try p.get(llama.impl.llama_c.llama_token));
+                try prompt_tokens.append(a, try p.get(llama.api.types.llama_token));
             }
         }
     } else {
@@ -1048,7 +1049,7 @@ pub fn processMtmdPrompt(
 /// object with `prompt_string` and optionally `multimodal_data`.
 pub fn tokenizeInputSubprompt(
     gpa: std.mem.Allocator,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
     mctx: ?*mtmd.mtmd.Context,
     json_prompt: *const json.Value,
     add_special: bool,
@@ -1065,7 +1066,7 @@ pub fn tokenizeInputSubprompt(
         return ServerTokens.fromTokens(gpa, tmp, false);
     } else if (mod.common.jsonIsArrayOfNumbers(json_prompt)) {
         // array of tokens
-        const tmp = try json_prompt.getSlice(gpa, llama.impl.llama_c.llama_token);
+        const tmp = try json_prompt.getSlice(gpa, llama.api.types.llama_token);
         defer gpa.free(tmp);
         return ServerTokens.fromTokens(gpa, tmp, false);
     } else if (json_prompt.contains(json_string_prompt_key)) {
@@ -1109,7 +1110,7 @@ pub fn tokenizeInputSubprompt(
 /// Return: owned by `gpa`; `deinit` each.
 pub fn tokenizeInputPrompts(
     gpa: std.mem.Allocator,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
     mctx: ?*mtmd.mtmd.Context,
     json_prompt: *const json.Value,
     add_special: bool,
@@ -1146,11 +1147,11 @@ pub fn tokenizeInputPrompts(
 /// with the first call's vocabulary.
 const InfillStatics = struct {
     mutex: stdlib.sync.Mutex = .{},
-    k_fim_repo: ?[]llama.impl.llama_c.llama_token = null,
-    k_chunk_prefix_tokens: ?[]llama.impl.llama_c.llama_token = null,
-    k_fim_file: ?[]llama.impl.llama_c.llama_token = null,
+    k_fim_repo: ?[]llama.api.types.llama_token = null,
+    k_chunk_prefix_tokens: ?[]llama.api.types.llama_token = null,
+    k_fim_file: ?[]llama.api.types.llama_token = null,
 
-    fn get(self: *InfillStatics, slot: *?[]llama.impl.llama_c.llama_token, vocab: ?*const llama.impl.llama_c.llama_vocab, text: []const u8) common_chat.exception.Error![]const llama.impl.llama_c.llama_token {
+    fn get(self: *InfillStatics, slot: *?[]llama.api.types.llama_token, vocab: ?*const llama.api.types.llama_vocab, text: []const u8) common_chat.exception.Error![]const llama.api.types.llama_token {
         self.mutex.lock();
         defer self.mutex.unlock();
         if (slot.* == null) slot.* = try mod.common.tokenize(std.heap.c_allocator, vocab, text, false, false);
@@ -1166,7 +1167,7 @@ var infill_statics: InfillStatics = .{};
 /// Return: owned by `a`.
 pub fn formatPromptInfill(
     a: std.mem.Allocator,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
     input_prefix: *const json.Value,
     input_suffix: *const json.Value,
     input_extra: *json.Value,
@@ -1174,8 +1175,8 @@ pub fn formatPromptInfill(
     n_predict: c_int,
     n_ctx: c_int,
     spm_infill: bool,
-    tokens_prompt: []const llama.impl.llama_c.llama_token,
-) common_chat.exception.Error![]llama.impl.llama_c.llama_token {
+    tokens_prompt: []const llama.api.types.llama_token,
+) common_chat.exception.Error![]llama.api.types.llama_token {
     // TODO: optimize this block by reducing memory allocations and movement
 
     // use FIM repo-level pattern:
@@ -1190,13 +1191,13 @@ pub fn formatPromptInfill(
     // [FIM_SEP]filename
     // [FIM_PRE]prefix[FIM_SUF]suffix[FIM_MID]prompt
     //
-    var extra_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    var extra_tokens: std.ArrayList(llama.api.types.llama_token) = .empty;
     defer extra_tokens.deinit(a);
     try extra_tokens.ensureTotalCapacity(a, @intCast(n_ctx));
 
-    var tokens_prefix: std.ArrayList(llama.impl.llama_c.llama_token) = .fromOwnedSlice(try tokenizeMixed(a, vocab, input_prefix, false, false));
+    var tokens_prefix: std.ArrayList(llama.api.types.llama_token) = .fromOwnedSlice(try tokenizeMixed(a, vocab, input_prefix, false, false));
     defer tokens_prefix.deinit(a);
-    var tokens_suffix: std.ArrayList(llama.impl.llama_c.llama_token) = .fromOwnedSlice(try tokenizeMixed(a, vocab, input_suffix, false, false));
+    var tokens_suffix: std.ArrayList(llama.api.types.llama_token) = .fromOwnedSlice(try tokenizeMixed(a, vocab, input_suffix, false, false));
     defer tokens_suffix.deinit(a);
 
     if (llama.api.vocab.llama_vocab_fim_rep(vocab) != mod.common.token_null) {
@@ -1263,7 +1264,7 @@ pub fn formatPromptInfill(
 
     const inp_src = if (spm_infill) tokens_suffix.items else tokens_prefix.items;
     const end_src = if (spm_infill) tokens_prefix.items else tokens_suffix.items;
-    var embd_inp: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    var embd_inp: std.ArrayList(llama.api.types.llama_token) = .empty;
     errdefer embd_inp.deinit(a);
     try embd_inp.appendSlice(a, inp_src);
 
@@ -1314,8 +1315,8 @@ pub fn formatRerankTemplate(a: std.mem.Allocator, tmpl: []const u8, query: []con
 /// marker per file, and goes through `process_mtmd_prompt`.
 pub fn formatPromptRerank(
     gpa: std.mem.Allocator,
-    model: ?*const llama.impl.llama_c.llama_model,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    model: ?*const llama.api.types.llama_model,
+    vocab: ?*const llama.api.types.llama_vocab,
     mctx: ?*mtmd.mtmd.Context,
     query: []const u8,
     doc: []const u8,
@@ -1425,18 +1426,18 @@ test "a plain token list round-trips through the state format" {
     const bytes = try t.serialize(a);
     defer a.free(bytes);
     try std.testing.expectEqual(@as(usize, 0), bytes.len % 4);
-    const toks = std.mem.bytesAsSlice(llama.impl.llama_c.llama_token, bytes);
-    const copy = try a.dupe(llama.impl.llama_c.llama_token, @alignCast(toks));
+    const toks = std.mem.bytesAsSlice(llama.api.types.llama_token, bytes);
+    const copy = try a.dupe(llama.api.types.llama_token, @alignCast(toks));
     defer a.free(copy);
     var back = try ServerTokens.deserialize(a, copy, false);
     defer back.deinit();
-    try std.testing.expectEqualSlices(llama.impl.llama_c.llama_token, t.tokens.items, back.tokens.items);
+    try std.testing.expectEqualSlices(llama.api.types.llama_token, t.tokens.items, back.tokens.items);
 }
 
 /// `make_tokens` of upstream's `test_server_tokens_prefix_hashes`.
-fn testTokens(a: std.mem.Allocator, n: usize) ![]llama.impl.llama_c.llama_token {
-    const res = try a.alloc(llama.impl.llama_c.llama_token, n);
-    for (res, 0..) |*t, i| t.* = 100 + @as(llama.impl.llama_c.llama_token, @intCast(i));
+fn testTokens(a: std.mem.Allocator, n: usize) ![]llama.api.types.llama_token {
+    const res = try a.alloc(llama.api.types.llama_token, n);
+    for (res, 0..) |*t, i| t.* = 100 + @as(llama.api.types.llama_token, @intCast(i));
     return res;
 }
 

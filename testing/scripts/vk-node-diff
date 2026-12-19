@@ -2,7 +2,7 @@
 # Diff every graph node of a real model's decode on the Vulkan device, ported
 # host layer against upstream's -- `cuda-node-diff`'s Vulkan counterpart.
 #
-# Two passes, each linked twice against libggml and libllama built from this
+# Two passes, each built twice with ggml and libllama compiled from this
 # repository with `-Dvulkan -Dcuda=false` (so the only GPU device is
 # Vulkan's), differing only in the Vulkan host layer: upstream's
 # `ggml-vulkan.cpp` (`-Dvulkan-port=false`) and `src/ggml/vulkan/`
@@ -38,8 +38,8 @@
 #
 # Usage: testing/scripts/vk-node-diff <model.gguf> [prompt]
 # Requires:
-#   zig build reference --release=fast -Dvulkan -Dcuda=false -Dvulkan-port=false --prefix zig-out/vk-upstream
-#   zig build reference --release=fast -Dvulkan -Dcuda=false --prefix zig-out/vk-port
+#   testing/scripts/sync-build reference --release=fast -Dvulkan -Dcuda=false -Dvulkan-port=false --prefix zig-out/vk-upstream
+#   testing/scripts/sync-build reference --release=fast -Dvulkan -Dcuda=false --prefix zig-out/vk-port
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -51,32 +51,30 @@ ARMS=${ARMS:-coopmat2 coopmat none nodot xefa}
 
 REF=${VK_REF_DIR:-zig-out/vk-upstream/lib}
 PORT=${VK_PORT_DIR:-zig-out/vk-port/lib}
-for lib in "$REF/libggml.a" "$REF/libllama.a" "$PORT/libggml.a" "$PORT/libllama.a"; do
-    [ -f "$lib" ] || { echo "missing $lib -- see the Requires lines in $0" >&2; exit 2; }
-done
-for lib in "$REF/libggml.a" "$PORT/libggml.a"; do
-    nm -g --defined-only "$lib" 2>/dev/null | grep -q ' T ggml_backend_vk_reg$' \
-        || { echo "FAIL: $lib has no Vulkan backend -- build it with -Dvulkan" >&2; exit 1; }
-    if nm -g --defined-only "$lib" 2>/dev/null | grep -q ' T ggml_backend_cuda_reg$'; then
-        echo "FAIL: $lib has the CUDA backend too, which would take the GPU slot -- build it with -Dcuda=false" >&2; exit 1
-    fi
-done
-[ -n "${VK_REF_DIR:-}" ] || nm -A "$REF/libggml.a" 2>/dev/null | grep -q '/ggml-vulkan\.o:' \
-    || { echo "FAIL: $REF/libggml.a has no upstream ggml-vulkan.o -- build it with -Dvulkan-port=false" >&2; exit 1; }
-if [ -z "${VK_PORT_DIR:-}" ] && nm -A "$PORT/libggml.a" 2>/dev/null | grep -qE '/ggml-vulkan(-buffers|-comm|-debug)?\.o:'; then
-    echo "FAIL: $PORT/libggml.a contains upstream's ggml-vulkan objects -- build it with -Dvulkan-port" >&2; exit 1
-fi
-
+# Each side is node_dump.c compiled with that build's libllama and ggml from
+# source, its module graph from the build's prefix (testing/scripts/platform-libs,
+# `port_exe`): libllama carries its ggml, so a side's ggml cannot be swapped
+# under it.
 . "$ROOT/testing/scripts/platform-libs"
+for dir in "$REF" "$PORT"; do
+    [ "$(prefix_backend "$dir" vulkan)" != none ] || { echo "FAIL: $dir has no Vulkan backend -- build it with -Dvulkan" >&2; exit 1; }
+    [ "$(prefix_backend "$dir" cuda)" = none ] \
+        || { echo "FAIL: $dir has the CUDA backend too, which would take the GPU slot -- build it with -Dcuda=false" >&2; exit 1; }
+done
+[ -n "${VK_REF_DIR:-}" ] || [ "$(prefix_backend "$REF" vulkan)" = upstream ] \
+    || { echo "FAIL: $REF does not build upstream's Vulkan host layer -- build it with -Dvulkan-port=false" >&2; exit 1; }
+if [ -z "${VK_PORT_DIR:-}" ] && [ "$(prefix_backend "$PORT" vulkan)" = upstream ]; then
+    echo "FAIL: $PORT builds upstream's Vulkan host layer -- build it with -Dvulkan-port" >&2; exit 1
+fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 INC=(-I llama.cpp/include -I llama.cpp/ggml/include)
 for side in ref port; do
     dir=$REF; [ "$side" = port ] && dir=$PORT
-    platform_libs cc "$dir/libggml.a"
-    zig cc testing/harness/node_dump.c -o "$tmp/$side" -std=c11 -O2 "${INC[@]}" \
-        "$dir/libllama.a" "$dir/libggml.a" -lc++ ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/$side.log" \
+    platform_libs exe
+    GATE_LIBDIR="$dir" port_exe "$tmp/$side" all -OReleaseFast "${INC[@]}" \
+        -cflags -std=c11 -O2 -- testing/harness/node_dump.c ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/$side.log" \
         || { echo "FAIL: could not link against $dir" >&2; grep -m5 error "$tmp/$side.log" >&2; exit 1; }
 done
 

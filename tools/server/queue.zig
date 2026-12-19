@@ -34,12 +34,12 @@
 //! over `libcxx.I32Map`.
 
 const std = @import("std");
-const llama = @import("llama");
 const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 fn timeMs() i64 {
-    return llama.impl.llama_c.ggml_time_ms();
+    return ggml.runtime.ggml_time_ms();
 }
 
 /// `GGML_ASSERT` with the C's message.

@@ -46,6 +46,7 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
+const ggml = @import("ggml");
 
 /// `errno`'s location: `__error` on Darwin, `__errno_location` on glibc.
 /// Ports `LLAMA_DIRECT_IO_BUFFER_SIZE` (llama-mmap.h:10 @1579b0254): the
@@ -107,7 +108,7 @@ fn errorMessageWin32(error_code: std.os.windows.DWORD) []u8 {
 
 /// How `fp_win32` (llama-mmap.cpp:172 @1579b0254) is set: `(HANDLE)
 /// _get_osfhandle(_fileno(fp))`.
-fn osHandle(fp: *mod.impl.llama_c.FILE) std.os.windows.HANDLE {
+fn osHandle(fp: *anyopaque) std.os.windows.HANDLE {
     return @ptrFromInt(@as(usize, @bitCast(stdlib.libc._get_osfhandle(stdlib.libc._fileno(fp)))));
 }
 
@@ -141,7 +142,7 @@ pub const File = struct {
     /// without direct I/O. Windows only.
     fp_win32_direct: if (is_windows) std.os.windows.HANDLE else void = if (is_windows) mod.win32.INVALID_HANDLE_VALUE else {},
     /// `fp`: null while `fd` is open.
-    fp: ?*mod.impl.llama_c.FILE,
+    fp: ?*anyopaque,
     owns_fp: bool,
     size: usize,
     /// `alignment`: the read alignment, 1 without direct I/O.
@@ -296,7 +297,7 @@ pub const File = struct {
     ///
     /// Return: nothing, or `error.Thrown`.
     fn initFp(self: *File, mode: [:0]const u8, exc: *mod.impl.Exception) mod.impl.Thrown!void {
-        const fp = mod.impl.llama_c.ggml_fopen(self.fname.ptr, mode.ptr) orelse {
+        const fp = ggml.runtime.ggml_fopen(self.fname.ptr, mode.ptr) orelse {
             return exc.throw(.runtime_error, "failed to open {s}: {s}", .{ self.fname, errnoText() });
         };
         self.fp = fp;
@@ -319,7 +320,7 @@ pub const File = struct {
     /// - `exc`: receives what is thrown.
     ///
     /// Return: the file, or `error.Thrown` when it cannot be measured.
-    pub fn borrow(fp: *mod.impl.llama_c.FILE, exc: *mod.impl.Exception) mod.impl.Thrown!File {
+    pub fn borrow(fp: *anyopaque, exc: *mod.impl.Exception) mod.impl.Thrown!File {
         var f: File = .{
             .fp = fp,
             .owns_fp = false,

@@ -32,6 +32,24 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
+
+// -----------------------------------------------------------------------------
+// ggml-alloc.h
+//
+// The header's declarations, in the C ABI's shapes: enums are the
+// integer type and constants C gives them, struct fields keep `[*c]`.
+
+/// Ports `ggml_gallocr_t` (ggml-alloc.h:46 @1579b0254): `struct ggml_gallocr`
+/// is opaque in the header and defined in `ggml-alloc.c`, ported as `Gallocr`.
+pub const ggml_gallocr_t = ?*Gallocr;
+
+/// Ports `struct ggml_tallocr` (ggml-alloc.h:14 @1579b0254).
+pub const ggml_tallocr = extern struct {
+    buffer: mod.backend.ggml_backend_buffer_t = null,
+    base: ?*anyopaque = null,
+    alignment: usize = 0,
+    offset: usize = 0,
+};
 // The hash-set lifecycle used to be reached through `impl.zig` as an extern,
 // because it was still C. It is ported now, so call it directly.
 
@@ -61,28 +79,28 @@ const debug_logging = builtin.mode == .debug;
 /// - `op`: the operation to classify.
 ///
 /// Return: true when the op is safe to run in place.
-pub fn ggml_op_can_inplace(op: mod.impl.ggml_c.enum_ggml_op) callconv(.c) bool {
+pub fn ggml_op_can_inplace(op: mod.types.ggml_op) callconv(.c) bool {
     return switch (op) {
-        mod.impl.ggml_c.GGML_OP_FILL,
-        mod.impl.ggml_c.GGML_OP_SCALE,
-        mod.impl.ggml_c.GGML_OP_ADD,
-        mod.impl.ggml_c.GGML_OP_ADD_ID,
-        mod.impl.ggml_c.GGML_OP_SUB,
-        mod.impl.ggml_c.GGML_OP_MUL,
-        mod.impl.ggml_c.GGML_OP_DIV,
-        mod.impl.ggml_c.GGML_OP_SQR,
-        mod.impl.ggml_c.GGML_OP_SQRT,
-        mod.impl.ggml_c.GGML_OP_LOG,
-        mod.impl.ggml_c.GGML_OP_UNARY,
-        mod.impl.ggml_c.GGML_OP_ROPE,
-        mod.impl.ggml_c.GGML_OP_ROPE_BACK,
-        mod.impl.ggml_c.GGML_OP_SILU_BACK,
-        mod.impl.ggml_c.GGML_OP_SIGMOID_BACK,
-        mod.impl.ggml_c.GGML_OP_RMS_NORM,
-        mod.impl.ggml_c.GGML_OP_RMS_NORM_BACK,
-        mod.impl.ggml_c.GGML_OP_CLAMP,
-        mod.impl.ggml_c.GGML_OP_SOFT_MAX,
-        mod.impl.ggml_c.GGML_OP_SOFT_MAX_BACK,
+        mod.types.GGML_OP_FILL,
+        mod.types.GGML_OP_SCALE,
+        mod.types.GGML_OP_ADD,
+        mod.types.GGML_OP_ADD_ID,
+        mod.types.GGML_OP_SUB,
+        mod.types.GGML_OP_MUL,
+        mod.types.GGML_OP_DIV,
+        mod.types.GGML_OP_SQR,
+        mod.types.GGML_OP_SQRT,
+        mod.types.GGML_OP_LOG,
+        mod.types.GGML_OP_UNARY,
+        mod.types.GGML_OP_ROPE,
+        mod.types.GGML_OP_ROPE_BACK,
+        mod.types.GGML_OP_SILU_BACK,
+        mod.types.GGML_OP_SIGMOID_BACK,
+        mod.types.GGML_OP_RMS_NORM,
+        mod.types.GGML_OP_RMS_NORM_BACK,
+        mod.types.GGML_OP_CLAMP,
+        mod.types.GGML_OP_SOFT_MAX,
+        mod.types.GGML_OP_SOFT_MAX_BACK,
         => true,
         else => false,
     };
@@ -108,7 +126,7 @@ fn alignedOffset(buffer: ?*const anyopaque, offset: usize, alignment: usize) usi
 // tallocr -- bump allocation within a single backend buffer
 
 /// Ports `ggml_tallocr_new` (ggml-alloc.c:59 @1579b0254).
-pub fn ggml_tallocr_new(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) mod.impl.ggml_c.struct_ggml_tallocr {
+pub fn ggml_tallocr_new(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) mod.alloc.ggml_tallocr {
     const base = mod.backend.ggml_backend_buffer_get_base(buffer);
     const alignment = mod.backend.ggml_backend_buffer_get_alignment(buffer);
 
@@ -127,9 +145,9 @@ pub fn ggml_tallocr_new(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(
 /// Aborts rather than returning an error when the buffer is exhausted, as the
 /// C version does; callers are not written to recover from it.
 pub fn ggml_tallocr_alloc(
-    talloc: *mod.impl.ggml_c.struct_ggml_tallocr,
-    tensor: *mod.impl.ggml_c.ggml_tensor,
-) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+    talloc: *mod.alloc.ggml_tallocr,
+    tensor: *mod.types.ggml_tensor,
+) callconv(.c) mod.types.ggml_status {
     var size = mod.backend.ggml_backend_buffer_get_alloc_size(talloc.buffer, tensor);
     size = stdlib.num.pad(usize, size, talloc.alignment);
 
@@ -297,7 +315,7 @@ const DynTallocr = extern struct {
     /// Return: where the tensor should live. Aborts if even a fresh chunk
     /// cannot satisfy the request, which the last chunk's effectively
     /// unbounded size makes unreachable in practice.
-    fn allocate(alloc: *DynTallocr, requested: usize, tensor: *const mod.impl.ggml_c.ggml_tensor) BufferAddress {
+    fn allocate(alloc: *DynTallocr, requested: usize, tensor: *const mod.types.ggml_tensor) BufferAddress {
         _ = tensor;
         const size = alignedOffset(null, requested, alloc.alignment);
 
@@ -433,16 +451,16 @@ const DynTallocr = extern struct {
 
 /// Ports `struct vbuffer` (ggml-alloc.c:396 @1579b0254).
 const VBuffer = extern struct {
-    chunks: [max_chunks]mod.impl.ggml_c.ggml_backend_buffer_t,
+    chunks: [max_chunks]mod.backend.ggml_backend_buffer_t,
 
     /// Ports `ggml_vbuffer_alloc` (ggml-alloc.c:422 @1579b0254).
     ///
     /// Return: the buffer, or null if any chunk failed to allocate. On failure
     /// every chunk allocated so far is released.
     fn create(
-        buft: mod.impl.ggml_c.ggml_backend_buffer_type_t,
+        buft: mod.backend.ggml_backend_buffer_type_t,
         talloc: *const DynTallocr,
-        usage: mod.impl.ggml_c.enum_ggml_backend_buffer_usage,
+        usage: mod.backend.ggml_backend_buffer_usage,
     ) ?*VBuffer {
         const buf: *VBuffer = @ptrCast(@alignCast(std.c.calloc(1, @sizeOf(VBuffer)) orelse return null));
 
@@ -482,7 +500,7 @@ const VBuffer = extern struct {
     }
 
     /// Ports `ggml_vbuffer_tensor_alloc` (ggml-alloc.c:440 @1579b0254).
-    fn tensorAlloc(buf: *VBuffer, tensor: *mod.impl.ggml_c.ggml_tensor, buf_addr: BufferAddress) void {
+    fn tensorAlloc(buf: *VBuffer, tensor: *mod.types.ggml_tensor, buf_addr: BufferAddress) void {
         const chunk = buf.chunks[@intCast(buf_addr.chunk)];
         const base: [*]u8 = @ptrCast(mod.backend.ggml_backend_buffer_get_base(chunk));
         _ = mod.backend.ggml_backend_tensor_alloc(chunk, tensor, base + buf_addr.offset);
@@ -528,7 +546,7 @@ const LeafAlloc = extern struct {
 /// Ports `struct node_alloc` (ggml-alloc.c:475 @1579b0254).
 const NodeAlloc = extern struct {
     dst: TensorAlloc,
-    src: [mod.impl.ggml_c.GGML_MAX_SRC]TensorAlloc,
+    src: [mod.types.GGML_MAX_SRC]TensorAlloc,
 };
 
 /// Ports `struct ggml_gallocr` (ggml-alloc.c:480 @1579b0254).
@@ -536,7 +554,7 @@ const NodeAlloc = extern struct {
 /// Opaque to callers: only a pointer to it crosses the ABI, so the layout is
 /// this file's business alone.
 pub const Gallocr = extern struct {
-    bufts: [*c]mod.impl.ggml_c.ggml_backend_buffer_type_t,
+    bufts: [*c]mod.backend.ggml_backend_buffer_type_t,
     buffers: [*c]?*VBuffer,
     buf_tallocs: [*c]?*DynTallocr,
     n_buffers: c_int,
@@ -551,18 +569,18 @@ pub const Gallocr = extern struct {
     n_leafs: c_int,
 
     /// Ports `ggml_gallocr_hash_get` (ggml-alloc.c:582 @1579b0254).
-    fn hashGet(galloc: *Gallocr, t: *mod.impl.ggml_c.ggml_tensor) *HashNode {
+    fn hashGet(galloc: *Gallocr, t: *mod.types.ggml_tensor) *HashNode {
         const i = mod.impl.hashFindOrInsert(&galloc.hash_set, t);
         return &mod.impl.many(HashNode, galloc.hash_values)[i];
     }
 
     /// Ports `ggml_gallocr_is_own` (ggml-alloc.c:587 @1579b0254).
-    fn isOwn(galloc: *Gallocr, t: *mod.impl.ggml_c.ggml_tensor) bool {
+    fn isOwn(galloc: *Gallocr, t: *mod.types.ggml_tensor) bool {
         return galloc.hashGet(t).allocated;
     }
 
     /// Ports `ggml_gallocr_is_allocated` (ggml-alloc.c:591 @1579b0254).
-    fn isAllocated(galloc: *Gallocr, t: *mod.impl.ggml_c.ggml_tensor) bool {
+    fn isAllocated(galloc: *Gallocr, t: *mod.types.ggml_tensor) bool {
         return t.data != null // set externally
         or t.buffer != null // on an external buffer, not yet allocated
         or galloc.isOwn(t); // this allocator will place it
@@ -572,7 +590,7 @@ pub const Gallocr = extern struct {
     ///
     /// When a node reuses a parent's memory and needs less of it, the tail is
     /// returned to the allocator rather than left stranded.
-    fn freeExtraSpace(galloc: *Gallocr, node: *mod.impl.ggml_c.ggml_tensor, parent: *mod.impl.ggml_c.ggml_tensor) void {
+    fn freeExtraSpace(galloc: *Gallocr, node: *mod.types.ggml_tensor, parent: *mod.types.ggml_tensor) void {
         const hn = galloc.hashGet(node);
         const p_hn = galloc.hashGet(parent);
 
@@ -598,7 +616,7 @@ pub const Gallocr = extern struct {
     ///
     /// Prefers writing over a parent whose last consumer this node is, which is
     /// where most of the memory saving in a graph comes from.
-    fn allocateNode(galloc: *Gallocr, node: *mod.impl.ggml_c.ggml_tensor, buffer_id: c_int) void {
+    fn allocateNode(galloc: *Gallocr, node: *mod.types.ggml_tensor, buffer_id: c_int) void {
         mod.impl.assert(buffer_id >= 0, "buffer_id >= 0");
         const hn = galloc.hashGet(node);
 
@@ -608,16 +626,16 @@ pub const Gallocr = extern struct {
         std.debug.assert(hn.addr.offset == 0);
 
         if (ggml_op_can_inplace(node.op)) {
-            for (0..mod.impl.ggml_c.GGML_MAX_SRC) |i| {
-                const parent = mod.impl.one(mod.impl.ggml_c.ggml_tensor, node.src[i] orelse continue);
+            for (0..mod.types.GGML_MAX_SRC) |i| {
+                const parent = mod.impl.one(mod.types.ggml_tensor, node.src[i] orelse continue);
 
                 // External data cannot be written over.
                 if (!galloc.isOwn(parent)) continue;
 
                 // Outputs must survive the graph, so they cannot be reused.
-                const parent_is_output = (parent.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_OUTPUT) != 0;
+                const parent_is_output = (parent.flags & mod.types.GGML_TENSOR_FLAG_OUTPUT) != 0;
                 const views_an_output = if (parent.view_src != null)
-                    (mod.impl.one(mod.impl.ggml_c.ggml_tensor, parent.view_src).flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_OUTPUT) != 0
+                    (mod.impl.one(mod.types.ggml_tensor, parent.view_src).flags & mod.types.GGML_TENSOR_FLAG_OUTPUT) != 0
                 else
                     false;
                 if (parent_is_output or views_an_output) continue;
@@ -628,7 +646,7 @@ pub const Gallocr = extern struct {
                 if (p_hn.n_children != 1 or p_hn.n_views != 0) continue;
 
                 if (mod.impl.isView(parent)) {
-                    const view_src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, parent.view_src);
+                    const view_src = mod.impl.one(mod.types.ggml_tensor, parent.view_src);
                     const view_src_hn = galloc.hashGet(view_src);
                     if (view_src_hn.n_views == 1 and view_src_hn.n_children == 0 and
                         view_src.*.data == parent.data)
@@ -662,9 +680,9 @@ pub const Gallocr = extern struct {
     }
 
     /// Ports `ggml_gallocr_free_node` (ggml-alloc.c:689 @1579b0254).
-    fn freeNode(galloc: *Gallocr, node: *mod.impl.ggml_c.ggml_tensor) void {
+    fn freeNode(galloc: *Gallocr, node: *mod.types.ggml_tensor) void {
         // Graph outputs outlive the graph and are never freed.
-        if ((node.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_OUTPUT) != 0) return;
+        if ((node.flags & mod.types.GGML_TENSOR_FLAG_OUTPUT) != 0) return;
 
         const hn = galloc.hashGet(node);
         const buffer_id = hn.buffer_id;
@@ -683,12 +701,12 @@ fn getNodeBufferId(node_buffer_ids: [*c]const c_int, i: usize) c_int {
 }
 
 /// Ports `ggml_gallocr_new_n` (ggml-alloc.c:496 @1579b0254).
-pub fn ggml_gallocr_new_n(bufts: [*c]mod.impl.ggml_c.ggml_backend_buffer_type_t, n_bufs: c_int) callconv(.c) ?*Gallocr {
+pub fn ggml_gallocr_new_n(bufts: [*c]mod.backend.ggml_backend_buffer_type_t, n_bufs: c_int) callconv(.c) ?*Gallocr {
     const galloc: *Gallocr = @ptrCast(@alignCast(std.c.calloc(1, @sizeOf(Gallocr)) orelse
         mod.impl.abort("galloc != NULL")));
 
     const n: usize = @intCast(n_bufs);
-    galloc.bufts = @ptrCast(@alignCast(std.c.calloc(n, @sizeOf(mod.impl.ggml_c.ggml_backend_buffer_type_t)) orelse
+    galloc.bufts = @ptrCast(@alignCast(std.c.calloc(n, @sizeOf(mod.backend.ggml_backend_buffer_type_t)) orelse
         mod.impl.abort("galloc->bufts != NULL")));
     galloc.buffers = @ptrCast(@alignCast(std.c.calloc(n, @sizeOf(?*VBuffer)) orelse
         mod.impl.abort("galloc->buffers != NULL")));
@@ -720,7 +738,7 @@ pub fn ggml_gallocr_new_n(bufts: [*c]mod.impl.ggml_c.ggml_backend_buffer_type_t,
 }
 
 /// Ports `ggml_gallocr_new` (ggml-alloc.c:532 @1579b0254).
-pub fn ggml_gallocr_new(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) ?*Gallocr {
+pub fn ggml_gallocr_new(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) ?*Gallocr {
     var one = buft;
     return ggml_gallocr_new_n(&one, 1);
 }
@@ -794,18 +812,18 @@ fn allocGraphImpl(
 
         // GGML_OP_NONE nodes are how ggml-backend expresses ordering
         // constraints: the sources matter, the node itself is never used.
-        if (mod.impl.isView(node) and node.op != mod.impl.ggml_c.GGML_OP_NONE) {
+        if (mod.impl.isView(node) and node.op != mod.types.GGML_OP_NONE) {
             galloc.hashGet(node.view_src.?).n_views += 1;
         }
 
-        if ((node.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_INPUT) != 0) {
+        if ((node.flags & mod.types.GGML_TENSOR_FLAG_INPUT) != 0) {
             galloc.allocateNode(node, getNodeBufferId(node_buffer_ids, i));
         }
 
-        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
-            const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, node.src[j] orelse continue);
+        for (0..mod.types.GGML_MAX_SRC) |j| {
+            const src = mod.impl.one(mod.types.ggml_tensor, node.src[j] orelse continue);
             galloc.hashGet(src).n_children += 1;
-            if ((src.*.flags & mod.impl.ggml_c.GGML_TENSOR_FLAG_INPUT) != 0) {
+            if ((src.*.flags & mod.types.GGML_TENSOR_FLAG_INPUT) != 0) {
                 galloc.allocateNode(src, getNodeBufferId(node_buffer_ids, i));
             }
         }
@@ -816,23 +834,23 @@ fn allocGraphImpl(
         const buffer_id = getNodeBufferId(node_buffer_ids, i);
 
         // Parents first: at this point only leafs still need placing.
-        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
-            const parent = mod.impl.one(mod.impl.ggml_c.ggml_tensor, node.src[j] orelse continue);
+        for (0..mod.types.GGML_MAX_SRC) |j| {
+            const parent = mod.impl.one(mod.types.ggml_tensor, node.src[j] orelse continue);
             galloc.allocateNode(parent, buffer_id);
         }
 
         galloc.allocateNode(node, buffer_id);
 
         // A parent whose last consumer this node was can now be released.
-        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
-            const parent = mod.impl.one(mod.impl.ggml_c.ggml_tensor, node.src[j] orelse continue);
+        for (0..mod.types.GGML_MAX_SRC) |j| {
+            const parent = mod.impl.one(mod.types.ggml_tensor, node.src[j] orelse continue);
             const p_hn = galloc.hashGet(parent);
             p_hn.n_children -= 1;
 
             if (p_hn.n_children != 0 or p_hn.n_views != 0) continue;
 
             if (mod.impl.isView(parent)) {
-                const view_src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, parent.view_src);
+                const view_src = mod.impl.one(mod.types.ggml_tensor, parent.view_src);
                 const view_src_hn = galloc.hashGet(view_src);
                 view_src_hn.n_views -= 1;
                 if (view_src_hn.n_views == 0 and view_src_hn.n_children == 0 and
@@ -887,7 +905,7 @@ fn reserveNImpl(
         const node = graph.nodes[i].?;
         const node_alloc = &mod.impl.many(NodeAlloc, galloc.node_allocs)[i];
         node_alloc.dst = tensorAllocFor(galloc, node);
-        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
+        for (0..mod.types.GGML_MAX_SRC) |j| {
             node_alloc.src[j] = if (node.src[j]) |src|
                 tensorAllocFor(galloc, src)
             else
@@ -947,7 +965,7 @@ fn reserveNImpl(
         if (no_alloc) {
             galloc.buffers[i] = null;
         } else {
-            galloc.buffers[i] = VBuffer.create(galloc.bufts[i], talloc, mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_COMPUTE);
+            galloc.buffers[i] = VBuffer.create(galloc.bufts[i], talloc, mod.backend.GGML_BACKEND_BUFFER_USAGE_COMPUTE);
             if (galloc.buffers[i] == null) {
                 mod.impl.logError(
                     "%s: failed to allocate %s buffer of size %zu\n",
@@ -973,7 +991,7 @@ fn reserveNImpl(
 ///
 /// Return: the record, marked unallocated when the tensor is a view or already
 /// has data.
-fn tensorAllocFor(galloc: *Gallocr, t: *mod.impl.ggml_c.ggml_tensor) TensorAlloc {
+fn tensorAllocFor(galloc: *Gallocr, t: *mod.types.ggml_tensor) TensorAlloc {
     if (t.view_src != null or t.data != null) {
         return .{ .buffer_id = -1, .addr = BufferAddress.invalid, .size_max = 0 };
     }
@@ -1024,14 +1042,14 @@ pub fn ggml_gallocr_reserve(galloc: *Gallocr, graph: *mod.impl.CGraph) callconv(
 /// Ports `ggml_gallocr_init_tensor` (ggml-alloc.c:968 @1579b0254).
 ///
 /// Turns a planned placement into a real one, now that buffers exist.
-fn initTensor(galloc: *Gallocr, tensor: *mod.impl.ggml_c.ggml_tensor, tensor_alloc: *const TensorAlloc) void {
+fn initTensor(galloc: *Gallocr, tensor: *mod.types.ggml_tensor, tensor_alloc: *const TensorAlloc) void {
     const buffer_id = tensor_alloc.buffer_id;
 
     if (tensor.view_src != null) {
         if (tensor.buffer == null) {
             std.debug.assert(tensor_alloc.addr.offset == std.math.maxInt(usize));
             // A tensor allocated without ggml-backend has nothing to view into.
-            if (mod.impl.one(mod.impl.ggml_c.ggml_tensor, tensor.view_src).buffer == null) return;
+            if (mod.impl.one(mod.types.ggml_tensor, tensor.view_src).buffer == null) return;
             _ = mod.backend.ggml_backend_view_init(tensor);
         }
         return;
@@ -1051,7 +1069,7 @@ fn initTensor(galloc: *Gallocr, tensor: *mod.impl.ggml_c.ggml_tensor, tensor_all
 ///
 /// Note the sense: this returns true when the existing placement is still
 /// usable, despite the name. Kept as-is so the call sites read like the C.
-fn nodeNeedsRealloc(galloc: *Gallocr, node: *mod.impl.ggml_c.ggml_tensor, talloc: *const TensorAlloc) bool {
+fn nodeNeedsRealloc(galloc: *Gallocr, node: *mod.types.ggml_tensor, talloc: *const TensorAlloc) bool {
     var node_size: usize = 0;
     if (node.data == null and node.view_src == null) {
         // Data present before but not now means the placement is stale.
@@ -1081,8 +1099,8 @@ fn needsRealloc(galloc: *Gallocr, graph: *mod.impl.CGraph) bool {
             return true;
         }
 
-        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
-            const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, node.src[j] orelse continue);
+        for (0..mod.types.GGML_MAX_SRC) |j| {
+            const src = mod.impl.one(mod.types.ggml_tensor, node.src[j] orelse continue);
             if (!nodeNeedsRealloc(galloc, src, &node_alloc.src[j])) {
                 if (debug_logging) mod.impl.logDebug("%s: src %d (%s) of node %s is not valid\n", .{ "ggml_gallocr_needs_realloc", @as(c_int, @intCast(j)), &src.*.name, &node.name });
                 return true;
@@ -1117,8 +1135,8 @@ pub fn ggml_gallocr_alloc_graph(galloc: *Gallocr, graph: *mod.impl.CGraph) callc
     for (0..@intCast(graph.n_nodes)) |i| {
         const node = graph.nodes[i].?;
         const node_alloc = &mod.impl.many(NodeAlloc, galloc.node_allocs)[i];
-        for (0..mod.impl.ggml_c.GGML_MAX_SRC) |j| {
-            const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, node.src[j] orelse continue);
+        for (0..mod.types.GGML_MAX_SRC) |j| {
+            const src = mod.impl.one(mod.types.ggml_tensor, node.src[j] orelse continue);
             initTensor(galloc, src, &node_alloc.src[j]);
         }
         initTensor(galloc, node, &node_alloc.dst);
@@ -1155,15 +1173,15 @@ pub fn ggml_gallocr_get_buffer_size(galloc: *Gallocr, buffer_id: c_int) callconv
 ///
 /// Return: a `malloc`ed array of `n_tensors.*` pointers the caller `free`s, or
 /// null when the context is empty or the array could not be allocated.
-fn allocCtxTensorsFromBuftCollect(ctx: *mod.context.Context, n_tensors: *c_int) ?[*]?*mod.impl.ggml_c.ggml_tensor {
+fn allocCtxTensorsFromBuftCollect(ctx: *mod.context.Context, n_tensors: *c_int) ?[*]?*mod.types.ggml_tensor {
     var n: c_int = 0;
     var t = mod.context.ggml_get_first_tensor(ctx);
     while (t != null) : (t = mod.context.ggml_get_next_tensor(ctx, t.?)) n += 1;
     n_tensors.* = n;
     if (n == 0) return null;
 
-    const nbytes = @as(usize, @intCast(n)) * @sizeOf(?*mod.impl.ggml_c.ggml_tensor);
-    const tensors: [*]?*mod.impl.ggml_c.ggml_tensor = @ptrCast(@alignCast(std.c.malloc(nbytes) orelse {
+    const nbytes = @as(usize, @intCast(n)) * @sizeOf(?*mod.types.ggml_tensor);
+    const tensors: [*]?*mod.types.ggml_tensor = @ptrCast(@alignCast(std.c.malloc(nbytes) orelse {
         mod.impl.logError("%s: failed to allocate %zu bytes\n", .{ "ggml_backend_alloc_ctx_tensors_from_buft_collect", nbytes });
         return null;
     }));
@@ -1178,9 +1196,9 @@ fn allocCtxTensorsFromBuftCollect(ctx: *mod.context.Context, n_tensors: *c_int) 
 
 /// Ports `ggml_backend_alloc_ctx_tensors_from_buft` (ggml-alloc.c:1141 @1579b0254).
 pub fn ggml_backend_alloc_ctx_tensors_from_buft(
-    ctx: *mod.impl.ggml_c.ggml_context,
-    buft: mod.impl.ggml_c.ggml_backend_buffer_type_t,
-) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+    ctx: *mod.types.ggml_context,
+    buft: mod.backend.ggml_backend_buffer_type_t,
+) callconv(.c) mod.backend.ggml_backend_buffer_t {
     mod.impl.assert(mod.context.ggml_get_no_alloc(@ptrCast(@alignCast(ctx))), "ggml_get_no_alloc(ctx) == true");
 
     var n_tensors: c_int = 0;
@@ -1193,8 +1211,8 @@ pub fn ggml_backend_alloc_ctx_tensors_from_buft(
 
 /// Ports `ggml_backend_alloc_ctx_tensors_from_buft_size` (ggml-alloc.c:1155 @1579b0254).
 pub fn ggml_backend_alloc_ctx_tensors_from_buft_size(
-    ctx: *mod.impl.ggml_c.ggml_context,
-    buft: mod.impl.ggml_c.ggml_backend_buffer_type_t,
+    ctx: *mod.types.ggml_context,
+    buft: mod.backend.ggml_backend_buffer_type_t,
 ) callconv(.c) usize {
     mod.impl.assert(mod.context.ggml_get_no_alloc(@ptrCast(@alignCast(ctx))), "ggml_get_no_alloc(ctx) == true");
 
@@ -1208,9 +1226,9 @@ pub fn ggml_backend_alloc_ctx_tensors_from_buft_size(
 
 /// Ports `ggml_backend_alloc_ctx_tensors` (ggml-alloc.c:1169 @1579b0254).
 pub fn ggml_backend_alloc_ctx_tensors(
-    ctx: *mod.impl.ggml_c.ggml_context,
-    backend: mod.impl.ggml_c.ggml_backend_t,
-) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+    ctx: *mod.types.ggml_context,
+    backend: mod.backend.ggml_backend_t,
+) callconv(.c) mod.backend.ggml_backend_buffer_t {
     return ggml_backend_alloc_ctx_tensors_from_buft(ctx, mod.backend.ggml_backend_get_default_buffer_type(backend));
 }
 
@@ -1226,10 +1244,10 @@ test "aligned offset rounds an address up" {
 }
 
 test "ops that can run in place" {
-    try std.testing.expect(ggml_op_can_inplace(mod.impl.ggml_c.GGML_OP_ADD));
-    try std.testing.expect(ggml_op_can_inplace(mod.impl.ggml_c.GGML_OP_SOFT_MAX));
-    try std.testing.expect(!ggml_op_can_inplace(mod.impl.ggml_c.GGML_OP_MUL_MAT));
-    try std.testing.expect(!ggml_op_can_inplace(mod.impl.ggml_c.GGML_OP_NONE));
+    try std.testing.expect(ggml_op_can_inplace(mod.types.GGML_OP_ADD));
+    try std.testing.expect(ggml_op_can_inplace(mod.types.GGML_OP_SOFT_MAX));
+    try std.testing.expect(!ggml_op_can_inplace(mod.types.GGML_OP_MUL_MAT));
+    try std.testing.expect(!ggml_op_can_inplace(mod.types.GGML_OP_NONE));
 }
 
 test "free blocks stay sorted by offset" {

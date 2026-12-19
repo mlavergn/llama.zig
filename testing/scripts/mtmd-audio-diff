@@ -16,6 +16,6 @@ cd "$ROOT" || exit 2
 # exception the reference throws, which the harness means to catch: on the
 # GB10, the torch-resize cases ended in `terminate`:
 # libstdc++'s personality aborts every throw. A no-op on macOS, where CUDA is off anyway.
-zig build mtmd-audio-diff --release="${MTMD_AUDIO_O:-fast}" -Dcuda=false >/dev/null 2>&1 \
-    || { echo "FAIL: could not build mtmd-audio-diff (zig build mtmd-audio-diff)" >&2; exit 2; }
+testing/scripts/sync-build mtmd-audio-diff --release="${MTMD_AUDIO_O:-fast}" -Dcuda=false >/dev/null 2>&1 \
+    || { echo "FAIL: could not build mtmd-audio-diff (testing/scripts/sync-build mtmd-audio-diff)" >&2; exit 2; }
 exec zig-out/bin/mtmd-audio-diff "$@"

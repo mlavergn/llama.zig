@@ -14,6 +14,7 @@
 
 const std = @import("std");
 const llama = @import("../module.zig");
+const ggml = @import("ggml");
 
 const src = "models/inkling2-loop.cpp";
 
@@ -213,7 +214,7 @@ pub fn graphNodesPerTensor(model: *const llama.model.Model) u32 {
 /// Return: nothing; the graph is in `b`'s result.
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, params: *const llama.graph.Params) void {
     _ = params;
-    const T = *llama.impl.llama_c.ggml_tensor;
+    const T = *ggml.types.ggml_tensor;
     const m = state(model);
     const start: c_int = @intCast(m.core_start);
     const end: c_int = @intCast(m.core_end);

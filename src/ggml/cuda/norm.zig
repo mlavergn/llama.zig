@@ -125,7 +125,7 @@ fn rmsNormKernel(comptime T: type, comptime block_size: comptime_int, comptime v
 /// A `mul` or `add` operand of `rms_norm_f32`: its tensor, its strides in
 /// elements and its four packed extents, as the C passes them positionally.
 const RmsOperand = struct {
-    t: ?*const ggml.impl.ggml_c.ggml_tensor = null,
+    t: ?*const ggml.types.ggml_tensor = null,
     stride_row: i64 = 0,
     stride_channel: i64 = 0,
     stride_sample: i64 = 0,
@@ -163,7 +163,7 @@ fn rmsNormF32Dispatch(
     comptime T_add: type,
     comptime T: type,
     blocks_num: ggml.cuda.kernels.Dim3,
-    x_t: *const ggml.impl.ggml_c.ggml_tensor,
+    x_t: *const ggml.types.ggml_tensor,
     dst: Ptr,
     ncols: c_int,
     nchannels: c_int,
@@ -248,7 +248,7 @@ fn rmsNormF32Dispatch(
 /// and `T` template arguments comptime; `scale_out` multiplies the
 /// normalised row when it is set (the `RMS_NORM + SCALE` fusion) and is
 /// ignored otherwise.
-fn rmsNormF32Cuda(comptime do_scale: bool, comptime T: type, x_t: *const ggml.impl.ggml_c.ggml_tensor, dst: Ptr, ncols: c_int, nrows: c_int, nchannels: c_int, nsamples: c_int, stride_row: i64, stride_channel: i64, stride_sample: i64, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t, scale_out: f32) void {
+fn rmsNormF32Cuda(comptime do_scale: bool, comptime T: type, x_t: *const ggml.types.ggml_tensor, dst: Ptr, ncols: c_int, nrows: c_int, nchannels: c_int, nsamples: c_int, stride_row: i64, stride_channel: i64, stride_sample: i64, eps: f32, stream: ggml.cuda.common.cuda_c.cudaStream_t, scale_out: f32) void {
     const blocks_num = rowGrid(nrows, nchannels, nsamples);
     rmsNormF32Dispatch(false, false, do_scale, f32, T, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, .{}, .{}, stream, scale_out);
 }
@@ -257,9 +257,9 @@ fn rmsNormF32Cuda(comptime do_scale: bool, comptime T: type, x_t: *const ggml.im
 /// template argument comptime.
 fn rmsNormMulF32Cuda(
     comptime T: type,
-    x_t: *const ggml.impl.ggml_c.ggml_tensor,
-    mul_t: ?*const ggml.impl.ggml_c.ggml_tensor,
-    add_t: ?*const ggml.impl.ggml_c.ggml_tensor,
+    x_t: *const ggml.types.ggml_tensor,
+    mul_t: ?*const ggml.types.ggml_tensor,
+    add_t: ?*const ggml.types.ggml_tensor,
     dst: Ptr,
     ncols: c_int,
     nrows: c_int,
@@ -315,7 +315,7 @@ fn rmsNormMulF32Cuda(
             .nsamples_packed = ggml.cuda.common.initFastdivValues(add_nsamples),
         };
         // the add operand is F32 or has the type of x (e.g. a BF16 residual)
-        if (add_t.?.type == ggml.impl.ggml_c.GGML_TYPE_F32) {
+        if (add_t.?.type == ggml.types.GGML_TYPE_F32) {
             rmsNormF32Dispatch(true, true, false, f32, T, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, mul, add, stream, 1.0);
         } else {
             rmsNormF32Dispatch(true, true, false, T, T, blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, mul, add, stream, 1.0);
@@ -330,8 +330,8 @@ const RmsOut = enum { f32, bf16 };
 
 /// Ports `rms_norm_launch_typed` (norm.cu:641 @1579b0254): which of the two
 /// instantiations the launch at the call site takes.
-fn rmsNormLaunchTyped(dst: *const ggml.impl.ggml_c.ggml_tensor) RmsOut {
-    if (dst.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+fn rmsNormLaunchTyped(dst: *const ggml.types.ggml_tensor) RmsOut {
+    if (dst.type == ggml.types.GGML_TYPE_BF16) {
         return .bf16;
     } else {
         return .f32;
@@ -421,8 +421,8 @@ fn l2ClipF32Cuda(comptime has_w: bool, comptime has_f: bool, x: CPtr, w: CPtr, f
 /// - `dst`: the last fused node; contiguous, the shape of `x`.
 ///
 /// Return: nothing.
-pub fn opL2Clip(ctx: *ggml.cuda.common.Context, x: *const ggml.impl.ggml_c.ggml_tensor, w: ?*const ggml.impl.ggml_c.ggml_tensor, l2_norm: *const ggml.impl.ggml_c.ggml_tensor, scale: *const ggml.impl.ggml_c.ggml_tensor, f: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    ggml.impl.assert(x.type == ggml.impl.ggml_c.GGML_TYPE_F32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_F32 and x.nb[0] == @sizeOf(f32), "x->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 && x->nb[0] == sizeof(float)");
+pub fn opL2Clip(ctx: *ggml.cuda.common.Context, x: *const ggml.types.ggml_tensor, w: ?*const ggml.types.ggml_tensor, l2_norm: *const ggml.types.ggml_tensor, scale: *const ggml.types.ggml_tensor, f: ?*const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor) void {
+    ggml.impl.assert(x.type == ggml.types.GGML_TYPE_F32 and dst.type == ggml.types.GGML_TYPE_F32 and x.nb[0] == @sizeOf(f32), "x->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 && x->nb[0] == sizeof(float)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(dst) and ggml.types.ggml_are_same_shape(x, dst), "ggml_is_contiguous(dst) && ggml_are_same_shape(x, dst)");
 
     const ne0 = x.ne;
@@ -462,29 +462,29 @@ pub fn opL2Clip(ctx: *ggml.cuda.common.Context, x: *const ggml.impl.ggml_c.ggml_
 
 /// `ggml_cuda_op_l2_clip`'s `bcast_stride` lambda: a broadcast dimension
 /// of `w` or `f` has a stride of 0; otherwise the stride in floats.
-fn bcastStride(t: *const ggml.impl.ggml_c.ggml_tensor, dim: usize) i64 {
+fn bcastStride(t: *const ggml.types.ggml_tensor, dim: usize) i64 {
     return if (t.ne[dim] == 1) 0 else @bitCast(t.nb[dim] / @sizeOf(f32));
 }
 
-fn srcOf(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) *ggml.impl.ggml_c.ggml_tensor {
-    return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, t.src[i]);
+fn srcOf(t: *const ggml.types.ggml_tensor, i: usize) *ggml.types.ggml_tensor {
+    return ggml.impl.one(ggml.types.ggml_tensor, t.src[i]);
 }
 
 /// The shared head of `ggml_cuda_op_norm`, `_rms_norm` and `_l2_norm`:
 /// the type asserts, `eps`, and the strides in elements.
 const RowArgs = struct {
-    src0: *const ggml.impl.ggml_c.ggml_tensor,
+    src0: *const ggml.types.ggml_tensor,
     eps: f32,
     s01: i64,
     s02: i64,
     s03: i64,
 };
 
-fn rowArgs(dst: *const ggml.impl.ggml_c.ggml_tensor) RowArgs {
+fn rowArgs(dst: *const ggml.types.ggml_tensor) RowArgs {
     const src0 = srcOf(dst, 0);
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, " dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, " dst->type == GGML_TYPE_F32");
 
     const eps = ggml.impl.getOpParamsF32(dst, 0);
     ggml.impl.assert(eps >= 0.0, "eps >= 0.0f");
@@ -511,7 +511,7 @@ fn rowArgs(dst: *const ggml.impl.ggml_c.ggml_tensor) RowArgs {
 /// - `add`: the `ADD` node with `mul` as one operand, or null; only with `mul`.
 ///
 /// Return: nothing.
-pub fn opNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, mul: ?*ggml.impl.ggml_c.ggml_tensor, add: ?*ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor, mul: ?*ggml.types.ggml_tensor, add: ?*ggml.types.ggml_tensor) void {
     const dst_d: Ptr = (if (add) |t| t else if (mul) |t| t else dst).data;
     const stream = ctx.stream();
     const a = rowArgs(dst);
@@ -530,12 +530,12 @@ pub fn opNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor
 }
 
 /// Ports `ggml_cuda_op_group_norm` (norm.cu:775 @1579b0254).
-pub fn opGroupNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opGroupNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const src0 = srcOf(dst, 0);
     const stream = ctx.stream();
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, " dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, " dst->type == GGML_TYPE_F32");
 
     const num_groups: c_int = ggml.impl.getOpParamsI32(dst, 0);
 
@@ -548,11 +548,11 @@ pub fn opGroupNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_t
 
 /// Ports `ggml_cuda_op_rms_norm` (norm.cu:794 @1579b0254): F32 or BF16,
 /// `dst` of the type of `src0`.
-pub fn opRmsNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opRmsNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const src0 = srcOf(dst, 0);
     const stream = ctx.stream();
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_BF16");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32 or src0.type == ggml.types.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_BF16");
     ggml.impl.assert(dst.type == src0.type, " dst->type == src0->type");
 
     const eps = ggml.impl.getOpParamsF32(dst, 0);
@@ -573,12 +573,12 @@ pub fn opRmsNorm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_ten
 /// Ports `ggml_cuda_op_rms_norm_scale_fused` (norm.cu:818 @1579b0254):
 /// `RMS_NORM` followed by a bias-free `SCALE` of its result,
 /// written straight to the `SCALE` node.
-pub fn opRmsNormScaleFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, scale_tensor: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opRmsNormScaleFused(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor, scale_tensor: *ggml.types.ggml_tensor) void {
     const src0 = srcOf(dst, 0);
     const stream = ctx.stream();
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
-    ggml.impl.assert(scale_tensor.type == ggml.impl.ggml_c.GGML_TYPE_F32, "scale_tensor->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32, "src0->type == GGML_TYPE_F32");
+    ggml.impl.assert(scale_tensor.type == ggml.types.GGML_TYPE_F32, "scale_tensor->type == GGML_TYPE_F32");
 
     const eps = ggml.impl.getOpParamsF32(dst, 0);
     ggml.impl.assert(eps >= 0.0, "eps >= 0.0f");
@@ -598,7 +598,7 @@ pub fn opRmsNormScaleFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_
 /// The other operand of a binary node one of whose sources is `t`; the
 /// C's `if (op->src[0] == t) ... else if (op->src[1] == t) ... else
 /// GGML_ASSERT(false)`.
-fn otherSrc(op: *const ggml.impl.ggml_c.ggml_tensor, t: *const ggml.impl.ggml_c.ggml_tensor) *const ggml.impl.ggml_c.ggml_tensor {
+fn otherSrc(op: *const ggml.types.ggml_tensor, t: *const ggml.types.ggml_tensor) *const ggml.types.ggml_tensor {
     if (op.src[0] == t) return srcOf(op, 1);
     if (op.src[1] == t) return srcOf(op, 0);
     ggml.impl.assert(false, "false");
@@ -617,7 +617,7 @@ const Bcast = struct {
     nsamples: c_int,
 };
 
-fn bcastOf(t: *const ggml.impl.ggml_c.ggml_tensor, comptime which: []const u8) Bcast {
+fn bcastOf(t: *const ggml.types.ggml_tensor, comptime which: []const u8) Bcast {
     const ts = ggml.types.ggml_type_size(t.type);
     ggml.impl.assert(t.nb[0] == ts, which ++ "_src->nb[0] == ts_" ++ which);
     return .{
@@ -634,17 +634,17 @@ fn bcastOf(t: *const ggml.impl.ggml_c.ggml_tensor, comptime which: []const u8) B
 /// Ports `ggml_cuda_op_rms_norm_fused` (norm.cu:844 @1579b0254): `RMS_NORM`
 /// followed by a `MUL` with `dst` as one operand; F32 or BF16 rows, an F32
 /// weight.
-pub fn opRmsNormFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, mul_tensor: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opRmsNormFused(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor, mul_tensor: *ggml.types.ggml_tensor) void {
     const rms_norm_src = srcOf(dst, 0);
     const eps = ggml.impl.getOpParamsF32(dst, 0);
 
     const mul_src = otherSrc(mul_tensor, dst);
     const stream = ctx.stream();
 
-    ggml.impl.assert(rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_F32 or rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "rms_norm_src->type == GGML_TYPE_F32 || rms_norm_src->type == GGML_TYPE_BF16");
+    ggml.impl.assert(rms_norm_src.type == ggml.types.GGML_TYPE_F32 or rms_norm_src.type == ggml.types.GGML_TYPE_BF16, "rms_norm_src->type == GGML_TYPE_F32 || rms_norm_src->type == GGML_TYPE_BF16");
     ggml.impl.assert(dst.type == rms_norm_src.type, "dst->type == rms_norm_src->type");
     ggml.impl.assert(mul_tensor.type == rms_norm_src.type, "mul_tensor->type == rms_norm_src->type");
-    ggml.impl.assert(mul_src.type == ggml.impl.ggml_c.GGML_TYPE_F32, "mul_src->type == GGML_TYPE_F32");
+    ggml.impl.assert(mul_src.type == ggml.types.GGML_TYPE_F32, "mul_src->type == GGML_TYPE_F32");
     ggml.impl.assert(eps >= 0.0, "eps >= 0.0f");
 
     const ne00 = rms_norm_src.ne[0];
@@ -697,7 +697,7 @@ pub fn opRmsNormFused(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggm
 /// Ports `ggml_cuda_op_rms_norm_fused_add` (norm.cu:902 @1579b0254):
 /// `RMS_NORM`, then `MUL`, then `ADD`; F32 or BF16 rows, an F32 weight, an
 /// `ADD` operand F32 or of the rows' type.
-pub fn opRmsNormFusedAdd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor, mul_tensor: *ggml.impl.ggml_c.ggml_tensor, add_tensor: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opRmsNormFusedAdd(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor, mul_tensor: *ggml.types.ggml_tensor, add_tensor: *ggml.types.ggml_tensor) void {
     const rms_norm_src = srcOf(dst, 0);
     const eps = ggml.impl.getOpParamsF32(dst, 0);
 
@@ -706,12 +706,12 @@ pub fn opRmsNormFusedAdd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.
 
     const stream = ctx.stream();
 
-    ggml.impl.assert(rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_F32 or rms_norm_src.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "rms_norm_src->type == GGML_TYPE_F32 || rms_norm_src->type == GGML_TYPE_BF16");
+    ggml.impl.assert(rms_norm_src.type == ggml.types.GGML_TYPE_F32 or rms_norm_src.type == ggml.types.GGML_TYPE_BF16, "rms_norm_src->type == GGML_TYPE_F32 || rms_norm_src->type == GGML_TYPE_BF16");
     ggml.impl.assert(dst.type == rms_norm_src.type, "dst->type == rms_norm_src->type");
     ggml.impl.assert(mul_tensor.type == rms_norm_src.type, "mul_tensor->type == rms_norm_src->type");
     ggml.impl.assert(add_tensor.type == rms_norm_src.type, "add_tensor->type == rms_norm_src->type");
-    ggml.impl.assert(mul_src.type == ggml.impl.ggml_c.GGML_TYPE_F32, "mul_src->type == GGML_TYPE_F32");
-    ggml.impl.assert(add_src.type == ggml.impl.ggml_c.GGML_TYPE_F32 or add_src.type == rms_norm_src.type, "add_src->type == GGML_TYPE_F32 || add_src->type == rms_norm_src->type");
+    ggml.impl.assert(mul_src.type == ggml.types.GGML_TYPE_F32, "mul_src->type == GGML_TYPE_F32");
+    ggml.impl.assert(add_src.type == ggml.types.GGML_TYPE_F32 or add_src.type == rms_norm_src.type, "add_src->type == GGML_TYPE_F32 || add_src->type == rms_norm_src->type");
     ggml.impl.assert(eps >= 0.0, "eps >= 0.0f");
 
     const ne00 = rms_norm_src.ne[0];
@@ -763,7 +763,7 @@ pub fn opRmsNormFusedAdd(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.
 }
 
 /// Ports `ggml_cuda_op_rms_norm_back` (norm.cu:986 @1579b0254).
-pub fn opRmsNormBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opRmsNormBack(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const grad = srcOf(dst, 0); // gradients
     const src0f = srcOf(dst, 1); // src0 from forward pass
 
@@ -771,9 +771,9 @@ pub fn opRmsNormBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous(grad), "ggml_is_contiguous(grad)");
 
-    ggml.impl.assert(grad.type == ggml.impl.ggml_c.GGML_TYPE_F32, " grad->type == GGML_TYPE_F32");
-    ggml.impl.assert(src0f.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src0f->type == GGML_TYPE_F32");
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "  dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(grad.type == ggml.types.GGML_TYPE_F32, " grad->type == GGML_TYPE_F32");
+    ggml.impl.assert(src0f.type == ggml.types.GGML_TYPE_F32, "src0f->type == GGML_TYPE_F32");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "  dst->type == GGML_TYPE_F32");
 
     const ne00 = src0f.ne[0];
     const nrows = ggml.types.ggml_nrows(src0f);
@@ -785,7 +785,7 @@ pub fn opRmsNormBack(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml
 }
 
 /// Ports `ggml_cuda_op_l2_norm` (norm.cu:1012 @1579b0254).
-pub fn opL2Norm(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opL2Norm(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     const stream = ctx.stream();
     const a = rowArgs(dst);
     const ne = a.src0.ne;

@@ -14,26 +14,27 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const llama = @import("llama");
+const ggml = @import("ggml");
 
 extern fn SetConsoleOutputCP(cp: c_uint) callconv(.winapi) c_int;
 extern fn SetConsoleCP(cp: c_uint) callconv(.winapi) c_int;
 
 /// Ports `common_log_get_verbosity` (common/log.cpp:548 @1579b0254), which
 /// `log.h` exports: the `common_log` verbosity a ggml log level maps to.
-pub fn logGetVerbosity(level: llama.impl.llama_c.ggml_log_level) c_int {
+pub fn logGetVerbosity(level: ggml.types.ggml_log_level) c_int {
     return switch (level) {
-        llama.impl.llama_c.GGML_LOG_LEVEL_DEBUG => mod.log.level_debug,
-        llama.impl.llama_c.GGML_LOG_LEVEL_INFO => mod.log.level_trace,
-        llama.impl.llama_c.GGML_LOG_LEVEL_WARN => mod.log.level_warn,
-        llama.impl.llama_c.GGML_LOG_LEVEL_ERROR => mod.log.level_error,
-        llama.impl.llama_c.GGML_LOG_LEVEL_CONT => mod.log.level_trace,
+        ggml.types.GGML_LOG_LEVEL_DEBUG => mod.log.level_debug,
+        ggml.types.GGML_LOG_LEVEL_INFO => mod.log.level_trace,
+        ggml.types.GGML_LOG_LEVEL_WARN => mod.log.level_warn,
+        ggml.types.GGML_LOG_LEVEL_ERROR => mod.log.level_error,
+        ggml.types.GGML_LOG_LEVEL_CONT => mod.log.level_trace,
         else => mod.log.level_output,
     };
 }
 
 /// Ports `common_log_default_callback` (common/log.cpp:561 @1579b0254): libllama's
 /// messages through `common_log`, at `common_log_get_verbosity`'s level.
-pub fn defaultLogCallback(level: llama.impl.llama_c.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+pub fn defaultLogCallback(level: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     if (logGetVerbosity(level) <= mod.log.verbosity_thold) mod.log.add(@fromBackingInt(@intCast(level)), "%s", .{text});
 }
 
@@ -53,10 +54,10 @@ pub fn init() void {
 /// Ports `common_tokenize` (common/common.cpp:1873 @1579b0254).
 ///
 /// Return: the tokens, the allocator's.
-pub fn tokenize(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, text: []const u8, add_special: bool, parse_special: bool) ![]llama.impl.llama_c.llama_token {
+pub fn tokenize(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, text: []const u8, add_special: bool, parse_special: bool) ![]llama.api.types.llama_token {
     // upper limit for the number of tokens
     var n_tokens: c_int = @intCast(text.len + 2 * @as(usize, @intFromBool(add_special)));
-    var result = try a.alloc(llama.impl.llama_c.llama_token, @intCast(n_tokens));
+    var result = try a.alloc(llama.api.types.llama_token, @intCast(n_tokens));
     n_tokens = llama.api.vocab.llama_tokenize(vocab, text.ptr, @intCast(text.len), result.ptr, @intCast(result.len), add_special, parse_special);
     if (n_tokens == std.math.minInt(i32)) {
         return mod.arg.throwStr("Tokenization failed: input text too large, tokenization result exceeds int32_t limit");
@@ -72,7 +73,7 @@ pub fn tokenize(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vo
 
 /// Ports `common_token_to_piece` (common/common.cpp:1901 @1579b0254): the first
 /// try fits libc++'s short-string buffer, 22 bytes.
-pub fn tokenToPiece(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, token: llama.impl.llama_c.llama_token, special: bool) ![:0]u8 {
+pub fn tokenToPiece(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, token: llama.api.types.llama_token, special: bool) ![:0]u8 {
     var piece = try a.alloc(u8, 22 + 1);
     const n_chars = llama.api.vocab.llama_token_to_piece(vocab, token, piece.ptr, 22, 0, special);
     if (n_chars < 0) {
@@ -90,20 +91,20 @@ pub fn tokenToPiece(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llam
 /// fits libc++'s short-string buffer, 22 bytes, or the token count.
 ///
 /// Return: the text, the allocator's.
-pub fn detokenize(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, tokens: []const llama.impl.llama_c.llama_token, special: bool) ![]u8 {
+pub fn detokenize(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, tokens: []const llama.api.types.llama_token, special: bool) ![]u8 {
     var text = try a.alloc(u8, @max(22, tokens.len));
     var n_chars = llama.api.vocab.llama_detokenize(vocab, tokens.ptr, @intCast(tokens.len), text.ptr, @intCast(text.len), false, special);
     if (n_chars < 0) {
         text = try a.realloc(text, @intCast(-n_chars));
         n_chars = llama.api.vocab.llama_detokenize(vocab, tokens.ptr, @intCast(tokens.len), text.ptr, @intCast(text.len), false, special);
         // whitespace trimming is performed after per-token detokenization
-        if (n_chars > @as(i32, @intCast(text.len))) _ = llama.impl.llama_c.ggml_abort("common.cpp", 1930, "GGML_ASSERT(%s) failed", "n_chars <= (int32_t)text.size()");
+        if (n_chars > @as(i32, @intCast(text.len))) _ = ggml.runtime.ggml_abort("common.cpp", 1930, "GGML_ASSERT(%s) failed", "n_chars <= (int32_t)text.size()");
     }
     return text[0..@intCast(n_chars)];
 }
 
 /// Ports `common_model_params_to_llama` (common/common.cpp:1693 @1579b0254).
-pub fn modelParamsToLlama(p: *mod.params.Params) llama.impl.llama_c.llama_model_params {
+pub fn modelParamsToLlama(p: *mod.params.Params) llama.api.types.llama_model_params {
     var mparams = llama.api.model.llama_model_default_params();
 
     if (p.devices.items.len != 0) mparams.devices = p.devices.items.ptr;
@@ -156,13 +157,13 @@ pub fn modelPaths(a: std.mem.Allocator, model: *const mod.params.Model) ![]const
 /// Ports `common_model_load` (common/common.cpp:1732 @1579b0254): one file
 /// through `llama_model_load_from_file`, several through
 /// `llama_model_load_from_splits`.
-pub fn modelLoad(paths: []const [*:0]const u8, mparams: llama.impl.llama_c.llama_model_params) ?*llama.impl.llama_c.llama_model {
+pub fn modelLoad(paths: []const [*:0]const u8, mparams: llama.api.types.llama_model_params) ?*llama.api.types.llama_model {
     if (paths.len == 1) return llama.api.llama.llama_model_load_from_file(paths[0], mparams);
     return llama.api.llama.llama_model_load_from_splits(@ptrCast(@constCast(paths.ptr)), paths.len, mparams);
 }
 
 /// Ports `common_context_params_to_llama` (common/common.cpp:1745 @1579b0254).
-pub fn contextParamsToLlama(p: *const mod.params.Params) llama.impl.llama_c.llama_context_params {
+pub fn contextParamsToLlama(p: *const mod.params.Params) llama.api.types.llama_context_params {
     var cparams = llama.api.context.llama_context_default_params();
 
     cparams.n_ctx = @bitCast(p.n_ctx);
@@ -210,13 +211,13 @@ pub const Batch = struct {
     /// Ports `token` (common/common.h:1118 @1579b0254), a member of
     /// `common_batch`.
     pub const Token = struct {
-        id: llama.impl.llama_c.llama_token,
-        pos: [llama.impl.llama_c.GGML_MROPE_SECTIONS]llama.impl.llama_c.llama_pos, // only pos[0] is used for text tokens
-        seq_id: llama.impl.llama_c.llama_seq_id, // the first sequence id, see addSeq()
+        id: llama.api.types.llama_token,
+        pos: [ggml.types.GGML_MROPE_SECTIONS]llama.api.types.llama_pos, // only pos[0] is used for text tokens
+        seq_id: llama.api.types.llama_seq_id, // the first sequence id, see addSeq()
         output: bool,
-        embd: llama.impl.llama_c.llama_embd, // non-owning view of the data passed to addEmbd()/setEmbd(), data == null if none
-        state: llama.impl.llama_c.llama_embd = .{ .data = null, .n_rows = 0, .n_embd = 0 }, // non-owning view of the data passed to setEmbdState(), data == null if none
-        seq_ids_extra: std.ArrayList(llama.impl.llama_c.llama_seq_id) = .empty, // see addSeq()
+        embd: llama.api.types.llama_embd, // non-owning view of the data passed to addEmbd()/setEmbd(), data == null if none
+        state: llama.api.types.llama_embd = .{ .data = null, .n_rows = 0, .n_embd = 0 }, // non-owning view of the data passed to setEmbdState(), data == null if none
+        seq_ids_extra: std.ArrayList(llama.api.types.llama_seq_id) = .empty, // see addSeq()
         span: i32 = 0, // see llama_batch_ext_set_pool_span()
         span_type: i32 = 0, // see llama_batch_ext_set_pool_span_type()
         attn_scope: i32 = 0, // see llama_batch_ext_set_attn_scope()
@@ -226,7 +227,7 @@ pub const Batch = struct {
 
     a: std.mem.Allocator,
     tokens: std.ArrayList(Token) = .empty, // mirror of the entries, tokens[i] describes batch index i
-    batch: ?*llama.impl.llama_c.llama_batch_ext = null,
+    batch: ?*llama.api.types.llama_batch_ext = null,
 
     n_pos: i32 = 1, // positions per embedding entry, GGML_MROPE_SECTIONS for MROPE/IMROPE
 
@@ -238,12 +239,12 @@ pub const Batch = struct {
 
     /// Ports `common_batch` (common/common.cpp:2209 @1579b0254), the
     /// constructor over a context.
-    pub fn init(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context) Batch {
+    pub fn init(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context) Batch {
         const rope_type = llama.api.model.llama_model_rope_type(llama.api.context.llama_get_model(ctx));
         return .{
             .a = a,
             .batch = llama.api.batch.llama_batch_ext_init(ctx),
-            .n_pos = if (rope_type == llama.impl.llama_c.LLAMA_ROPE_TYPE_MROPE or rope_type == llama.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE) llama.impl.llama_c.GGML_MROPE_SECTIONS else 1,
+            .n_pos = if (rope_type == llama.api.types.LLAMA_ROPE_TYPE_MROPE or rope_type == llama.api.types.LLAMA_ROPE_TYPE_IMROPE) ggml.types.GGML_MROPE_SECTIONS else 1,
         };
     }
 
@@ -255,13 +256,13 @@ pub const Batch = struct {
         self.batch = null;
     }
 
-    pub fn get(self: *Batch) ?*llama.impl.llama_c.llama_batch_ext {
+    pub fn get(self: *Batch) ?*llama.api.types.llama_batch_ext {
         return self.getSubBatch(0, self.size());
     }
 
     /// content type of the batch, all entries carry the same combination
     pub fn hasToken(self: *const Batch) bool {
-        return self.tokens.items.len != 0 and self.tokens.items[0].id != llama.impl.llama_c.LLAMA_TOKEN_NULL;
+        return self.tokens.items.len != 0 and self.tokens.items[0].id != llama.api.types.LLAMA_TOKEN_NULL;
     }
     pub fn hasEmbd(self: *const Batch) bool {
         return self.tokens.items.len != 0 and self.tokens.items[0].embd.data != null;
@@ -278,15 +279,15 @@ pub const Batch = struct {
     }
 
     /// Ports `add` (common/common.cpp:2218 @1579b0254): the batch index.
-    pub fn add(self: *Batch, id: llama.impl.llama_c.llama_token, pos: llama.impl.llama_c.llama_pos, seq_id: llama.impl.llama_c.llama_seq_id, output: bool) i32 {
+    pub fn add(self: *Batch, id: llama.api.types.llama_token, pos: llama.api.types.llama_pos, seq_id: llama.api.types.llama_seq_id, output: bool) i32 {
         self.tokens.append(self.a, .{ .id = id, .pos = .{ pos, 0, 0, 0 }, .seq_id = seq_id, .output = output, .embd = .{ .data = null, .n_rows = 0, .n_embd = 0 }, .state = .{ .data = null, .n_rows = 0, .n_embd = 0 } }) catch oom();
         return self.size() - 1;
     }
 
     /// Ports `add` (common/common.cpp:2223 @1579b0254), the overload with
     /// the entry shared by all of `seq_ids`, which must not be empty.
-    pub fn addSeqs(self: *Batch, id: llama.impl.llama_c.llama_token, pos: llama.impl.llama_c.llama_pos, seq_ids: []const llama.impl.llama_c.llama_seq_id, output: bool) i32 {
-        if (seq_ids.len == 0) _ = llama.impl.llama_c.ggml_abort("common.cpp", 2224, "GGML_ASSERT(%s) failed", "!seq_ids.empty()");
+    pub fn addSeqs(self: *Batch, id: llama.api.types.llama_token, pos: llama.api.types.llama_pos, seq_ids: []const llama.api.types.llama_seq_id, output: bool) i32 {
+        if (seq_ids.len == 0) _ = ggml.runtime.ggml_abort("common.cpp", 2224, "GGML_ASSERT(%s) failed", "!seq_ids.empty()");
 
         const idx = self.add(id, pos, seq_ids[0], output);
         for (seq_ids[1..]) |s| _ = self.addSeq(idx, s);
@@ -295,7 +296,7 @@ pub const Batch = struct {
 
     /// Ports `add_seq` (common/common.cpp:2233 @1579b0254): the entry at
     /// `idx` in another sequence too; `tokens[idx].seq_id` keeps the first.
-    pub fn addSeq(self: *Batch, idx: i32, seq_id: llama.impl.llama_c.llama_seq_id) bool {
+    pub fn addSeq(self: *Batch, idx: i32, seq_id: llama.api.types.llama_seq_id) bool {
         if (idx < 0 or idx >= self.size()) return false;
         self.tokens.items[@intCast(idx)].seq_ids_extra.append(self.a, seq_id) catch oom();
         return true;
@@ -310,7 +311,7 @@ pub const Batch = struct {
 
     /// Ports `set_embd` (common/common.cpp:2249 @1579b0254): a token
     /// embedding for the entry at `idx`, once.
-    pub fn setEmbd(self: *Batch, idx: i32, embd: llama.impl.llama_c.llama_embd) bool {
+    pub fn setEmbd(self: *Batch, idx: i32, embd: llama.api.types.llama_embd) bool {
         if (idx < 0 or idx >= self.size() or self.tokens.items[@intCast(idx)].embd.data != null) return false;
         self.tokens.items[@intCast(idx)].embd = embd;
         return true;
@@ -319,7 +320,7 @@ pub const Batch = struct {
     /// Ports `set_embd_state` (common/common.cpp:2257 @1579b0254): a state
     /// embedding (the target's hidden state for MTP, say) for the entry at
     /// `idx`, once.
-    pub fn setEmbdState(self: *Batch, idx: i32, state: llama.impl.llama_c.llama_embd) bool {
+    pub fn setEmbdState(self: *Batch, idx: i32, state: llama.api.types.llama_embd) bool {
         if (idx < 0 or idx >= self.size() or self.tokens.items[@intCast(idx)].state.data != null) return false;
         self.tokens.items[@intCast(idx)].state = state;
         return true;
@@ -338,8 +339,8 @@ pub const Batch = struct {
 
     /// Ports `add_embd` (common/common.cpp:2273 @1579b0254): an
     /// embedding-only entry; `pos` points to `n_pos` positions.
-    pub fn addEmbd(self: *Batch, embd: llama.impl.llama_c.llama_embd, pos: [*]const llama.impl.llama_c.llama_pos, seq_id: llama.impl.llama_c.llama_seq_id, output: bool) i32 {
-        var t: Token = .{ .id = llama.impl.llama_c.LLAMA_TOKEN_NULL, .pos = .{ 0, 0, 0, 0 }, .seq_id = seq_id, .output = output, .embd = embd, .state = .{ .data = null, .n_rows = 0, .n_embd = 0 } };
+    pub fn addEmbd(self: *Batch, embd: llama.api.types.llama_embd, pos: [*]const llama.api.types.llama_pos, seq_id: llama.api.types.llama_seq_id, output: bool) i32 {
+        var t: Token = .{ .id = llama.api.types.LLAMA_TOKEN_NULL, .pos = .{ 0, 0, 0, 0 }, .seq_id = seq_id, .output = output, .embd = embd, .state = .{ .data = null, .n_rows = 0, .n_embd = 0 } };
         for (0..@intCast(self.n_pos)) |j| t.pos[j] = pos[j];
         self.tokens.append(self.a, t) catch oom();
         return self.size() - 1;
@@ -348,8 +349,8 @@ pub const Batch = struct {
     /// Ports `add_embd_row` (common/common.cpp:2282 @1579b0254): an entry
     /// whose embedding is row `row` of the layer input device buffer of the
     /// context's `ctx_other`; `pos` points to `n_pos` positions.
-    pub fn addEmbdRow(self: *Batch, row: i32, pos: [*]const llama.impl.llama_c.llama_pos, seq_id: llama.impl.llama_c.llama_seq_id, output: bool) i32 {
-        var t: Token = .{ .id = llama.impl.llama_c.LLAMA_TOKEN_NULL, .pos = .{ 0, 0, 0, 0 }, .seq_id = seq_id, .output = output, .embd = .{ .data = null, .n_rows = 0, .n_embd = 0 }, .state = .{ .data = null, .n_rows = 0, .n_embd = 0 } };
+    pub fn addEmbdRow(self: *Batch, row: i32, pos: [*]const llama.api.types.llama_pos, seq_id: llama.api.types.llama_seq_id, output: bool) i32 {
+        var t: Token = .{ .id = llama.api.types.LLAMA_TOKEN_NULL, .pos = .{ 0, 0, 0, 0 }, .seq_id = seq_id, .output = output, .embd = .{ .data = null, .n_rows = 0, .n_embd = 0 }, .state = .{ .data = null, .n_rows = 0, .n_embd = 0 } };
         t.embd_row = row;
         for (0..@intCast(self.n_pos)) |j| t.pos[j] = pos[j];
         self.tokens.append(self.a, t) catch oom();
@@ -359,12 +360,12 @@ pub const Batch = struct {
     /// Ports `get_sub_batch` (common/common.cpp:2292 @1579b0254): entries
     /// `[off, off + n)` rendered into the `llama_batch_ext`, which the next
     /// call overwrites.
-    pub fn getSubBatch(self: *Batch, off: i32, n: i32) ?*llama.impl.llama_c.llama_batch_ext {
+    pub fn getSubBatch(self: *Batch, off: i32, n: i32) ?*llama.api.types.llama_batch_ext {
         const res = self.batch orelse {
-            _ = llama.impl.llama_c.ggml_abort("common.cpp", 2293, "GGML_ASSERT(%s) failed", "batch && \"common_batch was not initialized with a context\"");
+            _ = ggml.runtime.ggml_abort("common.cpp", 2293, "GGML_ASSERT(%s) failed", "batch && \"common_batch was not initialized with a context\"");
             unreachable;
         };
-        if (!(off >= 0 and n >= 0 and off + n <= self.size())) _ = llama.impl.llama_c.ggml_abort("common.cpp", 2294, "GGML_ASSERT(%s) failed", "off >= 0 && n >= 0 && off + n <= size()");
+        if (!(off >= 0 and n >= 0 and off + n <= self.size())) _ = ggml.runtime.ggml_abort("common.cpp", 2294, "GGML_ASSERT(%s) failed", "off >= 0 && n >= 0 && off + n <= size()");
 
         llama.api.batch.llama_batch_ext_clear(res);
 
@@ -374,33 +375,33 @@ pub const Batch = struct {
             const t = &self.tokens.items[@intCast(i)];
 
             var idx: i32 = undefined;
-            if (t.id != llama.impl.llama_c.LLAMA_TOKEN_NULL) {
+            if (t.id != llama.api.types.LLAMA_TOKEN_NULL) {
                 idx = llama.api.batch.llama_batch_ext_add_token(res, t.seq_id, t.id);
                 if (idx < 0) {
-                    _ = llama.impl.llama_c.ggml_abort("common.cpp", 2306, "%s: failed to add token %d at index %d (error %d, n = %d)\n", func, t.id, i, idx, n);
+                    _ = ggml.runtime.ggml_abort("common.cpp", 2306, "%s: failed to add token %d at index %d (error %d, n = %d)\n", func, t.id, i, idx, n);
                 }
                 _ = llama.api.batch.llama_batch_ext_set_pos(res, idx, &t.pos);
                 if (t.embd.data != null and !llama.api.batch.llama_batch_ext_set_embd_token(res, idx, t.embd)) {
-                    _ = llama.impl.llama_c.ggml_abort("common.cpp", 2310, "%s: failed to set the embedding of token %d at index %d\n", func, t.id, i);
+                    _ = ggml.runtime.ggml_abort("common.cpp", 2310, "%s: failed to set the embedding of token %d at index %d\n", func, t.id, i);
                 }
             } else if (t.embd_row >= 0) {
                 idx = llama.api.batch.llama_batch_ext_add_embd_row(@ptrCast(res), t.seq_id, t.embd_row); // llama-ext.h: C++ linkage, reached through the port's api
                 if (idx < 0) {
-                    _ = llama.impl.llama_c.ggml_abort("common.cpp", 2315, "%s: failed to add embd row %d at index %d (error %d, n = %d)\n", func, t.embd_row, i, idx, n);
+                    _ = ggml.runtime.ggml_abort("common.cpp", 2315, "%s: failed to add embd row %d at index %d (error %d, n = %d)\n", func, t.embd_row, i, idx, n);
                 }
                 _ = llama.api.batch.llama_batch_ext_set_pos(res, idx, &t.pos);
             } else {
                 idx = llama.api.batch.llama_batch_ext_add_embd(res, t.seq_id, t.embd);
                 if (idx < 0) {
-                    _ = llama.impl.llama_c.ggml_abort("common.cpp", 2321, "%s: failed to add embedding at index %d (error %d, n = %d)\n", func, i, idx, n);
+                    _ = ggml.runtime.ggml_abort("common.cpp", 2321, "%s: failed to add embedding at index %d (error %d, n = %d)\n", func, i, idx, n);
                 }
                 _ = llama.api.batch.llama_batch_ext_set_pos(res, idx, &t.pos);
             }
-            if (idx != i - off) _ = llama.impl.llama_c.ggml_abort("common.cpp", 2325, "GGML_ASSERT(%s) failed", "idx == i - off");
+            if (idx != i - off) _ = ggml.runtime.ggml_abort("common.cpp", 2325, "GGML_ASSERT(%s) failed", "idx == i - off");
 
             for (t.seq_ids_extra.items) |seq_id| {
                 if (!llama.api.batch.llama_batch_ext_add_seq(res, idx, seq_id)) {
-                    _ = llama.impl.llama_c.ggml_abort("common.cpp", 2329, "%s: failed to add seq %d to the entry at index %d\n", func, seq_id, i);
+                    _ = ggml.runtime.ggml_abort("common.cpp", 2329, "%s: failed to add seq %d to the entry at index %d\n", func, seq_id, i);
                 }
             }
             if (t.output) {
@@ -410,13 +411,13 @@ pub const Batch = struct {
                 _ = llama.api.batch.llama_batch_ext_set_embd_state(res, idx, t.state); // contexts without a state input ignore it
             }
             if (t.state_row >= 0 and !llama.api.batch.llama_batch_ext_set_embd_state_row(res, idx, t.state_row)) {
-                _ = llama.impl.llama_c.ggml_abort("common.cpp", 2339, "%s: failed to set the state row of the entry at index %d\n", func, i);
+                _ = ggml.runtime.ggml_abort("common.cpp", 2339, "%s: failed to set the state row of the entry at index %d\n", func, i);
             }
             if (t.span != 0 and !(llama.api.batch.llama_batch_ext_set_pool_span(@ptrCast(res), idx, t.span) and llama.api.batch.llama_batch_ext_set_pool_span_type(@ptrCast(res), t.span, @fromBackingInt(@intCast(@as(c_uint, @bitCast(t.span_type))))))) {
-                _ = llama.impl.llama_c.ggml_abort("common.cpp", 2342, "%s: failed to set the span of the entry at index %d\n", func, i);
+                _ = ggml.runtime.ggml_abort("common.cpp", 2342, "%s: failed to set the span of the entry at index %d\n", func, i);
             }
             if (t.attn_scope != 0 and !llama.api.batch.llama_batch_ext_set_attn_scope(@ptrCast(res), idx, t.attn_scope)) {
-                _ = llama.impl.llama_c.ggml_abort("common.cpp", 2345, "%s: failed to set the attention scope of the entry at index %d\n", func, i);
+                _ = ggml.runtime.ggml_abort("common.cpp", 2345, "%s: failed to set the attention scope of the entry at index %d\n", func, i);
             }
         }
 
@@ -427,11 +428,11 @@ pub const Batch = struct {
 /// Ports `common_batch_get_one` (common/common.cpp:2352 @1579b0254): a
 /// single-sequence batch of `tokens`, positions continuing from the memory,
 /// output on the last.
-pub fn batchGetOne(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, tokens: []const llama.impl.llama_c.llama_token) Batch {
+pub fn batchGetOne(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, tokens: []const llama.api.types.llama_token) Batch {
     var batch = Batch.init(a, ctx);
 
     const mem = llama.api.context.llama_get_memory(ctx);
-    var pos: llama.impl.llama_c.llama_pos = llama.api.context.llama_memory_seq_pos_max(mem, 0) + 1; // -1 + 1 == 0 when the memory is empty
+    var pos: llama.api.types.llama_pos = llama.api.context.llama_memory_seq_pos_max(mem, 0) + 1; // -1 + 1 == 0 when the memory is empty
 
     for (tokens, 0..) |t, i| {
         const output = i == tokens.len - 1;
@@ -443,12 +444,12 @@ pub fn batchGetOne(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context
 }
 
 /// Ports `common_replay_last_token` (common/common.cpp:2198 @1579b0254).
-pub fn replayLastToken(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, last_token: llama.impl.llama_c.llama_token, pos: i32) bool {
+pub fn replayLastToken(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, last_token: llama.api.types.llama_token, pos: i32) bool {
     var batch = Batch.init(a, ctx);
     defer batch.deinit();
     _ = batch.add(last_token, pos, 0, true);
 
-    if (llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+    if (llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
         mod.log.err("%s: failed to replay last token\n", .{@as([*:0]const u8, "common_replay_last_token")});
         return false;
     }
@@ -523,7 +524,7 @@ fn decisionTypeFromString(str: []const u8) DecisionType {
 
 /// Ports `common_get_decision_type` (common/common.cpp:1186 @1579b0254),
 /// the overload over a loaded model.
-pub fn getDecisionType(model: ?*const llama.impl.llama_c.llama_model) DecisionType {
+pub fn getDecisionType(model: ?*const llama.api.types.llama_model) DecisionType {
     var buf: [64]u8 = undefined;
     if (llama.api.model.llama_model_meta_val_str(model, "general.architecture", &buf, buf.len) < 0) {
         return .none;
@@ -552,42 +553,42 @@ pub const GgufInfo = struct {
 pub fn getGgufInfo(fname: []const u8) GgufInfo {
     var info: GgufInfo = .{};
 
-    const gguf_params: llama.impl.llama_c.gguf_init_params = .{ .no_alloc = true, .ctx = null };
+    const gguf_params: ggml.gguf.gguf_init_params = .{ .no_alloc = true, .ctx = null };
 
     const fname_z = std.heap.c_allocator.dupeSentinel(u8, fname, 0) catch oom();
     defer std.heap.c_allocator.free(fname_z);
-    const gguf_ctx = llama.impl.llama_c.gguf_init_from_file(fname_z.ptr, gguf_params) orelse
+    const gguf_ctx = ggml.gguf.gguf_init_from_file(fname_z.ptr, gguf_params) orelse
         return info; // missing or unreadable file
-    defer llama.impl.llama_c.gguf_free(gguf_ctx);
+    defer ggml.gguf.gguf_free(gguf_ctx);
 
-    const arch_id = llama.impl.llama_c.gguf_find_key(gguf_ctx, "general.architecture");
-    if (arch_id < 0 or llama.impl.llama_c.gguf_get_kv_type(gguf_ctx, arch_id) != llama.impl.llama_c.GGUF_TYPE_STRING) {
+    const arch_id = ggml.gguf.gguf_find_key(gguf_ctx, "general.architecture");
+    if (arch_id < 0 or ggml.gguf.gguf_get_kv_type(gguf_ctx, arch_id) != ggml.gguf.GGUF_TYPE_STRING) {
         return info; // no architecture in the metadata
     }
-    const arch = std.mem.span(llama.impl.llama_c.gguf_get_val_str(gguf_ctx, arch_id));
+    const arch = std.mem.span(ggml.gguf.gguf_get_val_str(gguf_ctx, arch_id));
     if (arch.len == 0) {
         return info;
     }
 
     const type_key = std.fmt.allocPrintSentinel(std.heap.c_allocator, "{s}.decision.type", .{arch}, 0) catch oom();
     defer std.heap.c_allocator.free(type_key);
-    const type_id = llama.impl.llama_c.gguf_find_key(gguf_ctx, type_key.ptr);
+    const type_id = ggml.gguf.gguf_find_key(gguf_ctx, type_key.ptr);
     if (type_id < 0) {
         info.decision_type = .none;
-    } else if (llama.impl.llama_c.gguf_get_kv_type(gguf_ctx, type_id) == llama.impl.llama_c.GGUF_TYPE_STRING) {
-        info.decision_type = decisionTypeFromString(std.mem.span(llama.impl.llama_c.gguf_get_val_str(gguf_ctx, type_id)));
+    } else if (ggml.gguf.gguf_get_kv_type(gguf_ctx, type_id) == ggml.gguf.GGUF_TYPE_STRING) {
+        info.decision_type = decisionTypeFromString(std.mem.span(ggml.gguf.gguf_get_val_str(gguf_ctx, type_id)));
     }
 
     // same key and type as the model loader
     const ctx_key = std.fmt.allocPrintSentinel(std.heap.c_allocator, "{s}.context_length", .{arch}, 0) catch oom();
     defer std.heap.c_allocator.free(ctx_key);
-    const ctx_id = llama.impl.llama_c.gguf_find_key(gguf_ctx, ctx_key.ptr);
-    if (ctx_id >= 0 and llama.impl.llama_c.gguf_get_kv_type(gguf_ctx, ctx_id) == llama.impl.llama_c.GGUF_TYPE_UINT32) {
-        info.n_ctx_train = llama.impl.llama_c.gguf_get_val_u32(gguf_ctx, ctx_id);
+    const ctx_id = ggml.gguf.gguf_find_key(gguf_ctx, ctx_key.ptr);
+    if (ctx_id >= 0 and ggml.gguf.gguf_get_kv_type(gguf_ctx, ctx_id) == ggml.gguf.GGUF_TYPE_UINT32) {
+        info.n_ctx_train = ggml.gguf.gguf_get_val_u32(gguf_ctx, ctx_id);
     }
 
     // same key as llama_model_chat_template(model, nullptr)
-    info.has_chat_tmpl = llama.impl.llama_c.gguf_find_key(gguf_ctx, "tokenizer.chat_template") >= 0;
+    info.has_chat_tmpl = ggml.gguf.gguf_find_key(gguf_ctx, "tokenizer.chat_template") >= 0;
 
     return info;
 }
@@ -652,12 +653,12 @@ pub fn paramsPrintInfo(a: std.mem.Allocator, params: *const mod.params.Params, p
     if (print_devices and verbosity >= mod.log.level_trace) {
         comLog(.trc, func, "%s", .{@as([*:0]const u8, "device_info:\n")});
         var i: usize = 0;
-        while (i < llama.impl.llama_c.ggml_backend_dev_count()) : (i += 1) {
-            const dev = llama.impl.llama_c.ggml_backend_dev_get(i);
+        while (i < ggml.backend_reg.ggml_backend_dev_count()) : (i += 1) {
+            const dev = ggml.backend_reg.ggml_backend_dev_get(i);
             var free: usize = 0;
             var total: usize = 0;
-            llama.impl.llama_c.ggml_backend_dev_memory(dev, &free, &total);
-            comLog(.trc, func, "  - %-8s: %s (%zu MiB, %zu MiB free)\n", .{ llama.impl.llama_c.ggml_backend_dev_name(dev), llama.impl.llama_c.ggml_backend_dev_description(dev), total / 1024 / 1024, free / 1024 / 1024 });
+            ggml.backend.ggml_backend_dev_memory(dev, &free, &total);
+            comLog(.trc, func, "  - %-8s: %s (%zu MiB, %zu MiB free)\n", .{ ggml.backend.ggml_backend_dev_name(dev), ggml.backend.ggml_backend_dev_description(dev), total / 1024 / 1024, free / 1024 / 1024 });
         }
     }
     if (verbosity >= mod.log.level_trace) {
@@ -677,7 +678,7 @@ pub const SeqRmType = enum(c_int) {
 /// zeros for every entry's state embedding, the dummy input of warmup and
 /// probe decodes. `zeros`, allocated with `a`, is resized; it must outlive
 /// the batch's use.
-pub fn batchSetZeroState(a: std.mem.Allocator, batch: *Batch, model: ?*const llama.impl.llama_c.llama_model, zeros: *std.ArrayList(f32)) void {
+pub fn batchSetZeroState(a: std.mem.Allocator, batch: *Batch, model: ?*const llama.api.types.llama_model, zeros: *std.ArrayList(f32)) void {
     const n: usize = @intCast(llama.api.model.llama_model_n_embd_out(model));
     zeros.clearRetainingCapacity();
     zeros.appendNTimes(a, 0.0, n) catch oom();
@@ -690,7 +691,7 @@ pub fn batchSetZeroState(a: std.mem.Allocator, batch: *Batch, model: ?*const lla
 /// Ports `common_context_can_seq_rm` (common/common.cpp:1591 @1579b0254):
 /// whether the context can remove part of a sequence, found by trying.
 /// Clears the context's memory.
-pub fn contextCanSeqRm(ctx: ?*llama.impl.llama_c.llama_context) SeqRmType {
+pub fn contextCanSeqRm(ctx: ?*llama.api.types.llama_context) SeqRmType {
     const func = "common_context_can_seq_rm";
     const mem = llama.api.context.llama_get_memory(ctx) orelse return .no;
 
@@ -704,7 +705,7 @@ pub fn contextCanSeqRm(ctx: ?*llama.impl.llama_c.llama_context) SeqRmType {
     llama.api.context.llama_memory_clear(mem, true);
 
     // eval 2 tokens to check if the context is compatible
-    var tmp = [_]llama.impl.llama_c.llama_token{ 0, 0 };
+    var tmp = [_]llama.api.types.llama_token{ 0, 0 };
 
     done: {
         const ret = blk: {
@@ -713,7 +714,7 @@ pub fn contextCanSeqRm(ctx: ?*llama.impl.llama_c.llama_context) SeqRmType {
             var zeros: std.ArrayList(f32) = .empty;
             defer zeros.deinit(std.heap.c_allocator);
             batchSetZeroState(std.heap.c_allocator, &batch, llama.api.context.llama_get_model(ctx), &zeros);
-            break :blk llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            break :blk llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get());
         };
         if (ret != 0) {
             comLog(.err, func, "llama_process() failed: %d\n", .{ret});
@@ -737,40 +738,40 @@ pub fn contextCanSeqRm(ctx: ?*llama.impl.llama_c.llama_context) SeqRmType {
 
 /// Ports `common_context_seq_rm` (common/common.cpp:1638 @1579b0254): aborts
 /// when the memory refuses.
-fn contextSeqRm(ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, p0: llama.impl.llama_c.llama_pos, p1: llama.impl.llama_c.llama_pos) void {
+fn contextSeqRm(ctx: ?*llama.api.types.llama_context, seq_id: llama.api.types.llama_seq_id, p0: llama.api.types.llama_pos, p1: llama.api.types.llama_pos) void {
     const mem = llama.api.context.llama_get_memory(ctx);
     if (!llama.api.context.llama_memory_seq_rm(mem, seq_id, p0, p1)) {
-        _ = llama.impl.llama_c.ggml_abort("common.cpp", 1641, "failed to remove sequence %d with p0=%d, p1=%d\n", seq_id, p0, p1);
+        _ = ggml.runtime.ggml_abort("common.cpp", 1641, "failed to remove sequence %d with p0=%d, p1=%d\n", seq_id, p0, p1);
     }
 }
 
 /// Ports `common_memory` (common/common.h:1099 @1579b0254): the target's
 /// and the draft's memory, edited together.
 pub const Memory = struct {
-    ctx_tgt: ?*llama.impl.llama_c.llama_context = null,
-    ctx_dft: ?*llama.impl.llama_c.llama_context = null,
+    ctx_tgt: ?*llama.api.types.llama_context = null,
+    ctx_dft: ?*llama.api.types.llama_context = null,
 
     /// Ports `common_memory`'s `init` (common/common.cpp:1655 @1579b0254).
-    pub fn init(self: *Memory, ctx_tgt: ?*llama.impl.llama_c.llama_context, ctx_dft: ?*llama.impl.llama_c.llama_context) void {
+    pub fn init(self: *Memory, ctx_tgt: ?*llama.api.types.llama_context, ctx_dft: ?*llama.api.types.llama_context) void {
         self.ctx_tgt = ctx_tgt;
         self.ctx_dft = ctx_dft;
     }
 
     /// Ports `common_memory`'s `seq_rm` (common/common.cpp:1660 @1579b0254):
     /// aborts on failure.
-    pub fn seqRm(self: *const Memory, seq_id: llama.impl.llama_c.llama_seq_id, p0: llama.impl.llama_c.llama_pos, p1: llama.impl.llama_c.llama_pos) void {
+    pub fn seqRm(self: *const Memory, seq_id: llama.api.types.llama_seq_id, p0: llama.api.types.llama_pos, p1: llama.api.types.llama_pos) void {
         contextSeqRm(self.ctx_tgt, seq_id, p0, p1);
         if (self.ctx_dft) |d| contextSeqRm(d, seq_id, p0, p1);
     }
 
     /// Ports `common_memory`'s `seq_cp` (common/common.cpp:1667 @1579b0254).
-    pub fn seqCp(self: *const Memory, seq_id_src: llama.impl.llama_c.llama_seq_id, seq_id_dst: llama.impl.llama_c.llama_seq_id, p0: llama.impl.llama_c.llama_pos, p1: llama.impl.llama_c.llama_pos) void {
+    pub fn seqCp(self: *const Memory, seq_id_src: llama.api.types.llama_seq_id, seq_id_dst: llama.api.types.llama_seq_id, p0: llama.api.types.llama_pos, p1: llama.api.types.llama_pos) void {
         llama.api.context.llama_memory_seq_cp(llama.api.context.llama_get_memory(self.ctx_tgt), seq_id_src, seq_id_dst, p0, p1);
         if (self.ctx_dft) |d| llama.api.context.llama_memory_seq_cp(llama.api.context.llama_get_memory(d), seq_id_src, seq_id_dst, p0, p1);
     }
 
     /// Ports `common_memory`'s `seq_add` (common/common.cpp:1674 @1579b0254).
-    pub fn seqAdd(self: *const Memory, seq_id: llama.impl.llama_c.llama_seq_id, p0: llama.impl.llama_c.llama_pos, p1: llama.impl.llama_c.llama_pos, delta: llama.impl.llama_c.llama_pos) void {
+    pub fn seqAdd(self: *const Memory, seq_id: llama.api.types.llama_seq_id, p0: llama.api.types.llama_pos, p1: llama.api.types.llama_pos, delta: llama.api.types.llama_pos) void {
         llama.api.context.llama_memory_seq_add(llama.api.context.llama_get_memory(self.ctx_tgt), seq_id, p0, p1, delta);
         if (self.ctx_dft) |d| llama.api.context.llama_memory_seq_add(llama.api.context.llama_get_memory(d), seq_id, p0, p1, delta);
     }
@@ -778,8 +779,8 @@ pub const Memory = struct {
 
 /// Ports `common_set_adapter_lora` (common/common.cpp:1681 @1579b0254): the
 /// adapters and their scales onto the context.
-pub fn setAdapterLora(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, lora: []const mod.params.LoraInfo) !void {
-    const loras = try a.alloc(?*llama.impl.llama_c.llama_adapter_lora, lora.len);
+pub fn setAdapterLora(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, lora: []const mod.params.LoraInfo) !void {
+    const loras = try a.alloc(?*llama.api.types.llama_adapter_lora, lora.len);
     defer a.free(loras);
     const scales = try a.alloc(f32, lora.len);
     defer a.free(scales);

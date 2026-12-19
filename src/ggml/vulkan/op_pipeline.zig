@@ -14,13 +14,13 @@ fn oom() noreturn {
     ggml.impl.abort("ggml_vulkan: out of memory");
 }
 
-fn isF16(t: *const ggml.impl.ggml_c.ggml_tensor) usize {
-    return @intFromBool(t.type == ggml.impl.ggml_c.GGML_TYPE_F16);
+fn isF16(t: *const ggml.types.ggml_tensor) usize {
+    return @intFromBool(t.type == ggml.types.GGML_TYPE_F16);
 }
 
 /// Ports `ggml_vk_concat_unit_size` (ggml-vulkan.cpp:309 @1579b0254): the
 /// widest copy unit, for a quantized type the widest that divides a block.
-pub fn concatUnitSize(ty: ggml.impl.ggml_c.ggml_type) u32 {
+pub fn concatUnitSize(ty: ggml.types.ggml_type) u32 {
     const type_size: u32 = @intCast(ggml.types.ggml_type_size(ty));
     if (!ggml.types.ggml_is_quantized(ty)) return type_size;
     if (type_size % 8 == 0) return 8;
@@ -30,7 +30,7 @@ pub fn concatUnitSize(ty: ggml.impl.ggml_c.ggml_type) u32 {
 }
 
 /// Ports `ggml_vk_concat_supported` (ggml-vulkan.cpp:328 @1579b0254).
-pub fn concatSupported(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn concatSupported(src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor) bool {
     if (src0.type != src1.type or src0.type != dst.type) return false;
     if (!ggml.types.ggml_is_quantized(src0.type)) {
         const type_size = ggml.types.ggml_type_size(src0.type);
@@ -41,7 +41,7 @@ pub fn concatSupported(src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const g
 }
 
 /// Ports `ggml_vk_dim01_contiguous` (ggml-vulkan.cpp:7245 @1579b0254).
-pub fn dim01Contiguous(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn dim01Contiguous(t: *const ggml.types.ggml_tensor) bool {
     return t.nb[0] == ggml.types.ggml_type_size(t.type) and
         t.nb[1] == (t.nb[0] * @as(usize, @intCast(t.ne[0]))) / @as(usize, @intCast(ggml.types.ggml_blck_size(t.type))) and
         (t.ne[3] == 1 or t.nb[3] == t.nb[2] * @as(usize, @intCast(t.ne[2])));
@@ -51,7 +51,7 @@ pub fn dim01Contiguous(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
 /// copy from `src`'s type to `to`, the contiguous variant when both sides
 /// are, the transposing ones when a swap puts the innermost dimension
 /// elsewhere.
-pub fn getCpyPipeline(ctx: *ggml.vulkan.context.BackendCtx, src: *const ggml.impl.ggml_c.ggml_tensor, dst: ?*const ggml.impl.ggml_c.ggml_tensor, to: ggml.impl.ggml_c.ggml_type) ?*ggml.vulkan.pipeline.Pipeline {
+pub fn getCpyPipeline(ctx: *ggml.vulkan.context.BackendCtx, src: *const ggml.types.ggml_tensor, dst: ?*const ggml.types.ggml_tensor, to: ggml.types.ggml_type) ?*ggml.vulkan.pipeline.Pipeline {
     const dev = ctx.device;
     // Choose "contiguous copy" shader if src/dst are contiguous
     const contig = ggml.types.ggml_is_contiguous(src) and (dst == null or ggml.types.ggml_is_contiguous(dst.?));
@@ -74,14 +74,14 @@ pub fn getCpyPipeline(ctx: *ggml.vulkan.context.BackendCtx, src: *const ggml.imp
     // Same-type F32 and F16 copies take the type-agnostic 32- and 16-bit
     // copies at the end.
     const pairs = .{
-        .{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_F16, "f32_f16" },
-        .{ ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_F32, "f16_f32" },
-        .{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_BF16, "f32_bf16" },
-        .{ ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_F32, "bf16_f32" },
-        .{ ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_F16, "bf16_f16" },
-        .{ ggml.impl.ggml_c.GGML_TYPE_F8_E4M3, ggml.impl.ggml_c.GGML_TYPE_F16, "f8_e4m3_f16" },
-        .{ ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_I32, "f32_i32" },
-        .{ ggml.impl.ggml_c.GGML_TYPE_I32, ggml.impl.ggml_c.GGML_TYPE_F32, "i32_f32" },
+        .{ ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_F16, "f32_f16" },
+        .{ ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_F32, "f16_f32" },
+        .{ ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_BF16, "f32_bf16" },
+        .{ ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_F32, "bf16_f32" },
+        .{ ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_F16, "bf16_f16" },
+        .{ ggml.types.GGML_TYPE_F8_E4M3, ggml.types.GGML_TYPE_F16, "f8_e4m3_f16" },
+        .{ ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_I32, "f32_i32" },
+        .{ ggml.types.GGML_TYPE_I32, ggml.types.GGML_TYPE_F32, "i32_f32" },
     };
     inline for (pairs) |p| {
         if (src.type == p[0] and to == p[1]) {
@@ -89,9 +89,9 @@ pub fn getCpyPipeline(ctx: *ggml.vulkan.context.BackendCtx, src: *const ggml.imp
         }
     }
 
-    const cpy_quants = [_]ggml.impl.ggml_c.ggml_type{ ggml.impl.ggml_c.GGML_TYPE_Q1_0, ggml.impl.ggml_c.GGML_TYPE_Q2_0, ggml.impl.ggml_c.GGML_TYPE_Q4_0, ggml.impl.ggml_c.GGML_TYPE_Q4_1, ggml.impl.ggml_c.GGML_TYPE_Q5_0, ggml.impl.ggml_c.GGML_TYPE_Q5_1, ggml.impl.ggml_c.GGML_TYPE_Q8_0, ggml.impl.ggml_c.GGML_TYPE_IQ4_NL };
-    if (src.type == ggml.impl.ggml_c.GGML_TYPE_F32 and std.mem.indexOfScalar(ggml.impl.ggml_c.ggml_type, &cpy_quants, to) != null) return dev.pipeline_cpy_f32_quant[@intCast(to)];
-    if (to == ggml.impl.ggml_c.GGML_TYPE_F32 and std.mem.indexOfScalar(ggml.impl.ggml_c.ggml_type, &cpy_quants, src.type) != null) return dev.pipeline_cpy_quant_f32[@intCast(src.type)];
+    const cpy_quants = [_]ggml.types.ggml_type{ ggml.types.GGML_TYPE_Q1_0, ggml.types.GGML_TYPE_Q2_0, ggml.types.GGML_TYPE_Q4_0, ggml.types.GGML_TYPE_Q4_1, ggml.types.GGML_TYPE_Q5_0, ggml.types.GGML_TYPE_Q5_1, ggml.types.GGML_TYPE_Q8_0, ggml.types.GGML_TYPE_IQ4_NL };
+    if (src.type == ggml.types.GGML_TYPE_F32 and std.mem.indexOfScalar(ggml.types.ggml_type, &cpy_quants, to) != null) return dev.pipeline_cpy_f32_quant[@intCast(to)];
+    if (to == ggml.types.GGML_TYPE_F32 and std.mem.indexOfScalar(ggml.types.ggml_type, &cpy_quants, src.type) != null) return dev.pipeline_cpy_quant_f32[@intCast(src.type)];
 
     if (src.type == to and !ggml.types.ggml_is_quantized(to) and ggml.types.ggml_type_size(to) == 1) {
         return if (contig) dev.pipeline_contig_cpy_8 else dev.pipeline_cpy_8;
@@ -146,9 +146,9 @@ var conv2d_split_k_disabled: ?bool = null;
 /// GPU; otherwise `convBaseShape`'s answer.
 ///
 /// Parameters: `split_k` receives the number of K splits, 1 for none.
-pub fn convSelectShape(ctx: *const ggml.vulkan.context.BackendCtx, kernel: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, split_k: *u32) ggml.vulkan.backend.ConvShape {
+pub fn convSelectShape(ctx: *const ggml.vulkan.context.BackendCtx, kernel: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor, split_k: *u32) ggml.vulkan.backend.ConvShape {
     split_k.* = 1;
-    const is_3d = dst.op == ggml.impl.ggml_c.GGML_OP_CONV_3D;
+    const is_3d = dst.op == ggml.types.GGML_OP_CONV_3D;
     var K: u32 = undefined;
     var NPQ: u32 = undefined;
     var crs: u64 = undefined;
@@ -194,7 +194,7 @@ pub fn convSelectShape(ctx: *const ggml.vulkan.context.BackendCtx, kernel: *cons
     } else {
         if (conv2d_split_k_disabled == null) conv2d_split_k_disabled = ggml.vulkan.common.envSet("GGML_VK_DISABLE_CONV2D_SPLIT_K");
         // Only layers that would get a small tile change.
-        if (dst.op != ggml.impl.ggml_c.GGML_OP_CONV_2D or conv2d_split_k_disabled.? or K <= 64 or fallback == .@"128x128") return fallback;
+        if (dst.op != ggml.types.GGML_OP_CONV_2D or conv2d_split_k_disabled.? or K <= 64 or fallback == .@"128x128") return fallback;
         shape = if (K % 256 == 0 and large_ok) .@"256x128" else .@"128x128";
         if (nTiles(K, NPQ, shape) >= shader_core_count) return if (K % ggml.vulkan.backend.conv_block_sizes[@backingInt(shape)].K == 0) shape else fallback;
     }
@@ -234,7 +234,7 @@ pub fn rmsNormPipeline(pipelines: *const [3]?*ggml.vulkan.pipeline.Pipeline, nco
 /// Ports `ggml_vk_concat_is_transposed` (ggml-vulkan.cpp:10295 @1579b0254):
 /// whether a dim-0 concat of 2-d tensors has a transposed `src1` the
 /// tiled-transpose shader can read, one 32x32 tile per workgroup.
-pub fn concatIsTransposed(device: *const ggml.vulkan.device.Device, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn concatIsTransposed(device: *const ggml.vulkan.device.Device, src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor) bool {
     if (dst.op_params[0] != 0) return false; // dim 0 only
     if (src0.ne[2] != 1 or src0.ne[3] != 1 or src1.ne[2] != 1 or src1.ne[3] != 1) return false;
     const ts = ggml.types.ggml_type_size(src0.type);
@@ -245,27 +245,27 @@ pub fn concatIsTransposed(device: *const ggml.vulkan.device.Device, src0: *const
 }
 
 /// Ports `ggml_vk_is_float_type` (ggml-vulkan.cpp:10315 @1579b0254).
-pub fn isFloatType(t: ggml.impl.ggml_c.ggml_type) bool {
-    return t == ggml.impl.ggml_c.GGML_TYPE_F32 or t == ggml.impl.ggml_c.GGML_TYPE_F16 or t == ggml.impl.ggml_c.GGML_TYPE_BF16;
+pub fn isFloatType(t: ggml.types.ggml_type) bool {
+    return t == ggml.types.GGML_TYPE_F32 or t == ggml.types.GGML_TYPE_F16 or t == ggml.types.GGML_TYPE_BF16;
 }
 
 /// Ports `ggml_vk_float_type_idx` (ggml-vulkan.cpp:10319 @1579b0254): the
 /// index of a float type in the device's `[3]` pipeline arrays.
-pub fn floatTypeIdx(t: ggml.impl.ggml_c.ggml_type) usize {
-    return if (t == ggml.impl.ggml_c.GGML_TYPE_BF16) 2 else if (t == ggml.impl.ggml_c.GGML_TYPE_F16) 1 else 0;
+pub fn floatTypeIdx(t: ggml.types.ggml_type) usize {
+    return if (t == ggml.types.GGML_TYPE_BF16) 2 else if (t == ggml.types.GGML_TYPE_F16) 1 else 0;
 }
 
 /// Ports `ggml_vk_is_float_elementwise` (ggml-vulkan.cpp:10323 @1579b0254).
-pub fn isFloatElementwise(op: *const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn isFloatElementwise(op: *const ggml.types.ggml_tensor) bool {
     return isFloatType(op.type) and op.src[0].*.type == op.type;
 }
 
 /// Ports `ggml_vk_binary_types_supported` (ggml-vulkan.cpp:10328 @1579b0254):
 /// bf16 needs bf16 src0 and dst, and an f32 or bf16 src1.
-pub fn binaryTypesSupported(src0: ggml.impl.ggml_c.ggml_type, src1: ggml.impl.ggml_c.ggml_type, dst: ggml.impl.ggml_c.ggml_type) bool {
-    const BF16 = ggml.impl.ggml_c.GGML_TYPE_BF16;
+pub fn binaryTypesSupported(src0: ggml.types.ggml_type, src1: ggml.types.ggml_type, dst: ggml.types.ggml_type) bool {
+    const BF16 = ggml.types.GGML_TYPE_BF16;
     if (src0 == BF16 or src1 == BF16 or dst == BF16) {
-        return src0 == BF16 and dst == BF16 and (src1 == BF16 or src1 == ggml.impl.ggml_c.GGML_TYPE_F32);
+        return src0 == BF16 and dst == BF16 and (src1 == BF16 or src1 == ggml.types.GGML_TYPE_F32);
     }
     return isFloatType(src0) and isFloatType(src1) and isFloatType(dst);
 }
@@ -274,7 +274,7 @@ pub fn binaryTypesSupported(src0: ggml.impl.ggml_c.ggml_type, src1: ggml.impl.gg
 ///
 /// Return: the pipeline for dst's float type, borrowed from the device, or
 /// null unless src0 and dst share one.
-fn floatPipeline(pipelines: *const [3]?*ggml.vulkan.pipeline.Pipeline, src0: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor) ?*ggml.vulkan.pipeline.Pipeline {
+fn floatPipeline(pipelines: *const [3]?*ggml.vulkan.pipeline.Pipeline, src0: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor) ?*ggml.vulkan.pipeline.Pipeline {
     if (src0.type != dst.type or !isFloatType(dst.type)) return null;
     return pipelines[floatTypeIdx(dst.type)];
 }
@@ -327,13 +327,13 @@ pub const ConvHaloParams = struct {
 ///
 /// Parameters: `hp` receives the choice; it is left partly written on a
 /// false return, as the C++'s is.
-pub fn convHaloParams(ctx: *const ggml.vulkan.context.BackendCtx, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, hp: *ConvHaloParams) bool {
+pub fn convHaloParams(ctx: *const ggml.vulkan.context.BackendCtx, src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor, hp: *ConvHaloParams) bool {
     if (!ggml.vulkan.instance.glslc.coopmat) return false;
-    const F16 = ggml.impl.ggml_c.GGML_TYPE_F16;
-    const F32 = ggml.impl.ggml_c.GGML_TYPE_F32;
+    const F16 = ggml.types.GGML_TYPE_F16;
+    const F32 = ggml.types.GGML_TYPE_F32;
     if (conv_halo_disabled == null) conv_halo_disabled = ggml.vulkan.common.envSet("GGML_VK_DISABLE_CONV_HALO");
-    const is_3d = dst.op == ggml.impl.ggml_c.GGML_OP_CONV_3D;
-    if (conv_halo_disabled.? or (dst.op != ggml.impl.ggml_c.GGML_OP_CONV_2D and !is_3d) or !ggml.vulkan.shaders.convHaloCm1(ctx.device) or
+    const is_3d = dst.op == ggml.types.GGML_OP_CONV_3D;
+    if (conv_halo_disabled.? or (dst.op != ggml.types.GGML_OP_CONV_2D and !is_3d) or !ggml.vulkan.shaders.convHaloCm1(ctx.device) or
         (src0.type != F16 and src0.type != F32) or src1.type != F32 or dst.type != F32 or
         !ggml.types.ggml_is_contiguous(src0))
     {
@@ -393,7 +393,7 @@ pub fn convHaloParams(ctx: *const ggml.vulkan.context.BackendCtx, src0: *const g
     // The in-place path loads 8-byte packets of f16 weights.
     if (hp.filter_copy == 0 and (src0.type != F16 or ggml.vulkan.context.getMisalignBytes(ctx, src0) % 8 != 0)) hp.filter_copy = 1;
     const ocp8: u32 = (Cout +% 7) & ~@as(u32, 7);
-    if (hp.filter_copy != 0 and @as(u64, Cin) *% ocp8 *% taps *% hp.KD *% @sizeOf(ggml.impl.ggml_c.ggml_fp16_t) > ctx.device.properties.limits.maxStorageBufferRange) return false;
+    if (hp.filter_copy != 0 and @as(u64, Cin) *% ocp8 *% taps *% hp.KD *% @sizeOf(ggml.types.ggml_fp16_t) > ctx.device.properties.limits.maxStorageBufferRange) return false;
     // Match conv_halo.comp: the filter and input box share storage with the output staging tile.
     const limit: usize = ctx.device.properties.limits.maxComputeSharedMemorySize;
     const Shmem = struct {
@@ -502,44 +502,44 @@ pub fn convHaloPipeline(ctx: *ggml.vulkan.context.BackendCtx, hp: *const ConvHal
     return dynamicPipeline(ctx, if (is_3d) &dev.pipeline_conv3d_halo_f16_f32 else &dev.pipeline_conv2d_halo_f16_f32, hp.key());
 }
 
-fn opI32(t: *const ggml.impl.ggml_c.ggml_tensor, i: usize) u32 {
+fn opI32(t: *const ggml.types.ggml_tensor, i: usize) u32 {
     return @bitCast(t.op_params[i]);
 }
 
 /// Ports `ggml_vk_op_get_pipeline` (ggml-vulkan.cpp:10537 @1579b0254).
 ///
 /// Return: the pipeline, or null where the op has none for these types.
-pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.impl.ggml_c.ggml_tensor, src1_: ?*const ggml.impl.ggml_c.ggml_tensor, src2_: ?*const ggml.impl.ggml_c.ggml_tensor, dst: *const ggml.impl.ggml_c.ggml_tensor, op: ggml.impl.ggml_c.enum_ggml_op) ?*ggml.vulkan.pipeline.Pipeline {
+pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.types.ggml_tensor, src1_: ?*const ggml.types.ggml_tensor, src2_: ?*const ggml.types.ggml_tensor, dst: *const ggml.types.ggml_tensor, op: ggml.types.ggml_op) ?*ggml.vulkan.pipeline.Pipeline {
     const dev = ctx.device;
-    const F32 = ggml.impl.ggml_c.GGML_TYPE_F32;
-    const F16 = ggml.impl.ggml_c.GGML_TYPE_F16;
+    const F32 = ggml.types.GGML_TYPE_F32;
+    const F16 = ggml.types.GGML_TYPE_F16;
     switch (op) {
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS => {
+        ggml.types.GGML_OP_GET_ROWS => {
             const src0 = src0_.?;
-            ggml.impl.assert(src1_.?.type == ggml.impl.ggml_c.GGML_TYPE_I32, "src1->type == GGML_TYPE_I32");
-            if (src0.type == ggml.impl.ggml_c.GGML_TYPE_I32) {
+            ggml.impl.assert(src1_.?.type == ggml.types.GGML_TYPE_I32, "src1->type == GGML_TYPE_I32");
+            if (src0.type == ggml.types.GGML_TYPE_I32) {
                 // i32 src only supports i32 result
-                ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_I32, "dst->type == GGML_TYPE_I32");
+                ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_I32, "dst->type == GGML_TYPE_I32");
                 return dev.pipeline_get_rows[@intCast(src0.type)];
             }
             if (dst.type == F16) return dev.pipeline_get_rows[@intCast(src0.type)];
             if (dst.type == F32) return dev.pipeline_get_rows_f32[@intCast(src0.type)];
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_GET_ROWS_BACK => {
-            if (src0_.?.type == F32 and src1_.?.type == ggml.impl.ggml_c.GGML_TYPE_I32 and dst.type == F32) return dev.pipeline_get_rows_back_f32;
+        ggml.types.GGML_OP_GET_ROWS_BACK => {
+            if (src0_.?.type == F32 and src1_.?.type == ggml.types.GGML_TYPE_I32 and dst.type == F32) return dev.pipeline_get_rows_back_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_ACC => {
+        ggml.types.GGML_OP_ACC => {
             if (src0_.?.type == F32 and src1_.?.type == F32 and dst.type == F32) return dev.pipeline_acc_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SET => {
+        ggml.types.GGML_OP_SET => {
             const src0 = src0_.?;
-            if (src0.type == src1_.?.type and src0.type == dst.type and (src0.type == F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_I32)) return dev.pipeline_set_f32;
+            if (src0.type == src1_.?.type and src0.type == dst.type and (src0.type == F32 or src0.type == ggml.types.GGML_TYPE_I32)) return dev.pipeline_set_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_ADD, ggml.impl.ggml_c.GGML_OP_SUB, ggml.impl.ggml_c.GGML_OP_MUL, ggml.impl.ggml_c.GGML_OP_DIV => {
+        ggml.types.GGML_OP_ADD, ggml.types.GGML_OP_SUB, ggml.types.GGML_OP_MUL, ggml.types.GGML_OP_DIV => {
             const src0 = src0_.?;
             const src1 = src1_.?;
             if (!binaryTypesSupported(src0.type, src1.type, dst.type)) return null;
@@ -548,7 +548,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             const d = floatTypeIdx(dst.type);
             const same = ggml.types.ggml_are_same_shape(src0, src1);
             const tbl = switch (op) {
-                ggml.impl.ggml_c.GGML_OP_ADD => blk: {
+                ggml.types.GGML_OP_ADD => blk: {
                     if ((ctx.num_additional_fused_ops > 0 or ctx.do_add_rms_partials) and (s0 == 2 or s1 == 2 or d == 2)) return null;
                     if (ctx.num_additional_fused_ops > 0) {
                         const n: usize = @intCast(ctx.num_additional_fused_ops);
@@ -560,21 +560,21 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
                     }
                     break :blk if (same) &dev.pipeline_add_norepeat else &dev.pipeline_add;
                 },
-                ggml.impl.ggml_c.GGML_OP_SUB => if (same) &dev.pipeline_sub_norepeat else &dev.pipeline_sub,
-                ggml.impl.ggml_c.GGML_OP_MUL => if (same) &dev.pipeline_mul_norepeat else &dev.pipeline_mul,
+                ggml.types.GGML_OP_SUB => if (same) &dev.pipeline_sub_norepeat else &dev.pipeline_sub,
+                ggml.types.GGML_OP_MUL => if (same) &dev.pipeline_mul_norepeat else &dev.pipeline_mul,
                 else => if (same) &dev.pipeline_div_norepeat else &dev.pipeline_div,
             };
             return tbl[s0][s1][d];
         },
-        ggml.impl.ggml_c.GGML_OP_ADD_ID => {
-            if (src0_.?.type == F32 and src1_.?.type == F32 and src2_.?.type == ggml.impl.ggml_c.GGML_TYPE_I32 and dst.type == F32) return dev.pipeline_add_id_f32;
+        ggml.types.GGML_OP_ADD_ID => {
+            if (src0_.?.type == F32 and src1_.?.type == F32 and src2_.?.type == ggml.types.GGML_TYPE_I32 and dst.type == F32) return dev.pipeline_add_id_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_OUT_PROD => {
+        ggml.types.GGML_OP_OUT_PROD => {
             if (src0_.?.type == F32 and src1_.?.type == F32 and dst.type == F32) return dev.pipeline_out_prod_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CONCAT => {
+        ggml.types.GGML_OP_CONCAT => {
             if (!concatSupported(src0_.?, src1_.?, dst)) return null;
             if (!ggml.types.ggml_is_quantized(src0_.?.type) and concatIsTransposed(dev, src0_.?, src1_.?, dst)) {
                 switch (concatUnitSize(src0_.?.type)) {
@@ -592,100 +592,100 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
                 else => null,
             };
         },
-        ggml.impl.ggml_c.GGML_OP_UPSCALE => {
+        ggml.types.GGML_OP_UPSCALE => {
             if (src0_.?.type == F32 and dst.type == F32) {
-                const mode = opI32(dst, 0) & (0xFF | @as(u32, ggml.impl.ggml_c.GGML_SCALE_FLAG_ANTIALIAS));
+                const mode = opI32(dst, 0) & (0xFF | @as(u32, ggml.types.GGML_SCALE_FLAG_ANTIALIAS));
                 return switch (mode) {
-                    ggml.impl.ggml_c.GGML_SCALE_MODE_NEAREST => dev.pipeline_upscale_nearest_f32,
-                    ggml.impl.ggml_c.GGML_SCALE_MODE_BILINEAR => dev.pipeline_upscale_bilinear_f32,
-                    ggml.impl.ggml_c.GGML_SCALE_MODE_BICUBIC => dev.pipeline_upscale_bicubic_f32,
-                    ggml.impl.ggml_c.GGML_SCALE_MODE_BILINEAR | ggml.impl.ggml_c.GGML_SCALE_FLAG_ANTIALIAS => dev.pipeline_upscale_bilinear_antialias_f32,
+                    ggml.types.GGML_SCALE_MODE_NEAREST => dev.pipeline_upscale_nearest_f32,
+                    ggml.types.GGML_SCALE_MODE_BILINEAR => dev.pipeline_upscale_bilinear_f32,
+                    ggml.types.GGML_SCALE_MODE_BICUBIC => dev.pipeline_upscale_bicubic_f32,
+                    ggml.types.GGML_SCALE_MODE_BILINEAR | ggml.types.GGML_SCALE_FLAG_ANTIALIAS => dev.pipeline_upscale_bilinear_antialias_f32,
                     else => null,
                 };
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SCALE, ggml.impl.ggml_c.GGML_OP_SQR, ggml.impl.ggml_c.GGML_OP_SQRT, ggml.impl.ggml_c.GGML_OP_SIN, ggml.impl.ggml_c.GGML_OP_COS, ggml.impl.ggml_c.GGML_OP_LOG, ggml.impl.ggml_c.GGML_OP_TRI, ggml.impl.ggml_c.GGML_OP_DIAG, ggml.impl.ggml_c.GGML_OP_CLAMP, ggml.impl.ggml_c.GGML_OP_LEAKY_RELU => {
+        ggml.types.GGML_OP_SCALE, ggml.types.GGML_OP_SQR, ggml.types.GGML_OP_SQRT, ggml.types.GGML_OP_SIN, ggml.types.GGML_OP_COS, ggml.types.GGML_OP_LOG, ggml.types.GGML_OP_TRI, ggml.types.GGML_OP_DIAG, ggml.types.GGML_OP_CLAMP, ggml.types.GGML_OP_LEAKY_RELU => {
             const tbl = switch (op) {
-                ggml.impl.ggml_c.GGML_OP_SCALE => &dev.pipeline_scale,
-                ggml.impl.ggml_c.GGML_OP_SQR => &dev.pipeline_sqr,
-                ggml.impl.ggml_c.GGML_OP_SQRT => &dev.pipeline_sqrt,
-                ggml.impl.ggml_c.GGML_OP_SIN => &dev.pipeline_sin,
-                ggml.impl.ggml_c.GGML_OP_COS => &dev.pipeline_cos,
-                ggml.impl.ggml_c.GGML_OP_LOG => &dev.pipeline_log,
-                ggml.impl.ggml_c.GGML_OP_TRI => &dev.pipeline_tri,
-                ggml.impl.ggml_c.GGML_OP_DIAG => &dev.pipeline_diag,
-                ggml.impl.ggml_c.GGML_OP_CLAMP => &dev.pipeline_clamp,
+                ggml.types.GGML_OP_SCALE => &dev.pipeline_scale,
+                ggml.types.GGML_OP_SQR => &dev.pipeline_sqr,
+                ggml.types.GGML_OP_SQRT => &dev.pipeline_sqrt,
+                ggml.types.GGML_OP_SIN => &dev.pipeline_sin,
+                ggml.types.GGML_OP_COS => &dev.pipeline_cos,
+                ggml.types.GGML_OP_LOG => &dev.pipeline_log,
+                ggml.types.GGML_OP_TRI => &dev.pipeline_tri,
+                ggml.types.GGML_OP_DIAG => &dev.pipeline_diag,
+                ggml.types.GGML_OP_CLAMP => &dev.pipeline_clamp,
                 else => &dev.pipeline_leaky_relu,
             };
             return floatPipeline(tbl, src0_.?, dst);
         },
-        ggml.impl.ggml_c.GGML_OP_PAD => {
+        ggml.types.GGML_OP_PAD => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_pad_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_PAD_REFLECT_1D => {
+        ggml.types.GGML_OP_PAD_REFLECT_1D => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_pad_reflect_1d_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_ROLL => {
+        ggml.types.GGML_OP_ROLL => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_roll_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_REPEAT => {
+        ggml.types.GGML_OP_REPEAT => {
             const s0 = ggml.types.ggml_type_size(src0_.?.type);
             const sd = ggml.types.ggml_type_size(dst.type);
             if (s0 == @sizeOf(f32) and sd == @sizeOf(f32)) return dev.pipeline_repeat_i32;
             if (s0 == 2 and sd == 2) return dev.pipeline_repeat_i16;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_REPEAT_BACK => {
+        ggml.types.GGML_OP_REPEAT_BACK => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_repeat_back_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CPY, ggml.impl.ggml_c.GGML_OP_CONT, ggml.impl.ggml_c.GGML_OP_DUP => return getCpyPipeline(ctx, src0_.?, dst, dst.type),
-        ggml.impl.ggml_c.GGML_OP_SET_ROWS => {
+        ggml.types.GGML_OP_CPY, ggml.types.GGML_OP_CONT, ggml.types.GGML_OP_DUP => return getCpyPipeline(ctx, src0_.?, dst, dst.type),
+        ggml.types.GGML_OP_SET_ROWS => {
             const src0 = src0_.?;
             if (src0.type != F32 and src0.type != F16) return null;
             const src_idx = isF16(src0);
-            if (src1_.?.type == ggml.impl.ggml_c.GGML_TYPE_I64) return dev.pipeline_set_rows_i64[src_idx][@intCast(dst.type)];
-            if (src1_.?.type == ggml.impl.ggml_c.GGML_TYPE_I32) return dev.pipeline_set_rows_i32[src_idx][@intCast(dst.type)];
+            if (src1_.?.type == ggml.types.GGML_TYPE_I64) return dev.pipeline_set_rows_i64[src_idx][@intCast(dst.type)];
+            if (src1_.?.type == ggml.types.GGML_TYPE_I32) return dev.pipeline_set_rows_i32[src_idx][@intCast(dst.type)];
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SILU_BACK => {
+        ggml.types.GGML_OP_SILU_BACK => {
             if (src0_.?.type == F32 and src1_.?.type == F32 and dst.type == F32) return dev.pipeline_silu_back_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_NORM => {
+        ggml.types.GGML_OP_NORM => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_norm_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_GROUP_NORM => {
+        ggml.types.GGML_OP_GROUP_NORM => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_group_norm_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_RMS_NORM => {
+        ggml.types.GGML_OP_RMS_NORM => {
             const fused = ctx.fused_rms_norm_mode == .mul;
             if (src0_.?.type == F32 and dst.type == F32) {
                 if (ctx.do_add_rms_partials) return if (fused) dev.pipeline_rms_norm_mul_partials_f32 else dev.pipeline_rms_norm_partials_f32;
                 return rmsNormPipeline(&dev.pipeline_rms_norm[0][@intFromBool(fused)], src0_.?.ne[0]);
             }
-            if (src0_.?.type == ggml.impl.ggml_c.GGML_TYPE_BF16 and dst.type == ggml.impl.ggml_c.GGML_TYPE_BF16 and !ctx.do_add_rms_partials) {
+            if (src0_.?.type == ggml.types.GGML_TYPE_BF16 and dst.type == ggml.types.GGML_TYPE_BF16 and !ctx.do_add_rms_partials) {
                 return rmsNormPipeline(&dev.pipeline_rms_norm[1][@intFromBool(fused)], src0_.?.ne[0]);
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_RMS_NORM_BACK => {
+        ggml.types.GGML_OP_RMS_NORM_BACK => {
             if (src0_.?.type == F32 and src1_.?.type == F32 and dst.type == F32) return dev.pipeline_rms_norm_back_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_L2_NORM => {
+        ggml.types.GGML_OP_L2_NORM => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_l2_norm_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_UNARY => return floatPipeline(&dev.pipeline_unary[@intCast(ggml.types.ggml_get_unary_op(dst))], src0_.?, dst),
-        ggml.impl.ggml_c.GGML_OP_GLU => return floatPipeline(&dev.pipeline_glu[@intCast(ggml.types.ggml_get_glu_op(dst))], src0_.?, dst),
-        ggml.impl.ggml_c.GGML_OP_SOFT_MAX => {
+        ggml.types.GGML_OP_UNARY => return floatPipeline(&dev.pipeline_unary[@intCast(ggml.types.ggml_get_unary_op(dst))], src0_.?, dst),
+        ggml.types.GGML_OP_GLU => return floatPipeline(&dev.pipeline_glu[@intCast(ggml.types.ggml_get_glu_op(dst))], src0_.?, dst),
+        ggml.types.GGML_OP_SOFT_MAX => {
             const src0 = src0_.?;
             ggml.impl.assert(src1_ == null or src1_.?.type == F32 or src1_.?.type == F16, "!src1 || src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_F16");
             ggml.impl.assert(src2_ == null or src2_.?.type == F32, "!src2 || src2->type == GGML_TYPE_F32");
@@ -706,17 +706,17 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SOFT_MAX_BACK => {
+        ggml.types.GGML_OP_SOFT_MAX_BACK => {
             if (src0_.?.type == F32 and src1_.?.type == F32 and dst.type == F32) return dev.pipeline_soft_max_back_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_ROPE, ggml.impl.ggml_c.GGML_OP_ROPE_BACK => {
+        ggml.types.GGML_OP_ROPE, ggml.types.GGML_OP_ROPE_BACK => {
             const src0 = src0_.?;
-            const rope: *const ggml.impl.ggml_c.ggml_tensor = if (ctx.num_additional_fused_ops == 2) dst.src[0].*.src[0] else dst;
+            const rope: *const ggml.types.ggml_tensor = if (ctx.num_additional_fused_ops == 2) dst.src[0].*.src[0] else dst;
             const mode = rope.op_params[2];
-            const is_neox = mode & ggml.impl.ggml_c.GGML_ROPE_TYPE_NEOX != 0;
-            const is_mrope = mode & ggml.impl.ggml_c.GGML_ROPE_TYPE_MROPE != 0;
-            const is_vision = mode == ggml.impl.ggml_c.GGML_ROPE_TYPE_VISION;
+            const is_neox = mode & ggml.types.GGML_ROPE_TYPE_NEOX != 0;
+            const is_mrope = mode & ggml.types.GGML_ROPE_TYPE_MROPE != 0;
+            const is_vision = mode == ggml.types.GGML_ROPE_TYPE_VISION;
             const s32 = src0.type == F32;
             const s16 = src0.type == F16;
             const d32 = dst.type == F32;
@@ -739,70 +739,70 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SUM, ggml.impl.ggml_c.GGML_OP_SUM_ROWS, ggml.impl.ggml_c.GGML_OP_MEAN => {
+        ggml.types.GGML_OP_SUM, ggml.types.GGML_OP_SUM_ROWS, ggml.types.GGML_OP_MEAN => {
             if (src0_.?.type == F32 and dst.type == F32) {
-                if (op != ggml.impl.ggml_c.GGML_OP_SUM and src0_.?.ne[0] <= 8) return dev.pipeline_sum_rows_short_f32;
+                if (op != ggml.types.GGML_OP_SUM and src0_.?.ne[0] <= 8) return dev.pipeline_sum_rows_short_f32;
                 return dev.pipeline_sum_rows_f32;
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS => {
+        ggml.types.GGML_OP_CROSS_ENTROPY_LOSS => {
             if (src0_.?.type == F32 and src1_.?.type == F32 and dst.type == F32) {
                 return if (src0_.?.ne[0] > 1024) dev.pipeline_cross_entropy_loss_f32_wg512 else dev.pipeline_cross_entropy_loss_f32;
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CROSS_ENTROPY_LOSS_BACK => {
+        ggml.types.GGML_OP_CROSS_ENTROPY_LOSS_BACK => {
             // src0 is the scalar grad; src1 is logits
             if (src0_.?.type == F32 and src1_.?.type == F32 and src2_ != null and src2_.?.type == F32 and dst.type == F32) {
                 return if (src1_.?.ne[0] > 1024) dev.pipeline_cross_entropy_loss_back_f32_wg512 else dev.pipeline_cross_entropy_loss_back_f32;
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CUMSUM => {
+        ggml.types.GGML_OP_CUMSUM => {
             if (src0_.?.type == F32 and dst.type == F32) return if (src0_.?.ne[0] <= 512) dev.pipeline_cumsum_small_f32 else dev.pipeline_cumsum_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SOLVE_TRI => {
+        ggml.types.GGML_OP_SOLVE_TRI => {
             if (src0_.?.type == F32 and dst.type == F32) {
                 const key: ggml.vulkan.device.SolveTriPipelineState = .{ .N = @truncate(@as(u64, @bitCast(src0_.?.ne[0]))), .K = @truncate(@as(u64, @bitCast(src1_.?.ne[0]))) };
                 return dynamicPipeline(ctx, &dev.pipeline_solve_tri_f32, key);
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_ARGMAX => {
-            if (src0_.?.type == F32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_I32) return dev.pipeline_argmax_f32;
+        ggml.types.GGML_OP_ARGMAX => {
+            if (src0_.?.type == F32 and dst.type == ggml.types.GGML_TYPE_I32) return dev.pipeline_argmax_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_COUNT_EQUAL => {
-            if (src0_.?.type == ggml.impl.ggml_c.GGML_TYPE_I32 and src1_.?.type == ggml.impl.ggml_c.GGML_TYPE_I32 and dst.type == ggml.impl.ggml_c.GGML_TYPE_I64) return dev.pipeline_count_equal_i32;
+        ggml.types.GGML_OP_COUNT_EQUAL => {
+            if (src0_.?.type == ggml.types.GGML_TYPE_I32 and src1_.?.type == ggml.types.GGML_TYPE_I32 and dst.type == ggml.types.GGML_TYPE_I64) return dev.pipeline_count_equal_i32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_IM2COL => {
+        ggml.types.GGML_OP_IM2COL => {
             if (src1_.?.type == F32 and dst.type == F32) return dev.pipeline_im2col_f32;
             if (src1_.?.type == F32 and dst.type == F16) return dev.pipeline_im2col_f32_f16;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_IM2COL_3D => {
+        ggml.types.GGML_OP_IM2COL_3D => {
             if (src1_.?.type == F32 and dst.type == F32) return dev.pipeline_im2col_3d_f32;
             if (src1_.?.type == F32 and dst.type == F16) return dev.pipeline_im2col_3d_f32_f16;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_TIMESTEP_EMBEDDING => {
+        ggml.types.GGML_OP_TIMESTEP_EMBEDDING => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_timestep_embedding_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_1D => {
+        ggml.types.GGML_OP_CONV_TRANSPOSE_1D => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_conv_transpose_1d_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_COL2IM_1D => return switch (src0_.?.type) {
+        ggml.types.GGML_OP_COL2IM_1D => return switch (src0_.?.type) {
             F32 => dev.pipeline_col2im_1d_f32,
             F16 => dev.pipeline_col2im_1d_f16,
-            ggml.impl.ggml_c.GGML_TYPE_BF16 => dev.pipeline_col2im_1d_bf16,
+            ggml.types.GGML_TYPE_BF16 => dev.pipeline_col2im_1d_bf16,
             else => null,
         },
-        ggml.impl.ggml_c.GGML_OP_POOL_1D => {
+        ggml.types.GGML_OP_POOL_1D => {
             if (src0_.?.type == F32 and dst.type == F32) {
                 if (dev.pipeline_pool1d_subgroup_f32 != null and dst.op_params[1] >= @as(i32, @bitCast(dev.subgroup_size))) {
                     return dev.pipeline_pool1d_subgroup_f32;
@@ -811,7 +811,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_POOL_2D => {
+        ggml.types.GGML_OP_POOL_2D => {
             if (src0_.?.type == F32 and dst.type == F32) {
                 // Wide windows use neighboring subgroup lanes to read neighboring inputs.
                 if (dev.pipeline_pool2d_subgroup_f32 != null and dst.op_params[1] >= @as(i32, @bitCast(dev.subgroup_size))) {
@@ -821,24 +821,24 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_RWKV_WKV6 => {
+        ggml.types.GGML_OP_RWKV_WKV6 => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_rwkv_wkv6_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_RWKV_WKV7 => {
+        ggml.types.GGML_OP_RWKV_WKV7 => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_rwkv_wkv7_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_GATED_LINEAR_ATTN => {
+        ggml.types.GGML_OP_GATED_LINEAR_ATTN => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_gated_linear_attn_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_LIGHTNING_INDEXER => {
+        ggml.types.GGML_OP_LIGHTNING_INDEXER => {
             // only the k type selects a pipeline, the other types are fixed by ggml_lightning_indexer()
             if (ggml.vulkan.device.lightningIndexerKTypeSupported(src1_.?.type)) return dev.pipeline_lightning_indexer_f32[@intCast(src1_.?.type)];
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_GATED_DELTA_NET => {
+        ggml.types.GGML_OP_GATED_DELTA_NET => {
             if (src0_.?.type == F32 and dst.type == F32) {
                 const S_v: u32 = @truncate(@as(u64, @bitCast(dst.src[2].*.ne[0])));
                 const kda: usize = @intFromBool(dst.src[3].*.ne[0] == @as(i64, S_v));
@@ -854,7 +854,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SSM_SCAN => {
+        ggml.types.GGML_OP_SSM_SCAN => {
             if (src0_.?.type == F32 and dst.type == F32) {
                 const d_state: u32 = @truncate(@as(u64, @bitCast(src0_.?.ne[0])));
                 if (d_state == 96) return dev.pipeline_ssm_scan_f32_d96;
@@ -863,7 +863,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SSM_CONV => {
+        ggml.types.GGML_OP_SSM_CONV => {
             if (src0_.?.type == F32 and dst.type == F32) {
                 return switch (ctx.num_additional_fused_ops) {
                     0 => dev.pipeline_ssm_conv_f32,
@@ -874,15 +874,15 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_OPT_STEP_ADAMW => {
+        ggml.types.GGML_OP_OPT_STEP_ADAMW => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_opt_step_adamw_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_OPT_STEP_SGD => {
+        ggml.types.GGML_OP_OPT_STEP_SGD => {
             if (src0_.?.type == F32 and dst.type == F32) return dev.pipeline_opt_step_sgd_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CONV_2D, ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D => {
+        ggml.types.GGML_OP_CONV_2D, ggml.types.GGML_OP_CONV_TRANSPOSE_2D => {
             const src0 = src0_.?;
             const src1 = src1_.?;
             if (src1.type == F32 and dst.type == F32) {
@@ -893,7 +893,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
                 var split_k: u32 = undefined;
                 const shape = convSelectShape(ctx, src0, dst, &split_k);
 
-                const transpose = dst.op == ggml.impl.ggml_c.GGML_OP_CONV_TRANSPOSE_2D;
+                const transpose = dst.op == ggml.types.GGML_OP_CONV_TRANSPOSE_2D;
                 const KW: u32 = @truncate(@as(u64, @bitCast(src0.ne[0])));
                 const KH: u32 = @truncate(@as(u64, @bitCast(src0.ne[1])));
                 const s0 = opI32(dst, 0);
@@ -911,7 +911,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
                 const key: ggml.vulkan.device.Conv2dPipelineState = .{ .s0 = s0, .s1 = s1, .p0 = p0, .p1 = p1, .d0 = d0, .d1 = d1, .KW = KW, .KH = KH, .aligned = aligned, .split_k = split_k };
 
                 const si = @backingInt(shape);
-                const map = if (op == ggml.impl.ggml_c.GGML_OP_CONV_2D)
+                const map = if (op == ggml.types.GGML_OP_CONV_2D)
                     (if (src0.type == F32) &dev.pipeline_conv2d_f32[si] else if (src0.type == F16) &dev.pipeline_conv2d_f16_f32[si] else null)
                 else
                     (if (src0.type == F32) &dev.pipeline_conv_transpose_2d_f32[si] else if (src0.type == F16) &dev.pipeline_conv_transpose_2d_f16_f32[si] else null);
@@ -920,7 +920,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CONV_2D_DW => {
+        ggml.types.GGML_OP_CONV_2D_DW => {
             const src1 = src1_.?;
             if (src0_.?.type == F32 and dst.type == F32) {
                 if (ggml.types.ggml_is_contiguous(src1)) return dev.pipeline_conv2d_dw_whcn_f32;
@@ -931,7 +931,7 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_CONV_3D => {
+        ggml.types.GGML_OP_CONV_3D => {
             const src0 = src0_.?;
             if (src1_.?.type == F32 and dst.type == F32) {
                 var hp: ConvHaloParams = undefined;
@@ -957,12 +957,12 @@ pub fn getPipeline(ctx: *ggml.vulkan.context.BackendCtx, src0_: ?*const ggml.imp
             }
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_ARANGE => {
+        ggml.types.GGML_OP_ARANGE => {
             if (dst.type == F32) return dev.pipeline_arange_f32;
             return null;
         },
-        ggml.impl.ggml_c.GGML_OP_SLEEP => return dev.pipeline_sleep,
-        ggml.impl.ggml_c.GGML_OP_FILL => {
+        ggml.types.GGML_OP_SLEEP => return dev.pipeline_sleep,
+        ggml.types.GGML_OP_FILL => {
             if (dst.type == F32) return dev.pipeline_fill_f32;
             if (dst.type == F16) return dev.pipeline_fill_f16;
             return null;
@@ -1009,11 +1009,11 @@ test "convSelectShape takes 256x128 for CONV_3D only on coopmat2, past R615 on N
     // K is op param 11 and NPQ op param 10 times dst's first three
     // dimensions. An all-zero dst is not contiguous, so the K split, which
     // needs one, never applies here.
-    const kernel = std.mem.zeroes(ggml.impl.ggml_c.ggml_tensor);
+    const kernel = std.mem.zeroes(ggml.types.ggml_tensor);
     const Shape = struct {
-        fn of(cx: *const ggml.vulkan.context.BackendCtx, k: *const ggml.impl.ggml_c.ggml_tensor, K: i32, NPQ: i64) ggml.vulkan.backend.ConvShape {
-            var dst = std.mem.zeroes(ggml.impl.ggml_c.ggml_tensor);
-            dst.op = ggml.impl.ggml_c.GGML_OP_CONV_3D;
+        fn of(cx: *const ggml.vulkan.context.BackendCtx, k: *const ggml.types.ggml_tensor, K: i32, NPQ: i64) ggml.vulkan.backend.ConvShape {
+            var dst = std.mem.zeroes(ggml.types.ggml_tensor);
+            dst.op = ggml.types.GGML_OP_CONV_3D;
             dst.op_params[11] = K;
             dst.op_params[10] = 1;
             dst.ne = .{ NPQ, 1, 1, 1 };

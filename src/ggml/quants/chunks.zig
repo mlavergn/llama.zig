@@ -117,9 +117,9 @@ pub fn forwardingChunk(
 pub fn quantize_q1_0(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     if (quant_weights == null) {
         ggml.quants.legacy.quantize_row_q1_0_ref(src, @ptrCast(@alignCast(dst)), nrow * n_per_row);
-        return @as(usize, @intCast(nrow)) * rowSize(ggml.quants.blocks.Q1_0, ggml.impl.ggml_c.QK1_0, n_per_row);
+        return @as(usize, @intCast(nrow)) * rowSize(ggml.quants.blocks.Q1_0, ggml.quants.blocks.QK1_0, n_per_row);
     }
-    return eachRow(ggml.quants.blocks.Q1_0, ggml.impl.ggml_c.QK1_0, src, dst, nrow, n_per_row, null, struct {
+    return eachRow(ggml.quants.blocks.Q1_0, ggml.quants.blocks.QK1_0, src, dst, nrow, n_per_row, null, struct {
         fn f(s: [*]const f32, y: [*]ggml.quants.blocks.Q1_0, npr: i64, _: ?[*]const f32) void {
             ggml.quants.legacy.quantize_row_q1_0_ref(s, y, npr);
         }
@@ -130,9 +130,9 @@ pub fn quantize_q1_0(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row:
 pub fn quantize_q2_0(src: [*c]const f32, dst: ?*anyopaque, nrow: i64, n_per_row: i64, quant_weights: [*c]const f32) callconv(.c) usize {
     if (quant_weights == null) {
         ggml.quants.legacy.quantize_row_q2_0_ref(src, @ptrCast(@alignCast(dst)), nrow * n_per_row);
-        return @as(usize, @intCast(nrow)) * rowSize(ggml.quants.blocks.Q2_0, ggml.impl.ggml_c.QK2_0, n_per_row);
+        return @as(usize, @intCast(nrow)) * rowSize(ggml.quants.blocks.Q2_0, ggml.quants.blocks.QK2_0, n_per_row);
     }
-    return eachRow(ggml.quants.blocks.Q2_0, ggml.impl.ggml_c.QK2_0, src, dst, nrow, n_per_row, null, struct {
+    return eachRow(ggml.quants.blocks.Q2_0, ggml.quants.blocks.QK2_0, src, dst, nrow, n_per_row, null, struct {
         fn f(s: [*]const f32, y: [*]ggml.quants.blocks.Q2_0, npr: i64, _: ?[*]const f32) void {
             ggml.quants.legacy.quantize_row_q2_0_ref(s, y, npr);
         }
@@ -149,18 +149,18 @@ pub fn q4_0Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q4_0, n_per_row: i64, 
         return;
     };
 
-    var weight: [ggml.impl.ggml_c.QK4_0]f32 = undefined;
-    var l_buf: [ggml.impl.ggml_c.QK4_0]i8 = undefined;
+    var weight: [ggml.quants.blocks.QK4_0]f32 = undefined;
+    var l_buf: [ggml.quants.blocks.QK4_0]i8 = undefined;
 
     var sum_x2: f32 = 0;
     for (0..@intCast(n_per_row)) |j| sum_x2 += x[j] * x[j];
     const sigma2 = sum_x2 / @as(f32, @floatFromInt(n_per_row));
 
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK4_0));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK4_0));
     for (0..nb) |ib| {
-        const xb = x + ggml.impl.ggml_c.QK4_0 * ib;
-        imatrixWeights(&weight, qw_all + ggml.impl.ggml_c.QK4_0 * ib, xb, ggml.impl.ggml_c.QK4_0, sigma2);
-        const d = ggml.quants.helpers.makeQxQuants(ggml.impl.ggml_c.QK4_0, 8, xb, &l_buf, 1, &weight);
+        const xb = x + ggml.quants.blocks.QK4_0 * ib;
+        imatrixWeights(&weight, qw_all + ggml.quants.blocks.QK4_0 * ib, xb, ggml.quants.blocks.QK4_0, sigma2);
+        const d = ggml.quants.helpers.makeQxQuants(ggml.quants.blocks.QK4_0, 8, xb, &l_buf, 1, &weight);
         y[ib].d = ggml.impl.fp32ToFp16(d);
         for (0..16) |j| {
             y[ib].qs[j] = @as(u8, @bitCast(l_buf[j])) | (@as(u8, @bitCast(l_buf[j + 16])) << 4);
@@ -175,20 +175,20 @@ pub fn q4_1Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q4_1, n_per_row: i64, 
         return;
     };
 
-    var weight: [ggml.impl.ggml_c.QK4_1]f32 = undefined;
-    var l_buf: [ggml.impl.ggml_c.QK4_1]u8 = undefined;
-    var l_aux: [ggml.impl.ggml_c.QK4_1]u8 = undefined;
+    var weight: [ggml.quants.blocks.QK4_1]f32 = undefined;
+    var l_buf: [ggml.quants.blocks.QK4_1]u8 = undefined;
+    var l_aux: [ggml.quants.blocks.QK4_1]u8 = undefined;
 
     var sum_x2: f32 = 0;
     for (0..@intCast(n_per_row)) |j| sum_x2 += x[j] * x[j];
     const sigma2 = sum_x2 / @as(f32, @floatFromInt(n_per_row));
 
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK4_1));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK4_1));
     for (0..nb) |ib| {
-        const xb = x + ggml.impl.ggml_c.QK4_1 * ib;
-        imatrixWeights(&weight, qw_all + ggml.impl.ggml_c.QK4_1 * ib, xb, ggml.impl.ggml_c.QK4_1, sigma2);
+        const xb = x + ggml.quants.blocks.QK4_1 * ib;
+        imatrixWeights(&weight, qw_all + ggml.quants.blocks.QK4_1 * ib, xb, ggml.quants.blocks.QK4_1, sigma2);
         var min: f32 = undefined;
-        const d = ggml.quants.helpers.makeQkx3Quants(ggml.impl.ggml_c.QK4_1, 15, xb, &weight, &l_buf, &min, &l_aux, -0.9, 0.05, 36, false);
+        const d = ggml.quants.helpers.makeQkx3Quants(ggml.quants.blocks.QK4_1, 15, xb, &weight, &l_buf, &min, &l_aux, -0.9, 0.05, 36, false);
         y[ib].d = ggml.impl.fp32ToFp16(d);
         y[ib].m = ggml.impl.fp32ToFp16(-min);
         for (0..16) |j| y[ib].qs[j] = l_buf[j] | (l_buf[j + 16] << 4);
@@ -202,18 +202,18 @@ pub fn q5_0Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q5_0, n_per_row: i64, 
         return;
     };
 
-    var weight: [ggml.impl.ggml_c.QK5_0]f32 = undefined;
-    var l_buf: [ggml.impl.ggml_c.QK5_0]i8 = undefined;
+    var weight: [ggml.quants.blocks.QK5_0]f32 = undefined;
+    var l_buf: [ggml.quants.blocks.QK5_0]i8 = undefined;
 
     var sum_x2: f32 = 0;
     for (0..@intCast(n_per_row)) |j| sum_x2 += x[j] * x[j];
     const sigma2 = sum_x2 / @as(f32, @floatFromInt(n_per_row));
 
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK5_0));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK5_0));
     for (0..nb) |ib| {
-        const xb = x + ggml.impl.ggml_c.QK5_0 * ib;
-        imatrixWeights(&weight, qw_all + ggml.impl.ggml_c.QK5_0 * ib, xb, ggml.impl.ggml_c.QK5_0, sigma2);
-        const d = ggml.quants.helpers.makeQxQuants(ggml.impl.ggml_c.QK5_0, 16, xb, &l_buf, 1, &weight);
+        const xb = x + ggml.quants.blocks.QK5_0 * ib;
+        imatrixWeights(&weight, qw_all + ggml.quants.blocks.QK5_0 * ib, xb, ggml.quants.blocks.QK5_0, sigma2);
+        const d = ggml.quants.helpers.makeQxQuants(ggml.quants.blocks.QK5_0, 16, xb, &l_buf, 1, &weight);
         y[ib].d = ggml.impl.fp32ToFp16(d);
 
         var qh: u32 = 0;
@@ -222,7 +222,7 @@ pub fn q5_0Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q5_0, n_per_row: i64, 
             const xi1: u8 = @bitCast(l_buf[j + 16]);
             y[ib].qs[j] = (xi0 & 0x0F) | ((xi1 & 0x0F) << 4);
             qh |= @as(u32, (xi0 & 0x10) >> 4) << @intCast(j + 0);
-            qh |= @as(u32, (xi1 & 0x10) >> 4) << @intCast(j + ggml.impl.ggml_c.QK5_0 / 2);
+            qh |= @as(u32, (xi1 & 0x10) >> 4) << @intCast(j + ggml.quants.blocks.QK5_0 / 2);
         }
         @memcpy(&y[ib].qh, std.mem.asBytes(&qh));
     }
@@ -235,20 +235,20 @@ pub fn q5_1Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q5_1, n_per_row: i64, 
         return;
     };
 
-    var weight: [ggml.impl.ggml_c.QK5_1]f32 = undefined;
-    var l_buf: [ggml.impl.ggml_c.QK5_1]u8 = undefined;
-    var l_aux: [ggml.impl.ggml_c.QK5_1]u8 = undefined;
+    var weight: [ggml.quants.blocks.QK5_1]f32 = undefined;
+    var l_buf: [ggml.quants.blocks.QK5_1]u8 = undefined;
+    var l_aux: [ggml.quants.blocks.QK5_1]u8 = undefined;
 
     var sum_x2: f32 = 0;
     for (0..@intCast(n_per_row)) |j| sum_x2 += x[j] * x[j];
     const sigma2 = sum_x2 / @as(f32, @floatFromInt(n_per_row));
 
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK5_1));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK5_1));
     for (0..nb) |ib| {
-        const xb = x + ggml.impl.ggml_c.QK5_1 * ib;
-        imatrixWeights(&weight, qw_all + ggml.impl.ggml_c.QK5_1 * ib, xb, ggml.impl.ggml_c.QK5_1, sigma2);
+        const xb = x + ggml.quants.blocks.QK5_1 * ib;
+        imatrixWeights(&weight, qw_all + ggml.quants.blocks.QK5_1 * ib, xb, ggml.quants.blocks.QK5_1, sigma2);
         var min: f32 = undefined;
-        const d = ggml.quants.helpers.makeQkx3Quants(ggml.impl.ggml_c.QK5_1, 31, xb, &weight, &l_buf, &min, &l_aux, -0.9, 0.05, 36, false);
+        const d = ggml.quants.helpers.makeQkx3Quants(ggml.quants.blocks.QK5_1, 31, xb, &weight, &l_buf, &min, &l_aux, -0.9, 0.05, 36, false);
         y[ib].d = ggml.impl.fp32ToFp16(d);
         y[ib].m = ggml.impl.fp32ToFp16(-min);
 
@@ -258,7 +258,7 @@ pub fn q5_1Impl(x: [*]const f32, y: [*]ggml.quants.blocks.Q5_1, n_per_row: i64, 
             const xi1 = l_buf[j + 16];
             y[ib].qs[j] = (xi0 & 0x0F) | ((xi1 & 0x0F) << 4);
             qh |= @as(u32, (xi0 & 0x10) >> 4) << @intCast(j + 0);
-            qh |= @as(u32, (xi1 & 0x10) >> 4) << @intCast(j + ggml.impl.ggml_c.QK5_1 / 2);
+            qh |= @as(u32, (xi1 & 0x10) >> 4) << @intCast(j + ggml.quants.blocks.QK5_1 / 2);
         }
         @memcpy(&y[ib].qh, std.mem.asBytes(&qh));
     }
@@ -296,45 +296,45 @@ pub fn implChunk(
 /// Ports `quantize_row_q2_K_impl` (ggml-quants.c:1159 @1579b0254).
 pub fn q2_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q2_K, n_per_row: i64, quant_weights: ?[*]const f32) void {
     const qw_all = quant_weights.?; // the C asserts this
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK_K));
     var x = x_in;
 
-    var l_buf: [ggml.impl.ggml_c.QK_K]u8 = undefined;
+    var l_buf: [ggml.quants.blocks.QK_K]u8 = undefined;
     var l_aux: [16]u8 = undefined;
-    var mins: [ggml.impl.ggml_c.QK_K / 16]f32 = undefined;
-    var scales: [ggml.impl.ggml_c.QK_K / 16]f32 = undefined;
-    var sw: [ggml.impl.ggml_c.QK_K / 16]f32 = undefined;
+    var mins: [ggml.quants.blocks.QK_K / 16]f32 = undefined;
+    var scales: [ggml.quants.blocks.QK_K / 16]f32 = undefined;
+    var sw: [ggml.quants.blocks.QK_K / 16]f32 = undefined;
     var weight: [16]f32 = undefined;
-    var ls: [ggml.impl.ggml_c.QK_K / 16]u8 = undefined;
-    var lm: [ggml.impl.ggml_c.QK_K / 16]u8 = undefined;
+    var ls: [ggml.quants.blocks.QK_K / 16]u8 = undefined;
+    var lm: [ggml.quants.blocks.QK_K / 16]u8 = undefined;
 
     for (0..nb) |i| {
         @memset(&sw, 0);
         var sumx2: f32 = 0;
-        for (0..ggml.impl.ggml_c.QK_K) |j| sumx2 += x[j] * x[j];
-        const sigma2 = sumx2 / ggml.impl.ggml_c.QK_K;
+        for (0..ggml.quants.blocks.QK_K) |j| sumx2 += x[j] * x[j];
+        const sigma2 = sumx2 / ggml.quants.blocks.QK_K;
 
-        for (0..ggml.impl.ggml_c.QK_K / 16) |j| {
-            const qw = qw_all + ggml.impl.ggml_c.QK_K * i + 16 * j;
+        for (0..ggml.quants.blocks.QK_K / 16) |j| {
+            const qw = qw_all + ggml.quants.blocks.QK_K * i + 16 * j;
             imatrixWeights(&weight, qw, x + 16 * j, 16, sigma2);
             // Note the bound: `QK_K/16`, not 16. They are equal at QK_K = 256,
             // so this reads all sixteen weights either way -- but the C wrote
             // it this way and the two would part company at another QK_K.
-            for (0..ggml.impl.ggml_c.QK_K / 16) |l| sw[j] += weight[l];
+            for (0..ggml.quants.blocks.QK_K / 16) |l| sw[j] += weight[l];
             scales[j] = ggml.quants.helpers.makeQkx3Quants(16, 3, x + 16 * j, &weight, @ptrCast(&l_buf[16 * j]), &mins[j], &l_aux, -0.9, 0.05, 36, false);
         }
 
-        var dm = ggml.quants.helpers.makeQpQuants(ggml.impl.ggml_c.QK_K / 16, 15, &scales, &ls, &sw);
-        var mm = ggml.quants.helpers.makeQpQuants(ggml.impl.ggml_c.QK_K / 16, 15, &mins, &lm, &sw);
+        var dm = ggml.quants.helpers.makeQpQuants(ggml.quants.blocks.QK_K / 16, 15, &scales, &ls, &sw);
+        var mm = ggml.quants.helpers.makeQpQuants(ggml.quants.blocks.QK_K / 16, 15, &mins, &lm, &sw);
         y[i].d = ggml.impl.fp32ToFp16(dm);
         y[i].dmin = ggml.impl.fp32ToFp16(mm);
         // Read back through f16 so the requantize below uses the stored value.
         dm = ggml.impl.fp16ToFp32(y[i].d);
         mm = ggml.impl.fp16ToFp32(y[i].dmin);
 
-        for (0..ggml.impl.ggml_c.QK_K / 16) |j| y[i].scales[j] = ls[j] | (lm[j] << 4);
+        for (0..ggml.quants.blocks.QK_K / 16) |j| y[i].scales[j] = ls[j] | (lm[j] << 4);
 
-        for (0..ggml.impl.ggml_c.QK_K / 16) |j| {
+        for (0..ggml.quants.blocks.QK_K / 16) |j| {
             const d = dm * @as(f32, @floatFromInt(y[i].scales[j] & 0xF));
             if (d == 0) continue;
             const m = mm * @as(f32, @floatFromInt(y[i].scales[j] >> 4));
@@ -346,7 +346,7 @@ pub fn q2_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q2_K, n_per_row: i6
         }
 
         var j: usize = 0;
-        while (j < ggml.impl.ggml_c.QK_K) : (j += 128) {
+        while (j < ggml.quants.blocks.QK_K) : (j += 128) {
             for (0..32) |l| {
                 y[i].qs[j / 4 + l] = l_buf[j + l] |
                     (l_buf[j + l + 32] << 2) |
@@ -355,7 +355,7 @@ pub fn q2_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q2_K, n_per_row: i6
             }
         }
 
-        x += ggml.impl.ggml_c.QK_K;
+        x += ggml.quants.blocks.QK_K;
     }
 }
 
@@ -364,24 +364,24 @@ pub fn q2_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q2_K, n_per_row: i6
 /// Unlike `q2_K`'s, this one tolerates a null imatrix -- it falls back to
 /// `x*x` weighting rather than forwarding to the reference.
 pub fn q3_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q3_K, n_per_row: i64, quant_weights: ?[*]const f32) void {
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK_K));
     var x = x_in;
 
-    var l_buf: [ggml.impl.ggml_c.QK_K]i8 = undefined;
-    var scales: [ggml.impl.ggml_c.QK_K / 16]f32 = undefined;
+    var l_buf: [ggml.quants.blocks.QK_K]i8 = undefined;
+    var scales: [ggml.quants.blocks.QK_K / 16]f32 = undefined;
     var weight: [16]f32 = undefined;
-    var sw: [ggml.impl.ggml_c.QK_K / 16]f32 = undefined;
-    var ls: [ggml.impl.ggml_c.QK_K / 16]i8 = undefined;
+    var sw: [ggml.quants.blocks.QK_K / 16]f32 = undefined;
+    var ls: [ggml.quants.blocks.QK_K / 16]i8 = undefined;
 
     for (0..nb) |i| {
         var sumx2: f32 = 0;
-        for (0..ggml.impl.ggml_c.QK_K) |j| sumx2 += x[j] * x[j];
+        for (0..ggml.quants.blocks.QK_K) |j| sumx2 += x[j] * x[j];
         // Note the 2x, which q2_K's version does not have.
-        const sigma2 = 2 * sumx2 / ggml.impl.ggml_c.QK_K;
+        const sigma2 = 2 * sumx2 / ggml.quants.blocks.QK_K;
 
-        for (0..ggml.impl.ggml_c.QK_K / 16) |j| {
+        for (0..ggml.quants.blocks.QK_K / 16) |j| {
             if (quant_weights) |qw_all| {
-                imatrixWeights(&weight, qw_all + ggml.impl.ggml_c.QK_K * i + 16 * j, x + 16 * j, 16, sigma2);
+                imatrixWeights(&weight, qw_all + ggml.quants.blocks.QK_K * i + 16 * j, x + 16 * j, 16, sigma2);
             } else {
                 for (0..16) |l| weight[l] = x[16 * j + l] * x[16 * j + l];
             }
@@ -392,8 +392,8 @@ pub fn q3_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q3_K, n_per_row: i6
         }
 
         @memset(&y[i].scales, 0);
-        const d_block = ggml.quants.helpers.makeQxQuants(ggml.impl.ggml_c.QK_K / 16, 32, &scales, &ls, 1, &sw);
-        for (0..ggml.impl.ggml_c.QK_K / 16) |j| {
+        const d_block = ggml.quants.helpers.makeQxQuants(ggml.quants.blocks.QK_K / 16, 32, &scales, &ls, 1, &sw);
+        for (0..ggml.quants.blocks.QK_K / 16) |j| {
             var l: i32 = ls[j];
             if (j < 8) {
                 y[i].scales[j] = @as(u8, @intCast(l)) & 0xF;
@@ -405,7 +405,7 @@ pub fn q3_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q3_K, n_per_row: i6
         }
         y[i].d = ggml.impl.fp32ToFp16(d_block);
 
-        for (0..ggml.impl.ggml_c.QK_K / 16) |j| {
+        for (0..ggml.quants.blocks.QK_K / 16) |j| {
             var sc: i8 = if (j < 8)
                 @bitCast(y[i].scales[j] & 0xF)
             else
@@ -424,20 +424,20 @@ pub fn q3_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q3_K, n_per_row: i6
         @memset(&y[i].hmask, 0);
         var m: usize = 0;
         var hm: u8 = 1;
-        for (0..ggml.impl.ggml_c.QK_K) |j| {
+        for (0..ggml.quants.blocks.QK_K) |j| {
             if (l_buf[j] > 3) {
                 y[i].hmask[m] |= hm;
                 l_buf[j] -= 4;
             }
             m += 1;
-            if (m == ggml.impl.ggml_c.QK_K / 8) {
+            if (m == ggml.quants.blocks.QK_K / 8) {
                 m = 0;
                 hm <<= 1;
             }
         }
 
         var j: usize = 0;
-        while (j < ggml.impl.ggml_c.QK_K) : (j += 128) {
+        while (j < ggml.quants.blocks.QK_K) : (j += 128) {
             for (0..32) |l| {
                 y[i].qs[j / 4 + l] = @as(u8, @bitCast(l_buf[j + l])) |
                     (@as(u8, @bitCast(l_buf[j + l + 32])) << 2) |
@@ -446,7 +446,7 @@ pub fn q3_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q3_K, n_per_row: i6
             }
         }
 
-        x += ggml.impl.ggml_c.QK_K;
+        x += ggml.quants.blocks.QK_K;
     }
 }
 
@@ -461,21 +461,21 @@ fn fitScalesKImpl(
     i: usize,
     quant_weights: ?[*]const f32,
     l_buf: [*]u8,
-    scales: *[ggml.impl.ggml_c.QK_K / 32]f32,
-    mins: *[ggml.impl.ggml_c.QK_K / 32]f32,
-    sw: *[ggml.impl.ggml_c.QK_K / 32]f32,
+    scales: *[ggml.quants.blocks.QK_K / 32]f32,
+    mins: *[ggml.quants.blocks.QK_K / 32]f32,
+    sw: *[ggml.quants.blocks.QK_K / 32]f32,
 ) void {
     var weights: [32]f32 = undefined;
     var l_aux: [32]u8 = undefined;
 
     var sum_x2: f32 = 0;
-    for (0..ggml.impl.ggml_c.QK_K) |l| sum_x2 += x[l] * x[l];
-    const sigma2 = 2 * sum_x2 / ggml.impl.ggml_c.QK_K;
+    for (0..ggml.quants.blocks.QK_K) |l| sum_x2 += x[l] * x[l];
+    const sigma2 = 2 * sum_x2 / ggml.quants.blocks.QK_K;
     const av_x = @sqrt(sigma2);
 
-    for (0..ggml.impl.ggml_c.QK_K / 32) |j| {
+    for (0..ggml.quants.blocks.QK_K / 32) |j| {
         if (quant_weights) |qw_all| {
-            imatrixWeights(&weights, qw_all + ggml.impl.ggml_c.QK_K * i + 32 * j, x + 32 * j, 32, sigma2);
+            imatrixWeights(&weights, qw_all + ggml.quants.blocks.QK_K * i + 32 * j, x + 32 * j, 32, sigma2);
         } else {
             for (0..32) |l| weights[l] = av_x + @abs(x[32 * j + l]);
         }
@@ -488,24 +488,24 @@ fn fitScalesKImpl(
 
 /// Ports `quantize_row_q4_K_impl` (ggml-quants.c:1563 @1579b0254).
 pub fn q4_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q4_K, n_per_row: i64, quant_weights: ?[*]const f32) void {
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK_K));
     var x = x_in;
 
-    var l_buf: [ggml.impl.ggml_c.QK_K]u8 = undefined;
-    var ls: [ggml.impl.ggml_c.QK_K / 32]u8 = undefined;
-    var lm: [ggml.impl.ggml_c.QK_K / 32]u8 = undefined;
-    var sw: [ggml.impl.ggml_c.QK_K / 32]f32 = undefined;
-    var mins: [ggml.impl.ggml_c.QK_K / 32]f32 = undefined;
-    var scales: [ggml.impl.ggml_c.QK_K / 32]f32 = undefined;
+    var l_buf: [ggml.quants.blocks.QK_K]u8 = undefined;
+    var ls: [ggml.quants.blocks.QK_K / 32]u8 = undefined;
+    var lm: [ggml.quants.blocks.QK_K / 32]u8 = undefined;
+    var sw: [ggml.quants.blocks.QK_K / 32]f32 = undefined;
+    var mins: [ggml.quants.blocks.QK_K / 32]f32 = undefined;
+    var scales: [ggml.quants.blocks.QK_K / 32]f32 = undefined;
 
     for (0..nb) |i| {
         fitScalesKImpl(15, x, i, quant_weights, &l_buf, &scales, &mins, &sw);
 
-        const d_block = ggml.quants.helpers.makeQpQuants(ggml.impl.ggml_c.QK_K / 32, 63, &scales, &ls, &sw);
-        const m_block = ggml.quants.helpers.makeQpQuants(ggml.impl.ggml_c.QK_K / 32, 63, &mins, &lm, &sw);
+        const d_block = ggml.quants.helpers.makeQpQuants(ggml.quants.blocks.QK_K / 32, 63, &scales, &ls, &sw);
+        const m_block = ggml.quants.helpers.makeQpQuants(ggml.quants.blocks.QK_K / 32, 63, &mins, &lm, &sw);
 
         @memset(&y[i].scales, 0);
-        for (0..ggml.impl.ggml_c.QK_K / 32) |j| {
+        for (0..ggml.quants.blocks.QK_K / 32) |j| {
             // No MIN(63) here, unlike the reference: makeQpQuants already
             // bounds the level by its nmax.
             packScalePair(&y[i].scales, j, ls[j], lm[j]);
@@ -517,35 +517,35 @@ pub fn q4_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q4_K, n_per_row: i6
 
         var q: [*]u8 = &y[i].qs;
         var j: usize = 0;
-        while (j < ggml.impl.ggml_c.QK_K) : (j += 64) {
+        while (j < ggml.quants.blocks.QK_K) : (j += 64) {
             for (0..32) |l| q[l] = l_buf[j + l] | (l_buf[j + l + 32] << 4);
             q += 32;
         }
 
-        x += ggml.impl.ggml_c.QK_K;
+        x += ggml.quants.blocks.QK_K;
     }
 }
 
 /// Ports `quantize_row_q5_K_impl` (ggml-quants.c:1768 @1579b0254).
 pub fn q5_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q5_K, n_per_row: i64, quant_weights: ?[*]const f32) void {
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK_K));
     var x = x_in;
 
-    var l_buf: [ggml.impl.ggml_c.QK_K]u8 = undefined;
-    var ls: [ggml.impl.ggml_c.QK_K / 32]u8 = undefined;
-    var lm: [ggml.impl.ggml_c.QK_K / 32]u8 = undefined;
-    var sw: [ggml.impl.ggml_c.QK_K / 32]f32 = undefined;
-    var mins: [ggml.impl.ggml_c.QK_K / 32]f32 = undefined;
-    var scales: [ggml.impl.ggml_c.QK_K / 32]f32 = undefined;
+    var l_buf: [ggml.quants.blocks.QK_K]u8 = undefined;
+    var ls: [ggml.quants.blocks.QK_K / 32]u8 = undefined;
+    var lm: [ggml.quants.blocks.QK_K / 32]u8 = undefined;
+    var sw: [ggml.quants.blocks.QK_K / 32]f32 = undefined;
+    var mins: [ggml.quants.blocks.QK_K / 32]f32 = undefined;
+    var scales: [ggml.quants.blocks.QK_K / 32]f32 = undefined;
 
     for (0..nb) |i| {
         fitScalesKImpl(31, x, i, quant_weights, &l_buf, &scales, &mins, &sw);
 
-        const d_block = ggml.quants.helpers.makeQpQuants(ggml.impl.ggml_c.QK_K / 32, 63, &scales, &ls, &sw);
-        const m_block = ggml.quants.helpers.makeQpQuants(ggml.impl.ggml_c.QK_K / 32, 63, &mins, &lm, &sw);
+        const d_block = ggml.quants.helpers.makeQpQuants(ggml.quants.blocks.QK_K / 32, 63, &scales, &ls, &sw);
+        const m_block = ggml.quants.helpers.makeQpQuants(ggml.quants.blocks.QK_K / 32, 63, &mins, &lm, &sw);
 
         @memset(&y[i].scales, 0);
-        for (0..ggml.impl.ggml_c.QK_K / 32) |j| {
+        for (0..ggml.quants.blocks.QK_K / 32) |j| {
             // This one *does* clamp, where q4_K's impl does not. The C is
             // inconsistent between the two; both are reproduced as written.
             packScalePair(&y[i].scales, j, @min(63, ls[j]), @min(63, lm[j]));
@@ -562,7 +562,7 @@ pub fn q5_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q5_K, n_per_row: i6
         var m1: u8 = 1;
         var m2: u8 = 2;
         var n: usize = 0;
-        while (n < ggml.impl.ggml_c.QK_K) : (n += 64) {
+        while (n < ggml.quants.blocks.QK_K) : (n += 64) {
             for (0..32) |j| {
                 var l1: i32 = l_buf[n + j];
                 if (l1 > 15) {
@@ -581,7 +581,7 @@ pub fn q5_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q5_K, n_per_row: i6
             ql += 32;
         }
 
-        x += ggml.impl.ggml_c.QK_K;
+        x += ggml.quants.blocks.QK_K;
     }
 }
 
@@ -599,7 +599,7 @@ inline fn packScalePair(scales_out: [*]u8, j: usize, ls: u8, lm: u8) void {
 
 /// The requantize-against-the-rounded-scales pass `q4_K` and `q5_K` share.
 inline fn requantizeK(comptime nmax: i32, x: [*]const f32, scales: [*]const u8, d_all: f32, dmin_all: f32, l_buf: [*]u8) void {
-    for (0..ggml.impl.ggml_c.QK_K / 32) |j| {
+    for (0..ggml.quants.blocks.QK_K / 32) |j| {
         var sc: u8 = undefined;
         var m: u8 = undefined;
         ggml.quants.helpers.getScaleMinK4(j, scales, &sc, &m);
@@ -620,19 +620,19 @@ inline fn requantizeK(comptime nmax: i32, x: [*]const f32, scales: [*]const u8, 
 /// weighting, rather than the `qw * sqrt(sigma2 + x*x)` the others build. The
 /// C has the alternative commented out just above.
 pub fn q6_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q6_K, n_per_row: i64, quant_weights: ?[*]const f32) void {
-    const nb: usize = @intCast(@divExact(n_per_row, ggml.impl.ggml_c.QK_K));
+    const nb: usize = @intCast(@divExact(n_per_row, ggml.quants.blocks.QK_K));
     var x = x_in;
 
-    var l_buf: [ggml.impl.ggml_c.QK_K]i8 = undefined;
-    var scales: [ggml.impl.ggml_c.QK_K / 16]f32 = undefined;
+    var l_buf: [ggml.quants.blocks.QK_K]i8 = undefined;
+    var scales: [ggml.quants.blocks.QK_K / 16]f32 = undefined;
 
     for (0..nb) |i| {
         var max_scale: f32 = 0;
         var max_abs_scale: f32 = 0;
 
-        for (0..ggml.impl.ggml_c.QK_K / 16) |ib| {
+        for (0..ggml.quants.blocks.QK_K / 16) |ib| {
             const scale = if (quant_weights) |qw_all|
-                ggml.quants.helpers.makeQxQuants(16, 32, x + 16 * ib, @ptrCast(&l_buf[16 * ib]), 1, qw_all + ggml.impl.ggml_c.QK_K * i + 16 * ib)
+                ggml.quants.helpers.makeQxQuants(16, 32, x + 16 * ib, @ptrCast(&l_buf[16 * ib]), 1, qw_all + ggml.quants.blocks.QK_K * i + 16 * ib)
             else
                 ggml.quants.helpers.makeQxQuants(16, 32, x + 16 * ib, @ptrCast(&l_buf[16 * ib]), 1, null);
             scales[ib] = scale;
@@ -646,17 +646,17 @@ pub fn q6_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q6_K, n_per_row: i6
         if (max_abs_scale < ggml.quants.helpers.group_max_eps) {
             @memset(std.mem.asBytes(&y[i]), 0);
             y[i].d = ggml.impl.fp32ToFp16(0.0);
-            x += ggml.impl.ggml_c.QK_K;
+            x += ggml.quants.blocks.QK_K;
             continue;
         }
 
         const iscale = -128.0 / max_scale;
         y[i].d = ggml.impl.fp32ToFp16(1 / iscale);
-        for (0..ggml.impl.ggml_c.QK_K / 16) |ib| {
+        for (0..ggml.quants.blocks.QK_K / 16) |ib| {
             y[i].scales[ib] = @intCast(@min(127, ggml.quants.helpers.nearestInt(iscale * scales[ib])));
         }
 
-        for (0..ggml.impl.ggml_c.QK_K / 16) |j| {
+        for (0..ggml.quants.blocks.QK_K / 16) |j| {
             const d = ggml.impl.fp16ToFp32(y[i].d) * @as(f32, @floatFromInt(y[i].scales[j]));
             if (d == 0) continue;
             for (0..16) |ii| {
@@ -669,7 +669,7 @@ pub fn q6_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q6_K, n_per_row: i6
         var ql: [*]u8 = &y[i].ql;
         var qh: [*]u8 = &y[i].qh;
         var j: usize = 0;
-        while (j < ggml.impl.ggml_c.QK_K) : (j += 128) {
+        while (j < ggml.quants.blocks.QK_K) : (j += 128) {
             for (0..32) |l| {
                 const q1: u8 = @as(u8, @bitCast(l_buf[j + l + 0])) & 0xF;
                 const q2: u8 = @as(u8, @bitCast(l_buf[j + l + 32])) & 0xF;
@@ -686,7 +686,7 @@ pub fn q6_KImpl(x_in: [*]const f32, y: [*]ggml.quants.blocks.Q6_K, n_per_row: i6
             qh += 32;
         }
 
-        x += ggml.impl.ggml_c.QK_K;
+        x += ggml.quants.blocks.QK_K;
     }
 }
 

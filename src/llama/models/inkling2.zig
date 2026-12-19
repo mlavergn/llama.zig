@@ -16,6 +16,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 const src = "models/inkling2.cpp";
 
@@ -36,10 +37,10 @@ pub const loop_ctrl_count: usize = 4;
 /// @1579b0254): the message query and the controllers of one looped layer
 /// (inkling2_loop), whose tensors the model owns.
 pub const LoopLayer = struct {
-    msg_query: ?*llama.impl.llama_c.ggml_tensor = null,
-    ctrl_down: [loop_ctrl_count]?*llama.impl.llama_c.ggml_tensor = @splat(null),
-    ctrl_gain: [loop_ctrl_count]?*llama.impl.llama_c.ggml_tensor = @splat(null),
-    ctrl_forget: [loop_ctrl_count]?*llama.impl.llama_c.ggml_tensor = @splat(null),
+    msg_query: ?*ggml.types.ggml_tensor = null,
+    ctrl_down: [loop_ctrl_count]?*ggml.types.ggml_tensor = @splat(null),
+    ctrl_gain: [loop_ctrl_count]?*ggml.types.ggml_tensor = @splat(null),
+    ctrl_forget: [loop_ctrl_count]?*ggml.types.ggml_tensor = @splat(null),
 };
 
 /// Ports `llama_model_inkling2`'s `graph_nodes_per_tensor`
@@ -186,7 +187,7 @@ pub fn loadArchTensors(self: *llama.model.Model, ml: *llama.loader.Loader, exc: 
 
     // Output.
     self.output = try self.createTensor(.{ .tensor = .output, .suffix = "weight" }, &.{ n_embd, n_vocab_padded }, 0, exc);
-    self.prec_policy.setAcc(self.output, llama.impl.llama_c.GGML_PREC_F32);
+    self.prec_policy.setAcc(self.output, ggml.types.GGML_PREC_F32);
     self.output_norm = try self.createTensor(.{ .tensor = .output_norm, .suffix = "weight" }, &.{n_embd}, 0, exc);
     self.output_res_query = try self.createTensor(.{ .tensor = .output_res_query, .suffix = "weight" }, &.{n_embd}, llama.loader.tensor_no_scale, exc);
 
@@ -267,7 +268,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
     var cur = g.buildInputs();
 
-    var blocks: std.ArrayList(*llama.impl.llama_c.ggml_tensor) = .empty;
+    var blocks: std.ArrayList(*ggml.types.ggml_tensor) = .empty;
     defer blocks.deinit(std.heap.c_allocator);
     var il: c_int = 0;
     while (il < b.n_layer) : (il += 1) {
@@ -291,17 +292,17 @@ pub const Graph = struct {
     inp: ?*llama.graph.InpMemHybridIswaRel = null,
     recr: ?*llama.graph.InpRs = null,
 
-    inp_out_ids: ?*llama.impl.llama_c.ggml_tensor = null,
+    inp_out_ids: ?*ggml.types.ggml_tensor = null,
     /// The log-scaled positions.
-    tau: ?*llama.impl.llama_c.ggml_tensor = null,
+    tau: ?*ggml.types.ggml_tensor = null,
 
     /// The normalized state stacks of `mix`, keyed by their tensors.
     mix_stacks: std.ArrayList(MixStack) = .empty,
     /// The zero sinks, by head count.
     zero_sinks: std.ArrayList(ZeroSinks) = .empty,
 
-    const MixStack = struct { key: []*llama.impl.llama_c.ggml_tensor, val: *llama.impl.llama_c.ggml_tensor };
-    const ZeroSinks = struct { n_head: i64, val: *llama.impl.llama_c.ggml_tensor };
+    const MixStack = struct { key: []*ggml.types.ggml_tensor, val: *ggml.types.ggml_tensor };
+    const ZeroSinks = struct { n_head: i64, val: *ggml.types.ggml_tensor };
 
     /// Frees the caches.
     ///
@@ -317,33 +318,33 @@ pub const Graph = struct {
     /// `threshold`, after the optional per-channel scale.
     ///
     /// Return: the clipped tensor, a graph node.
-    pub fn clip(self: *const Graph, cur_: *llama.impl.llama_c.ggml_tensor, scale: ?*llama.impl.llama_c.ggml_tensor, threshold: f32) *llama.impl.llama_c.ggml_tensor {
+    pub fn clip(self: *const Graph, cur_: *ggml.types.ggml_tensor, scale: ?*ggml.types.ggml_tensor, threshold: f32) *ggml.types.ggml_tensor {
         const ctx = self.b.ctx0;
         var cur = cur_;
         if (scale) |s| {
-            cur = llama.impl.llama_c.ggml_mul(ctx, cur, s);
+            cur = ggml.ops.ggml_mul(ctx, cur, s);
         }
 
         // x*min(1, t/|x|) = t*x/max(|x|, t), and l2_norm(x, eps) = x/max(|x|, eps).
-        return llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_l2_norm(ctx, cur, threshold), threshold);
+        return ggml.ops.ggml_scale(ctx, ggml.ops.ggml_l2_norm(ctx, cur, threshold), threshold);
     }
 
     /// Ports `llama_model_inkling2::graph`'s `mix_stack`
     /// (models/inkling2.cpp:176 @1579b0254): the normalized states of
     /// `list`, last first: `[norm(l_n-1), ..., norm(l_0)]`. The stacks are
     /// kept per graph, so each block is normalized and copied once.
-    fn mixStack(self: *Graph, list: []const *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
+    fn mixStack(self: *Graph, list: []const *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         for (self.mix_stacks.items) |e| {
-            if (std.mem.eql(*llama.impl.llama_c.ggml_tensor, e.key, list)) return e.val;
+            if (std.mem.eql(*ggml.types.ggml_tensor, e.key, list)) return e.val;
         }
 
         const ctx = self.b.ctx0;
-        var res: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_rms_norm(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, list[list.len - 1], self.b.n_embd, 1, self.b.n_tokens), 1e-6);
+        var res: *ggml.types.ggml_tensor = ggml.ops.ggml_rms_norm(ctx, ggml.ops.ggml_reshape_3d(ctx, list[list.len - 1], self.b.n_embd, 1, self.b.n_tokens), 1e-6);
         if (list.len > 1) {
-            res = llama.impl.llama_c.ggml_concat(ctx, res, self.mixStack(list[0 .. list.len - 1]), 1);
+            res = ggml.ops.ggml_concat(ctx, res, self.mixStack(list[0 .. list.len - 1]), 1);
         }
 
-        const key = std.heap.c_allocator.dupe(*llama.impl.llama_c.ggml_tensor, list) catch oom();
+        const key = std.heap.c_allocator.dupe(*ggml.types.ggml_tensor, list) catch oom();
         self.mix_stacks.append(std.heap.c_allocator, .{ .key = key, .val = res }) catch oom();
         return res;
     }
@@ -358,7 +359,7 @@ pub const Graph = struct {
     /// - `query`: the queries, `[n_embd, n_queries]`.
     ///
     /// Return: the mix, `[n_queries, n_embd, n_tokens]`.
-    pub fn mix(self: *Graph, blocks: []const *llama.impl.llama_c.ggml_tensor, cur: *llama.impl.llama_c.ggml_tensor, query: *llama.impl.llama_c.ggml_tensor) *llama.impl.llama_c.ggml_tensor {
+    pub fn mix(self: *Graph, blocks: []const *ggml.types.ggml_tensor, cur: *ggml.types.ggml_tensor, query: *ggml.types.ggml_tensor) *ggml.types.ggml_tensor {
         const ctx = self.b.ctx0;
         const n_embd = self.b.n_embd;
         const n_tokens = self.b.n_tokens;
@@ -366,16 +367,16 @@ pub const Graph = struct {
         // [norm(b_n-1), ..., norm(b_0), norm(cur)]
         var states = self.mixStack(&.{cur});
         if (blocks.len != 0) {
-            states = llama.impl.llama_c.ggml_concat(ctx, self.mixStack(blocks), states, 1);
+            states = ggml.ops.ggml_concat(ctx, self.mixStack(blocks), states, 1);
         }
 
         // One token needs no copy of the queries.
-        const queries: *llama.impl.llama_c.ggml_tensor = if (n_tokens == 1) query else llama.impl.llama_c.ggml_repeat(ctx, query, llama.impl.llama_c.ggml_new_tensor_3d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_embd, query.ne[1], n_tokens));
+        const queries: *ggml.types.ggml_tensor = if (n_tokens == 1) query else ggml.ops.ggml_repeat(ctx, query, ggml.context.ggml_new_tensor_3d(ctx, ggml.types.GGML_TYPE_F32, n_embd, query.ne[1], n_tokens));
 
-        var scores: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, states, queries);
-        scores = llama.impl.llama_c.ggml_soft_max_ext(ctx, scores, null, 1.0 / stdlib.libm.sqrtfInt(n_embd), 0.0);
+        var scores: *ggml.types.ggml_tensor = ggml.ops.ggml_mul_mat(ctx, states, queries);
+        scores = ggml.ops.ggml_soft_max_ext(ctx, scores, null, 1.0 / stdlib.libm.sqrtfInt(n_embd), 0.0);
 
-        return llama.impl.llama_c.ggml_mul_mat(ctx, scores, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, states))); // [n_queries, n_embd, n_tokens]
+        return ggml.ops.ggml_mul_mat(ctx, scores, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, states))); // [n_queries, n_embd, n_tokens]
     }
 
     /// Ports `llama_model_inkling2::graph`'s `convolve`
@@ -385,7 +386,7 @@ pub const Graph = struct {
     /// channel offset `offset`.
     ///
     /// Return: the output, `[n_channels, n_tokens]`.
-    pub fn convolve(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, weight: ?*llama.impl.llama_c.ggml_tensor, dynamic_: ?*llama.impl.llama_c.ggml_tensor, state: *llama.impl.llama_c.ggml_tensor, history: *llama.impl.llama_c.ggml_tensor, inp: *const llama.graph.InpRs, offset: i64) *llama.impl.llama_c.ggml_tensor {
+    pub fn convolve(self: *const Graph, cur: *ggml.types.ggml_tensor, weight: ?*ggml.types.ggml_tensor, dynamic_: ?*ggml.types.ggml_tensor, state: *ggml.types.ggml_tensor, history: *ggml.types.ggml_tensor, inp: *const llama.graph.InpRs, offset: i64) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const n_conv: i64 = b.hparams.n_shortconv_l_cache;
@@ -398,41 +399,41 @@ pub const Graph = struct {
         // The taps input first and the result right after the state store,
         // so the conv ops are consecutive and backends can fuse them.
         if (dynamic_) |dyn| {
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, dyn);
+            ggml.graph.ggml_build_forward_expand(b.gf, dyn);
         }
 
-        const past = llama.impl.llama_c.ggml_view_3d(ctx, history, n_conv - 1, n_channels, n_seqs, history.nb[1], history.nb[2], offset_u * history.nb[1]);
+        const past = ggml.ops.ggml_view_3d(ctx, history, n_conv - 1, n_channels, n_seqs, history.nb[1], history.nb[2], offset_u * history.nb[1]);
 
-        var x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_transpose(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_channels, n_seq_tokens, n_seqs));
-        x = llama.impl.llama_c.ggml_concat(ctx, past, x, 0);
+        var x: *ggml.types.ggml_tensor = ggml.ops.ggml_transpose(ctx, ggml.ops.ggml_reshape_3d(ctx, cur, n_channels, n_seq_tokens, n_seqs));
+        x = ggml.ops.ggml_concat(ctx, past, x, 0);
 
-        b.buildConvStateStore(inp, state, x, n_conv - 1, offset_u * @as(usize, @intCast(n_conv - 1)) * llama.impl.llama_c.ggml_element_size(state));
+        b.buildConvStateStore(inp, state, x, n_conv - 1, offset_u * @as(usize, @intCast(n_conv - 1)) * ggml.types.ggml_element_size(state));
 
-        var out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_ssm_conv(ctx, x, weight);
-        out = llama.impl.llama_c.ggml_reshape_2d(ctx, out, n_channels, n_tokens);
+        var out: *ggml.types.ggml_tensor = ggml.ops.ggml_ssm_conv(ctx, x, weight.?);
+        out = ggml.ops.ggml_reshape_2d(ctx, out, n_channels, n_tokens);
 
         if (dynamic_) |dyn| {
             const n_heads = @divTrunc(dyn.ne[0], n_conv);
 
-            const dynamic: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(ctx, dyn, n_conv, n_heads, n_tokens);
+            const dynamic: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(ctx, dyn, n_conv, n_heads, n_tokens);
 
             var lag: i64 = 0;
             while (lag < n_conv) : (lag += 1) {
-                const tap = llama.impl.llama_c.ggml_view_3d(ctx, dynamic, 1, n_heads, n_tokens, dynamic.nb[1], dynamic.nb[2], @as(usize, @intCast(lag)) * dynamic.nb[0]);
-                var window: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, x, n_seq_tokens, n_channels, n_seqs, x.nb[1], x.nb[2], @as(usize, @intCast(n_conv - 1 - lag)) * x.nb[0]);
+                const tap = ggml.ops.ggml_view_3d(ctx, dynamic, 1, n_heads, n_tokens, dynamic.nb[1], dynamic.nb[2], @as(usize, @intCast(lag)) * dynamic.nb[0]);
+                var window: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, x, n_seq_tokens, n_channels, n_seqs, x.nb[1], x.nb[2], @as(usize, @intCast(n_conv - 1 - lag)) * x.nb[0]);
 
-                window = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, window));
-                window = llama.impl.llama_c.ggml_reshape_3d(ctx, window, @divTrunc(n_channels, n_heads), n_heads, n_tokens);
+                window = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, window));
+                window = ggml.ops.ggml_reshape_3d(ctx, window, @divTrunc(n_channels, n_heads), n_heads, n_tokens);
 
-                const term = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_mul(ctx, window, tap), n_channels, n_tokens);
+                const term = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_mul(ctx, window, tap), n_channels, n_tokens);
 
-                out = llama.impl.llama_c.ggml_add(ctx, out, term);
+                out = ggml.ops.ggml_add(ctx, out, term);
             }
         }
 
         const k: i64 = if (dynamic_ != null) 2 else 1;
-        out = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_add(ctx, cur, out), 1.0 / stdlib.libm.sqrtfInt(k * n_conv + 1));
-        llama.impl.llama_c.ggml_build_forward_expand(b.gf, out);
+        out = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_add(ctx, cur, out), 1.0 / stdlib.libm.sqrtfInt(k * n_conv + 1));
+        ggml.graph.ggml_build_forward_expand(b.gf, out);
 
         return out;
     }
@@ -443,7 +444,7 @@ pub const Graph = struct {
     /// on `cur` and `message`.
     ///
     /// Return: the controlled input, `[n_embd, n_tokens]`.
-    pub fn control(self: *const Graph, cur: *llama.impl.llama_c.ggml_tensor, message: *llama.impl.llama_c.ggml_tensor, loop: *const LoopLayer, ctrl: usize) *llama.impl.llama_c.ggml_tensor {
+    pub fn control(self: *const Graph, cur: *ggml.types.ggml_tensor, message: *ggml.types.ggml_tensor, loop: *const LoopLayer, ctrl: usize) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const n_embd = b.n_embd;
@@ -451,14 +452,14 @@ pub const Graph = struct {
 
         // cur and message as two rows of one rms_norm, then side by side:
         // [norm(cur); norm(message)].
-        var gate: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd, 1, n_tokens), llama.impl.llama_c.ggml_reshape_3d(ctx, message, n_embd, 1, n_tokens), 1);
-        gate = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_rms_norm(ctx, gate, 1e-6), 2 * n_embd, n_tokens);
+        var gate: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, ggml.ops.ggml_reshape_3d(ctx, cur, n_embd, 1, n_tokens), ggml.ops.ggml_reshape_3d(ctx, message, n_embd, 1, n_tokens), 1);
+        gate = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_rms_norm(ctx, gate, 1e-6), 2 * n_embd, n_tokens);
         gate = b.buildLoraMm(loop.ctrl_down[ctrl].?, gate);
 
-        const gain = llama.impl.llama_c.ggml_tanh(ctx, b.buildLoraMm(loop.ctrl_gain[ctrl].?, gate));
-        const forget = llama.impl.llama_c.ggml_tanh(ctx, b.buildLoraMm(loop.ctrl_forget[ctrl].?, gate));
+        const gain = ggml.ops.ggml_tanh(ctx, b.buildLoraMm(loop.ctrl_gain[ctrl].?, gate));
+        const forget = ggml.ops.ggml_tanh(ctx, b.buildLoraMm(loop.ctrl_forget[ctrl].?, gate));
 
-        return llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_sub(ctx, cur, llama.impl.llama_c.ggml_mul(ctx, forget, cur)), llama.impl.llama_c.ggml_mul(ctx, gain, message));
+        return ggml.ops.ggml_add(ctx, ggml.ops.ggml_sub(ctx, cur, ggml.ops.ggml_mul(ctx, forget, cur)), ggml.ops.ggml_mul(ctx, gain, message));
     }
 
     /// Ports `llama_model_inkling2::graph`'s `build_inputs`
@@ -466,7 +467,7 @@ pub const Graph = struct {
     /// embeddings.
     ///
     /// Return: the embeddings, `[n_embd, n_tokens]`.
-    pub fn buildInputs(self: *Graph) *llama.impl.llama_c.ggml_tensor {
+    pub fn buildInputs(self: *Graph) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const hp = b.hparams;
@@ -487,10 +488,10 @@ pub const Graph = struct {
 
         // The log-scaled positions: 1 + alpha*log(max(1, (pos + 1)/floor)),
         // which multiply q and r of the full-attention layers.
-        var tau: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_scale_bias(ctx, llama.impl.llama_c.ggml_cast(ctx, inp_pos, llama.impl.llama_c.GGML_TYPE_F32), 1.0, 1.0);
-        tau = llama.impl.llama_c.ggml_log(ctx, llama.impl.llama_c.ggml_clamp(ctx, llama.impl.llama_c.ggml_scale(ctx, tau, 1.0 / @as(f32, @floatFromInt(hp.n_log_scale_floor))), 1.0, std.math.inf(f32)));
-        tau = llama.impl.llama_c.ggml_reshape_3d(ctx, llama.impl.llama_c.ggml_scale_bias(ctx, tau, hp.f_log_scale_alpha, 1.0), 1, 1, b.n_tokens);
-        llama.impl.llama_c.ggml_build_forward_expand(b.gf, tau);
+        var tau: *ggml.types.ggml_tensor = ggml.ops.ggml_scale_bias(ctx, ggml.ops.ggml_cast(ctx, inp_pos, ggml.types.GGML_TYPE_F32), 1.0, 1.0);
+        tau = ggml.ops.ggml_log(ctx, ggml.ops.ggml_clamp(ctx, ggml.ops.ggml_scale(ctx, tau, 1.0 / @as(f32, @floatFromInt(hp.n_log_scale_floor))), 1.0, std.math.inf(f32)));
+        tau = ggml.ops.ggml_reshape_3d(ctx, ggml.ops.ggml_scale_bias(ctx, tau, hp.f_log_scale_alpha, 1.0), 1, 1, b.n_tokens);
+        ggml.graph.ggml_build_forward_expand(b.gf, tau);
         self.tau = tau;
 
         return cur;
@@ -510,7 +511,7 @@ pub const Graph = struct {
     /// - `loop`: the looped layer's controllers, or null.
     ///
     /// Return: the layer output, `[n_embd, n_tokens]`.
-    pub fn buildLayer(self: *Graph, il: c_int, ip: c_int, cur_: *llama.impl.llama_c.ggml_tensor, blocks: *std.ArrayList(*llama.impl.llama_c.ggml_tensor), messages: ?*llama.impl.llama_c.ggml_tensor, loop: ?*const LoopLayer) *llama.impl.llama_c.ggml_tensor {
+    pub fn buildLayer(self: *Graph, il: c_int, ip: c_int, cur_: *ggml.types.ggml_tensor, blocks: *std.ArrayList(*ggml.types.ggml_tensor), messages: ?*ggml.types.ggml_tensor, loop: ?*const LoopLayer) *ggml.types.ggml_tensor {
         llama.impl.assert((messages == null) == (loop == null), src, 300, "!messages == !loop");
 
         const b = self.b;
@@ -529,20 +530,20 @@ pub const Graph = struct {
         const n_embd_head: i64 = hp.nEmbdHeadK(ilu);
         const n_embd_k_gqa = n_embd_head * n_head_kv;
 
-        const state: *llama.impl.llama_c.ggml_tensor = recr.mctx.getRL(il);
-        var history: *llama.impl.llama_c.ggml_tensor = b.buildRs(recr, state, @intCast(hp.nEmbdR()), @intCast(b.ubatch.n_seqs), null);
-        history = llama.impl.llama_c.ggml_reshape_3d(ctx, history, hp.n_shortconv_l_cache - 1, hp.n_sconv_channels, b.ubatch.n_seqs);
+        const state: *ggml.types.ggml_tensor = recr.mctx.getRL(il);
+        var history: *ggml.types.ggml_tensor = b.buildRs(recr, state, @intCast(hp.nEmbdR()), @intCast(b.ubatch.n_seqs), null);
+        history = ggml.ops.ggml_reshape_3d(ctx, history, hp.n_shortconv_l_cache - 1, hp.n_sconv_channels, b.ubatch.n_seqs);
 
         const inpSA = cur;
 
         // The attention inputs: SWA layers mix one, full-attention layers
         // one each for Q, K and V.
-        var inputs = [3]*llama.impl.llama_c.ggml_tensor{ cur, cur, cur };
+        var inputs = [3]*ggml.types.ggml_tensor{ cur, cur, cur };
         if (layer.attn_res_query) |q| {
             const mixed = self.mix(blocks.items, cur, q);
             for (0..3) |j| {
                 const off: usize = if (is_swa) 0 else j;
-                inputs[j] = llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, mixed, 1, n_embd, n_tokens, mixed.nb[1], mixed.nb[2], off * mixed.nb[0])), n_embd, n_tokens);
+                inputs[j] = ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, mixed, 1, n_embd, n_tokens, mixed.nb[1], mixed.nb[2], off * mixed.nb[0])), n_embd, n_tokens);
             }
         }
 
@@ -571,21 +572,21 @@ pub const Graph = struct {
         {
             var Qcur = b.buildLoraMm(layer.wq.?, inputs[0]);
             const k_in = b.buildLoraMm(layer.wk.?, inputs[1]);
-            const k_dyn: ?*llama.impl.llama_c.ggml_tensor = if (is_swa) null else b.buildLoraMm(layer.attn_k_conv_proj.?, inputs[1]);
+            const k_dyn: ?*ggml.types.ggml_tensor = if (is_swa) null else b.buildLoraMm(layer.attn_k_conv_proj.?, inputs[1]);
             var Kcur = self.convolve(k_in, layer.attn_k_conv, k_dyn, state, history, recr, 0);
             const v_in = b.buildLoraMm(layer.wv.?, inputs[2]);
-            const v_dyn: ?*llama.impl.llama_c.ggml_tensor = if (is_swa) null else b.buildLoraMm(layer.attn_v_conv_proj.?, inputs[2]);
+            const v_dyn: ?*ggml.types.ggml_tensor = if (is_swa) null else b.buildLoraMm(layer.attn_v_conv_proj.?, inputs[2]);
             var Vcur = self.convolve(v_in, layer.attn_v_conv, v_dyn, state, history, recr, n_embd_k_gqa);
             var Rcur = b.buildLoraMm(layer.attn_rel.?, inputs[0]);
 
-            Qcur = self.clip(llama.impl.llama_c.ggml_reshape_3d(ctx, Qcur, n_embd_head, n_head, n_tokens), layer.attn_q_clip, hp.f_qk_clip);
-            Kcur = self.clip(llama.impl.llama_c.ggml_reshape_3d(ctx, Kcur, n_embd_head, n_head_kv, n_tokens), null, hp.f_qk_clip);
-            Vcur = llama.impl.llama_c.ggml_rms_norm(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, Vcur, n_embd_head, n_head_kv, n_tokens), hp.f_norm_rms_eps);
-            Rcur = self.clip(llama.impl.llama_c.ggml_reshape_3d(ctx, Rcur, hp.n_relative, n_head, n_tokens), layer.attn_rel_clip, hp.f_relative_clip);
+            Qcur = self.clip(ggml.ops.ggml_reshape_3d(ctx, Qcur, n_embd_head, n_head, n_tokens), layer.attn_q_clip, hp.f_qk_clip);
+            Kcur = self.clip(ggml.ops.ggml_reshape_3d(ctx, Kcur, n_embd_head, n_head_kv, n_tokens), null, hp.f_qk_clip);
+            Vcur = ggml.ops.ggml_rms_norm(ctx, ggml.ops.ggml_reshape_3d(ctx, Vcur, n_embd_head, n_head_kv, n_tokens), hp.f_norm_rms_eps);
+            Rcur = self.clip(ggml.ops.ggml_reshape_3d(ctx, Rcur, hp.n_relative, n_head, n_tokens), layer.attn_rel_clip, hp.f_relative_clip);
 
             if (!is_swa) {
-                Qcur = llama.impl.llama_c.ggml_mul(ctx, Qcur, self.tau);
-                Rcur = llama.impl.llama_c.ggml_mul(ctx, Rcur, self.tau);
+                Qcur = ggml.ops.ggml_mul(ctx, Qcur, self.tau.?);
+                Rcur = ggml.ops.ggml_mul(ctx, Rcur, self.tau.?);
             }
 
             b.cb(Qcur, "Qcur", il);
@@ -595,18 +596,18 @@ pub const Graph = struct {
 
             const sink_logits = b.buildLoraMm(layer.attn_sink_proj.?, inputs[0]);
 
-            var bias: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul_mat(ctx, llama.impl.llama_c.ggml_pad(ctx, layer.attn_rel_bias, 0, 1, 0, 0), Rcur);
+            var bias: *ggml.types.ggml_tensor = ggml.ops.ggml_mul_mat(ctx, ggml.ops.ggml_pad(ctx, layer.attn_rel_bias.?, 0, 1, 0, 0), Rcur);
 
             // The sink logit t is per query: exp(s - t)/(1 + sum(exp(s - t)))
             // = exp(s)/(exp(t) + sum(exp(s))), with a zero sink.
-            bias = llama.impl.llama_c.ggml_sub(ctx, bias, llama.impl.llama_c.ggml_reshape_3d(ctx, sink_logits, 1, n_head, n_tokens));
+            bias = ggml.ops.ggml_sub(ctx, bias, ggml.ops.ggml_reshape_3d(ctx, sink_logits, 1, n_head, n_tokens));
 
             // One zero tensor per head count for the whole graph.
             const sinks = self.zeroSinks(n_head);
 
             cur = b.buildAttnIswaRel(self.inp.?, null, null, Qcur, Kcur, Vcur, bias, sinks, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
 
-            cur = llama.impl.llama_c.ggml_mul(ctx, cur, llama.impl.llama_c.ggml_sigmoid(ctx, b.buildLoraMm(layer.wqkv_gate.?, inputs[0])));
+            cur = ggml.ops.ggml_mul(ctx, cur, ggml.ops.ggml_sigmoid(ctx, b.buildLoraMm(layer.wqkv_gate.?, inputs[0])));
             cur = self.convolve(b.buildLoraMm(layer.wo.?, cur), layer.attn_post_conv, null, state, history, recr, 2 * n_embd_k_gqa);
             b.cb(cur, "attn_out", il);
         }
@@ -616,16 +617,16 @@ pub const Graph = struct {
         if (@mod(ip, @as(c_int, @intCast(hp.attn_res_block_size))) == 0) {
             blocks.append(std.heap.c_allocator, inpSA) catch oom();
         } else {
-            cur = llama.impl.llama_c.ggml_add(ctx, inpSA, cur);
+            cur = ggml.ops.ggml_add(ctx, inpSA, cur);
             // right after the conv, so backends can fuse the add into it
-            llama.impl.llama_c.ggml_build_forward_expand(b.gf, cur);
+            ggml.graph.ggml_build_forward_expand(b.gf, cur);
         }
 
         const ffn_inp = cur;
         b.cb(ffn_inp, "ffn_inp", il);
 
         // MoE.
-        cur = llama.impl.llama_c.ggml_reshape_2d(ctx, self.mix(blocks.items, cur, layer.ffn_res_query.?), n_embd, n_tokens);
+        cur = ggml.ops.ggml_reshape_2d(ctx, self.mix(blocks.items, cur, layer.ffn_res_query.?), n_embd, n_tokens);
         if (messages) |msgs| {
             cur = self.control(cur, messageOf(b, msgs, loop_ctrl_ffn), loop.?, loop_ctrl_ffn);
         }
@@ -649,8 +650,8 @@ pub const Graph = struct {
         cur = self.convolve(cur, layer.ffn_post_conv, null, state, history, recr, 2 * n_embd_k_gqa + n_embd);
         b.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, ffn_inp, cur);
-        llama.impl.llama_c.ggml_build_forward_expand(b.gf, cur);
+        cur = ggml.ops.ggml_add(ctx, ffn_inp, cur);
+        ggml.graph.ggml_build_forward_expand(b.gf, cur);
         b.cb(cur, "l_out", il);
 
         return cur;
@@ -658,19 +659,19 @@ pub const Graph = struct {
 
     /// The `message` lambda of `build_layer`: the message of controller
     /// `ctrl`, `[n_embd, n_tokens]`.
-    fn messageOf(b: *const llama.graph.Builder, messages: *llama.impl.llama_c.ggml_tensor, ctrl: usize) *llama.impl.llama_c.ggml_tensor {
+    fn messageOf(b: *const llama.graph.Builder, messages: *ggml.types.ggml_tensor, ctrl: usize) *ggml.types.ggml_tensor {
         const ctx = b.ctx0;
-        return llama.impl.llama_c.ggml_reshape_2d(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_3d(ctx, messages, 1, b.n_embd, b.n_tokens, messages.nb[1], messages.nb[2], ctrl * messages.nb[0])), b.n_embd, b.n_tokens);
+        return ggml.ops.ggml_reshape_2d(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_3d(ctx, messages, 1, b.n_embd, b.n_tokens, messages.nb[1], messages.nb[2], ctrl * messages.nb[0])), b.n_embd, b.n_tokens);
     }
 
     /// The `zero_sinks[n_head]` lookup of `build_layer`: one zero tensor per
     /// head count, made on first use.
-    fn zeroSinks(self: *Graph, n_head: i64) *llama.impl.llama_c.ggml_tensor {
+    fn zeroSinks(self: *Graph, n_head: i64) *ggml.types.ggml_tensor {
         for (self.zero_sinks.items) |e| {
             if (e.n_head == n_head) return e.val;
         }
         const ctx = self.b.ctx0;
-        const zero: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_fill(ctx, llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_F32, n_head), 0.0);
+        const zero: *ggml.types.ggml_tensor = ggml.ops.ggml_fill(ctx, ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_F32, n_head), 0.0);
         self.zero_sinks.append(std.heap.c_allocator, .{ .n_head = n_head, .val = zero }) catch oom();
         return zero;
     }
@@ -680,13 +681,13 @@ pub const Graph = struct {
     /// the head and the unpadded logits.
     ///
     /// Return: nothing; the outputs are in the builder's result.
-    pub fn buildOutput(self: *Graph, cur_: *llama.impl.llama_c.ggml_tensor, blocks: []const *llama.impl.llama_c.ggml_tensor) void {
+    pub fn buildOutput(self: *Graph, cur_: *ggml.types.ggml_tensor, blocks: []const *ggml.types.ggml_tensor) void {
         const b = self.b;
         const ctx = b.ctx0;
         const hp = b.hparams;
         const model = self.model;
 
-        var cur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_2d(ctx, self.mix(blocks, cur_, model.output_res_query.?), b.n_embd, b.n_tokens);
+        var cur: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_2d(ctx, self.mix(blocks, cur_, model.output_res_query.?), b.n_embd, b.n_tokens);
         cur = b.buildNorm(cur, model.output_norm, null, .rms, -1);
 
         // DSpark target features: the last one is the final norm output of
@@ -694,7 +695,7 @@ pub const Graph = struct {
         b.res.t_layer_inp[@intCast(b.n_layer)] = cur;
 
         if (self.inp_out_ids) |ids| {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, ids);
         }
 
         b.cb(cur, "result_norm", -1);
@@ -706,11 +707,11 @@ pub const Graph = struct {
         if (hp.f_final_logit_softcapping != 0.0) {
             const cap = hp.f_final_logit_softcapping;
 
-            cur = llama.impl.llama_c.ggml_scale(ctx, llama.impl.llama_c.ggml_tanh(ctx, llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / cap)), cap);
+            cur = ggml.ops.ggml_scale(ctx, ggml.ops.ggml_tanh(ctx, ggml.ops.ggml_scale(ctx, cur, 1.0 / cap)), cap);
         }
 
         // Drop the padded vocabulary.
-        cur = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, cur, hp.n_vocab_unpadded, cur.ne[1], cur.nb[1], 0));
+        cur = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_2d(ctx, cur, hp.n_vocab_unpadded, cur.ne[1], cur.nb[1], 0));
 
         b.cb(cur, "result_output", -1);
         b.res.t_logits = cur;

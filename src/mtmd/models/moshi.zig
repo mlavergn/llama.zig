@@ -15,6 +15,7 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// `n_samples_per_frame` (mtmd/models/models.h:629 @1579b0254), a member of
 /// `mtmd_graph_moshi`: 80 ms at 24 kHz.
@@ -35,8 +36,8 @@ fn oom() noreturn {
 
 /// Ports `moshi_slice` (mtmd/models/moshi.cpp:10 @1579b0254): 2D slice `i` of a tensor
 /// stacked on dim 2.
-fn moshiSlice(ctx0: ?*llama.impl.llama_c.ggml_context, w: mtmd.graph.T, i: i64) mtmd.graph.T {
-    return llama.impl.llama_c.ggml_view_2d(ctx0, w, mtmd.graph.ne(w, 0), mtmd.graph.ne(w, 1), mtmd.graph.nb(w, 1), @as(usize, @intCast(i)) * mtmd.graph.nb(w, 2));
+fn moshiSlice(ctx0: ?*ggml.types.ggml_context, w: mtmd.graph.T, i: i64) mtmd.graph.T {
+    return ggml.ops.ggml_view_2d(ctx0.?, w.?, mtmd.graph.ne(w, 0), mtmd.graph.ne(w, 1), mtmd.graph.nb(w, 1), @as(usize, @intCast(i)) * mtmd.graph.nb(w, 2));
 }
 
 fn slot(name: []const u8, ne0: i64, ne1: i64) mtmd.clip.Error!mtmd.models.dispatch.StateSlot {
@@ -87,7 +88,7 @@ pub fn listStateSlots(hparams: *const mtmd.model.Hparams, model: *const mtmd.mod
 ///
 /// Parameters: `g` the graph builder; `params` unused.
 /// Return: the graph.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
@@ -98,7 +99,7 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 
     // the waveform comes in as a single-row "mel", [n_samples, 1]
     const inp_raw = g.buildInpRaw(1);
-    var cur = llama.impl.llama_c.ggml_reshape_2d(ctx0, inp_raw, mtmd.graph.ne(inp_raw, 0), mtmd.graph.ne(inp_raw, 1));
+    var cur = ggml.ops.ggml_reshape_2d(ctx0.?, inp_raw.?, mtmd.graph.ne(inp_raw, 0), mtmd.graph.ne(inp_raw, 1));
     mtmd.impl.ggmlAssert(@rem(mtmd.graph.ne(cur, 0), n_samples_per_frame) == 0, "moshi.cpp", 45, "cur->ne[0] % n_samples_per_frame == 0");
 
     // the graph always streams, a zero state encodes a clip from its start
@@ -110,28 +111,28 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     }
     const pos_in = seanet.stateAt("pos");
 
-    cur = seanet.encode(cur);
+    cur = seanet.encode(cur).?;
     g.cb(cur, "mimi_enc", -1);
 
-    cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
-    cur = seanet.transformer(cur, model.layers.items, hparams.n_head, hparams.eps);
+    cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur));
+    cur = seanet.transformer(cur, model.layers.items, hparams.n_head, hparams.eps).?;
     g.cb(cur, "mimi_enc_tfm", -1);
 
     // the downsample conv repeats the first frame on its left at the stream start, the state is zero then
-    cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur));
+    cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur));
     {
         const n_left = mtmd.graph.ne(seanet.stateAt("down"), 0);
-        const first = llama.impl.llama_c.ggml_repeat_4d(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, cur, 1, mtmd.graph.ne(cur, 1), mtmd.graph.nb(cur, 1), 0), n_left, mtmd.graph.ne(cur, 1), 1, 1);
-        const is_first = llama.impl.llama_c.ggml_step(ctx0, llama.impl.llama_c.ggml_scale_bias(ctx0, pos_in, -1.0, 0.5));
-        seanet.putState("down", llama.impl.llama_c.ggml_add(ctx0, seanet.stateAt("down"), llama.impl.llama_c.ggml_mul(ctx0, first, is_first)));
+        const first = ggml.ops.ggml_repeat_4d(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, cur, 1, mtmd.graph.ne(cur, 1), mtmd.graph.nb(cur, 1), 0), n_left, mtmd.graph.ne(cur, 1), 1, 1);
+        const is_first = ggml.ops.ggml_step(ctx0.?, ggml.ops.ggml_scale_bias(ctx0.?, pos_in.?, -1.0, 0.5));
+        seanet.putState("down", ggml.ops.ggml_add(ctx0.?, seanet.stateAt("down").?, ggml.ops.ggml_mul(ctx0.?, first, is_first)));
     }
-    cur = seanet.conv1d(cur, model.downsample_w, null, hparams.mimi_downsample, 1, false, "down");
+    cur = seanet.conv1d(cur, model.downsample_w, null, hparams.mimi_downsample, 1, false, "down").?;
     g.cb(cur, "mimi_downsample", -1);
 
     seanet.stateOutputs(g.gf);
 
     // split RVQ: the semantic codebook, then the residual acoustic ones, all from the same latent
-    cur = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, cur)); // [512, n_frames]
+    cur = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, cur)); // [512, n_frames]
     const c2w = &model.c2w;
     const n_frames = mtmd.graph.ne(cur, 1);
     const n_q = mtmd.graph.ne(model.mm_a_code_embd, 2);
@@ -145,26 +146,26 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     var k: i64 = 0;
     while (k < n_q) : (k += 1) {
         g.cb(codes[@intCast(k)], "in_code", @intCast(k));
-        var e = llama.impl.llama_c.ggml_get_rows(ctx0, moshiSlice(ctx0, model.mm_a_code_embd, k), codes[@intCast(k)]);
-        e = llama.impl.llama_c.ggml_reshape_3d(ctx0, e, n_embd, n_frames, 1);
-        embd = if (embd != null) llama.impl.llama_c.ggml_concat(ctx0, embd, e, 2) else e;
+        var e = ggml.ops.ggml_get_rows(ctx0.?, moshiSlice(ctx0, model.mm_a_code_embd, k).?, codes[@intCast(k)].?);
+        e = ggml.ops.ggml_reshape_3d(ctx0.?, e, n_embd, n_frames, 1);
+        embd = if (embd != null) ggml.ops.ggml_concat(ctx0.?, embd.?, e, 2) else e;
     }
-    embd = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_permute(ctx0, embd, 0, 2, 1, 3));
+    embd = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_permute(ctx0.?, embd.?, 0, 2, 1, 3));
 
     // the initial code is the last entry of every table
     const code_initial: f32 = @floatFromInt(mtmd.graph.ne(model.mm_a_code_embd, 1) - 1);
-    const idx_initial = llama.impl.llama_c.ggml_cast(ctx0, llama.impl.llama_c.ggml_arange(ctx0, code_initial, code_initial + 1.0, 1.0), llama.impl.llama_c.GGML_TYPE_I32);
+    const idx_initial = ggml.ops.ggml_cast(ctx0.?, ggml.ops.ggml_arange(ctx0.?, code_initial, code_initial + 1.0, 1.0), ggml.types.GGML_TYPE_I32);
     var init: mtmd.graph.T = null;
     k = 0;
     while (k < n_q) : (k += 1) {
-        const e = llama.impl.llama_c.ggml_get_rows(ctx0, moshiSlice(ctx0, model.mm_a_code_embd, k), idx_initial);
-        init = if (init != null) llama.impl.llama_c.ggml_concat(ctx0, init, e, 1) else e;
+        const e = ggml.ops.ggml_get_rows(ctx0.?, moshiSlice(ctx0, model.mm_a_code_embd, k).?, idx_initial);
+        init = if (init != null) ggml.ops.ggml_concat(ctx0.?, init.?, e, 1) else e;
     }
-    embd = llama.impl.llama_c.ggml_concat(ctx0, embd, llama.impl.llama_c.ggml_reshape_3d(ctx0, init, n_embd, n_q, 1), 2);
+    embd = ggml.ops.ggml_concat(ctx0.?, embd.?, ggml.ops.ggml_reshape_3d(ctx0.?, init.?, n_embd, n_q, 1), 2);
 
-    embd = llama.impl.llama_c.ggml_reshape_2d(ctx0, embd, n_embd, n_q * (n_frames + 1));
+    embd = ggml.ops.ggml_reshape_2d(ctx0.?, embd.?, n_embd, n_q * (n_frames + 1));
     g.cb(embd, "moshi_in_embd", -1);
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, embd);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, embd.?);
 
     return g.gf;
 }
@@ -193,32 +194,32 @@ const Gen = struct {
         for (g.model.layers.items, 0..) |*layer, il| {
             const inp = x;
 
-            var cur = llama.impl.llama_c.ggml_mul(ctx0, llama.impl.llama_c.ggml_rms_norm(ctx0, x, g.eps), layer.ln_1_w);
-            const q = llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, layer.q_w, iw), cur);
-            const k = llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, layer.k_w, iw), cur);
-            const v = llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, layer.v_w, iw), cur);
+            var cur = ggml.ops.ggml_mul(ctx0.?, ggml.ops.ggml_rms_norm(ctx0.?, x.?, g.eps), layer.ln_1_w.?);
+            const q = ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, layer.q_w, iw).?, cur);
+            const k = ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, layer.k_w, iw).?, cur);
+            const v = ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, layer.v_w, iw).?, cur);
 
             // no positional embedding, causal over the steps of this frame
-            k_all[il] = if (k_all[il] != null) llama.impl.llama_c.ggml_concat(ctx0, k_all[il], k, 1) else k;
-            v_all[il] = if (v_all[il] != null) llama.impl.llama_c.ggml_concat(ctx0, v_all[il], v, 1) else v;
+            k_all[il] = if (k_all[il] != null) ggml.ops.ggml_concat(ctx0.?, k_all[il].?, k, 1) else k;
+            v_all[il] = if (v_all[il] != null) ggml.ops.ggml_concat(ctx0.?, v_all[il].?, v, 1) else v;
             const n_kv = mtmd.graph.ne(k_all[il], 1);
 
             cur = g.buildAttn(
                 null,
                 null,
-                llama.impl.llama_c.ggml_reshape_4d(ctx0, q, d_head, n_head, 1, 1),
-                llama.impl.llama_c.ggml_reshape_4d(ctx0, k_all[il], d_head, n_head, n_kv, 1),
-                llama.impl.llama_c.ggml_reshape_4d(ctx0, v_all[il], d_head, n_head, n_kv, 1),
+                ggml.ops.ggml_reshape_4d(ctx0.?, q, d_head, n_head, 1, 1),
+                ggml.ops.ggml_reshape_4d(ctx0.?, k_all[il].?, d_head, n_head, n_kv, 1),
+                ggml.ops.ggml_reshape_4d(ctx0.?, v_all[il].?, d_head, n_head, n_kv, 1),
                 null,
                 1.0 / @sqrt(@as(f32, @floatFromInt(d_head))),
                 @intCast(il),
                 null,
-            );
-            x = llama.impl.llama_c.ggml_add(ctx0, inp, llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, layer.o_w, iw), cur));
+            ).?;
+            x = ggml.ops.ggml_add(ctx0.?, inp.?, ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, layer.o_w, iw).?, cur));
 
-            cur = llama.impl.llama_c.ggml_mul(ctx0, llama.impl.llama_c.ggml_rms_norm(ctx0, x, g.eps), layer.ln_2_w);
-            cur = llama.impl.llama_c.ggml_swiglu_split(ctx0, llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, layer.ff_gate_w, iw), cur), llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, layer.ff_up_w, iw), cur));
-            x = llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, layer.ff_down_w, iw), cur));
+            cur = ggml.ops.ggml_mul(ctx0.?, ggml.ops.ggml_rms_norm(ctx0.?, x.?, g.eps), layer.ln_2_w.?);
+            cur = ggml.ops.ggml_swiglu_split(ctx0.?, ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, layer.ff_gate_w, iw).?, cur), ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, layer.ff_up_w, iw).?, cur));
+            x = ggml.ops.ggml_add(ctx0.?, x.?, ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, layer.ff_down_w, iw).?, cur));
         }
         return x;
     }
@@ -230,14 +231,14 @@ const Gen = struct {
         const ctx0 = self.g.ctx0;
         var fb: mtmd.graph.T = null;
         for (codes, 0..) |code, k| {
-            const e = llama.impl.llama_c.ggml_get_rows(ctx0, moshiSlice(ctx0, self.g.model.gen_code_out_embd_w, @intCast(k)), code);
-            fb = if (fb != null) llama.impl.llama_c.ggml_add(ctx0, fb, e) else e;
+            const e = ggml.ops.ggml_get_rows(ctx0.?, moshiSlice(ctx0, self.g.model.gen_code_out_embd_w, @intCast(k)).?, code.?);
+            fb = if (fb != null) ggml.ops.ggml_add(ctx0.?, fb.?, e) else e;
         }
         return fb;
     }
 
     /// Ports `build` (mtmd/models/moshi.cpp:154 @1579b0254), a member of `mtmd_graph_moshi_gen`.
-    fn build(self: *const Gen) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+    fn build(self: *const Gen) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
         const g = self.g;
         const ctx0 = g.ctx0;
         const model = g.model;
@@ -249,20 +250,20 @@ const Gen = struct {
 
         if (self.gen_process == .gen_wav) {
             // codebook-major: row k holds codebook k of every frame
-            const inp_codes = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, self.n_frames, n_q);
-            _ = llama.impl.llama_c.ggml_set_name(inp_codes, "inp_codes");
-            llama.impl.llama_c.ggml_set_input(inp_codes);
+            const inp_codes = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_I32, self.n_frames, n_q);
+            _ = ggml.context.ggml_set_name(inp_codes, "inp_codes");
+            ggml.ops.ggml_set_input(inp_codes);
 
             // RVQ decode: output_proj(sum of the codebook entries) of the semantic and acoustic parts
             const c2w = &model.c2w;
             var rest: mtmd.graph.T = null;
             var k: i64 = 1;
             while (k < n_q) : (k += 1) {
-                const e = llama.impl.llama_c.ggml_get_rows(ctx0, moshiSlice(ctx0, c2w.quant_rest_cb_w, k - 1), codesOf(ctx0, inp_codes, self.n_frames, k));
-                rest = if (rest != null) llama.impl.llama_c.ggml_add(ctx0, rest, e) else e;
+                const e = ggml.ops.ggml_get_rows(ctx0.?, moshiSlice(ctx0, c2w.quant_rest_cb_w, k - 1).?, codesOf(ctx0, inp_codes, self.n_frames, k).?);
+                rest = if (rest != null) ggml.ops.ggml_add(ctx0.?, rest.?, e) else e;
             }
-            var cur = g.buildMm(c2w.quant_first_out_w, llama.impl.llama_c.ggml_get_rows(ctx0, c2w.quant_first_cb_w, codesOf(ctx0, inp_codes, self.n_frames, 0)));
-            cur = llama.impl.llama_c.ggml_add(ctx0, cur, g.buildMm(c2w.quant_rest_out_w, rest));
+            var cur = g.buildMm(c2w.quant_first_out_w, ggml.ops.ggml_get_rows(ctx0.?, c2w.quant_first_cb_w.?, codesOf(ctx0, inp_codes, self.n_frames, 0).?));
+            cur = ggml.ops.ggml_add(ctx0.?, cur.?, g.buildMm(c2w.quant_rest_out_w, rest).?);
             g.cb(cur, "rvq_decode", -1);
 
             var seanet: mtmd.models.pockettts_seanet.Seanet = .init(g, arena);
@@ -276,37 +277,37 @@ const Gen = struct {
 
             seanet.stateOutputs(g.gf);
 
-            cur = llama.impl.llama_c.ggml_reshape_1d(ctx0, cur, mtmd.graph.ne(cur, 0));
-            _ = llama.impl.llama_c.ggml_set_name(cur, "out_audio");
-            llama.impl.llama_c.ggml_set_output(cur);
-            llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+            cur = ggml.ops.ggml_reshape_1d(ctx0.?, cur.?, mtmd.graph.ne(cur, 0));
+            _ = ggml.context.ggml_set_name(cur.?, "out_audio");
+            ggml.ops.ggml_set_output(cur.?);
+            ggml.graph.ggml_build_forward_expand(g.gf.?, cur.?);
             return g.gf;
         }
 
         // GEN_CODE with all codes known: only their embedding
         if (self.fb_only) {
-            const inp_codes = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, n_q);
-            _ = llama.impl.llama_c.ggml_set_name(inp_codes, "inp_codes");
-            llama.impl.llama_c.ggml_set_input(inp_codes);
+            const inp_codes = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, n_q);
+            _ = ggml.context.ggml_set_name(inp_codes, "inp_codes");
+            ggml.ops.ggml_set_input(inp_codes);
 
             const codes = arena.alloc(mtmd.graph.T, @intCast(n_q)) catch oom();
-            for (codes, 0..) |*code, k| code.* = llama.impl.llama_c.ggml_view_1d(ctx0, inp_codes, 1, k * @sizeOf(i32));
+            for (codes, 0..) |*code, k| code.* = ggml.ops.ggml_view_1d(ctx0.?, inp_codes, 1, k * @sizeOf(i32));
             const fb = self.feedback(codes);
             g.cb(fb, "gen_audio_out", -1);
-            llama.impl.llama_c.ggml_build_forward_expand(g.gf, fb);
+            ggml.graph.ggml_build_forward_expand(g.gf.?, fb.?);
             return g.gf;
         }
 
         // the backbone hidden state arrives as the single batch entry
-        const h = llama.impl.llama_c.ggml_reshape_2d(ctx0, g.buildInpRaw(1), g.n_mmproj_embd, 1);
+        const h = ggml.ops.ggml_reshape_2d(ctx0.?, g.buildInpRaw(1).?, g.n_mmproj_embd, 1);
 
-        const inp_code0 = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, 1); // the sampled text token
-        _ = llama.impl.llama_c.ggml_set_name(inp_code0, "inp_code0");
-        llama.impl.llama_c.ggml_set_input(inp_code0);
+        const inp_code0 = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, 1); // the sampled text token
+        _ = ggml.context.ggml_set_name(inp_code0, "inp_code0");
+        ggml.ops.ggml_set_input(inp_code0);
 
-        const inp_rand = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_F32, n_q);
-        _ = llama.impl.llama_c.ggml_set_name(inp_rand, "inp_rand");
-        llama.impl.llama_c.ggml_set_input(inp_rand);
+        const inp_rand = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_F32, n_q);
+        _ = ggml.context.ggml_set_name(inp_rand, "inp_rand");
+        ggml.ops.ggml_set_input(inp_rand);
 
         const cg: mtmd.models.qwen3tts_gen.CodeGen = .{ .g = mtmd.graph.Graph.initChild(g), .top_k = self.top_k, .top_p = 1.0 };
 
@@ -319,49 +320,49 @@ const Gen = struct {
         @memset(k_all, null);
         @memset(v_all, null);
         var codes: std.ArrayList(mtmd.graph.T) = .empty;
-        var out_codes = llama.impl.llama_c.ggml_new_tensor_2d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, 1, n_q);
+        var out_codes = ggml.context.ggml_new_tensor_2d(ctx0.?, ggml.types.GGML_TYPE_I32, 1, n_q);
 
         var k: i64 = 0;
         while (k < n_q) : (k += 1) {
             const iw = @min(k, n_w - 1);
 
             // the previous token: the text token, then the codes of this frame
-            const prev = if (k == 0) llama.impl.llama_c.ggml_get_rows(ctx0, model.gen_code_tok_embd_w, inp_code0) else llama.impl.llama_c.ggml_get_rows(ctx0, moshiSlice(ctx0, model.gen_code_embd_w, k - 1), codes.items[codes.items.len - 1]);
-            var x = llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, model.gen_code_proj_in_w, iw), h), prev);
+            const prev = if (k == 0) ggml.ops.ggml_get_rows(ctx0.?, model.gen_code_tok_embd_w.?, inp_code0) else ggml.ops.ggml_get_rows(ctx0.?, moshiSlice(ctx0, model.gen_code_embd_w, k - 1).?, codes.items[codes.items.len - 1].?);
+            var x = ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, model.gen_code_proj_in_w, iw).?, h), prev);
 
-            x = self.depStep(x, iw, k_all, v_all);
+            x = self.depStep(x, iw, k_all, v_all).?;
 
-            var logits = llama.impl.llama_c.ggml_mul_mat(ctx0, moshiSlice(ctx0, model.gen_code_head_w, k), x);
+            var logits = ggml.ops.ggml_mul_mat(ctx0.?, moshiSlice(ctx0, model.gen_code_head_w, k).?, x);
             g.cb(logits, "dep_logits", @intCast(k));
 
             var code: mtmd.graph.T = undefined;
             if (self.temp <= 0.0) {
-                code = llama.impl.llama_c.ggml_argmax(ctx0, logits);
+                code = ggml.ops.ggml_argmax(ctx0.?, logits);
             } else {
                 if (self.temp != 1.0) {
-                    logits = llama.impl.llama_c.ggml_scale(ctx0, logits, 1.0 / self.temp);
+                    logits = ggml.ops.ggml_scale(ctx0.?, logits, 1.0 / self.temp);
                 }
-                code = cg.doSampling(logits, llama.impl.llama_c.ggml_view_1d(ctx0, inp_rand, 1, @as(usize, @intCast(k)) * @sizeOf(f32)));
+                code = cg.doSampling(logits, ggml.ops.ggml_view_1d(ctx0.?, inp_rand, 1, @as(usize, @intCast(k)) * @sizeOf(f32)));
             }
             codes.append(arena, code) catch oom();
-            out_codes = cg.cacheSet(out_codes, @intCast(k), code);
+            out_codes = cg.cacheSet(out_codes, @intCast(k), code).?;
         }
 
-        out_codes = llama.impl.llama_c.ggml_cont(ctx0, out_codes);
-        _ = llama.impl.llama_c.ggml_set_name(out_codes, "out_codes");
-        llama.impl.llama_c.ggml_set_output(out_codes);
-        llama.impl.llama_c.ggml_build_forward_expand(g.gf, out_codes);
+        out_codes = ggml.ops.ggml_cont(ctx0.?, out_codes);
+        _ = ggml.context.ggml_set_name(out_codes, "out_codes");
+        ggml.ops.ggml_set_output(out_codes);
+        ggml.graph.ggml_build_forward_expand(g.gf.?, out_codes);
 
         const fb = self.feedback(codes.items);
         g.cb(fb, "gen_audio_out", -1);
-        llama.impl.llama_c.ggml_build_forward_expand(g.gf, fb);
+        ggml.graph.ggml_build_forward_expand(g.gf.?, fb.?);
 
         return g.gf;
     }
 
     /// The `codes_of` lambda of `build`: codebook `k` of every frame.
-    fn codesOf(ctx0: ?*llama.impl.llama_c.ggml_context, inp_codes: mtmd.graph.T, n_frames: c_int, k: i64) mtmd.graph.T {
-        return llama.impl.llama_c.ggml_view_1d(ctx0, inp_codes, n_frames, @as(usize, @intCast(k)) * mtmd.graph.nb(inp_codes, 1));
+    fn codesOf(ctx0: ?*ggml.types.ggml_context, inp_codes: mtmd.graph.T, n_frames: c_int, k: i64) mtmd.graph.T {
+        return ggml.ops.ggml_view_1d(ctx0.?, inp_codes.?, n_frames, @as(usize, @intCast(k)) * mtmd.graph.nb(inp_codes, 1));
     }
 };
 
@@ -372,7 +373,7 @@ const Gen = struct {
 /// Parameters: `g` the graph builder; `params` the encode params, null on
 /// the reserve pass.
 /// Return: the graph.
-pub fn buildGen(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn buildGen(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     const gen_process: mtmd.impl.GenProcessType = if (params) |p| p.gen_process else .gen_code;
     const n_q = mtmd.graph.ne(g.model.gen_code_head_w, 2);
     const has_codes = params != null and params.?.codes != null;

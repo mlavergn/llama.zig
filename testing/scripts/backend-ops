@@ -28,7 +28,7 @@
 #                                  the output, which catches any port-induced
 #                                  change in the test list itself
 #
-# Requires: zig build reference --release=fast
+# Requires: testing/scripts/sync-build reference --release=fast
 #           make buildmacos   (only for --diff)
 set -u
 
@@ -41,7 +41,6 @@ DIFF=0
 SRC=llama.cpp/tests/test-backend-ops.cpp
 [ -f "$SRC" ] || { echo "missing $SRC -- run 'make clone'" >&2; exit 2; }
 
-PORT_LIBS=("${BACKEND_OPS_PORT_LIB:-zig-out/lib/libggml.a}")
 REF_LIBS=(
     cmake-build/apple/ggml/src/libggml.a
     cmake-build/apple/ggml/src/ggml-metal/libggml-metal.a
@@ -49,12 +48,12 @@ REF_LIBS=(
     cmake-build/apple/ggml/src/libggml-base.a
 )
 
-for lib in "${PORT_LIBS[@]}"; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
-done
-
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+
+# The port is compiled into each driver from source (testing/scripts/platform-libs,
+# `port_exe`).
+. testing/scripts/platform-libs
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 FRAMEWORKS=(-lc++
@@ -69,8 +68,10 @@ build() {
         || { echo "FAIL: could not build test-backend-ops" >&2; tail -5 "$tmp/cc.log" >&2; exit 1; }
 }
 
-echo "building against the ported libraries..."
-build "$tmp/port" "${PORT_LIBS[@]}"
+echo "building against the port..."
+port_exe "$tmp/port" ggml -mcpu baseline -OReleaseFast "${INCLUDES[@]}" \
+    -cflags -std=c++17 -O2 -w -- "$SRC" "${FRAMEWORKS[@]}" 2>"$tmp/cc.log" \
+    || { echo "FAIL: could not build test-backend-ops" >&2; tail -5 "$tmp/cc.log" >&2; exit 1; }
 
 # Upstream v1.1.1 aborts on itself here: Metal's supports_op accepts the
 # FLASH_ATTN_EXT row lists of kv=257 that its encoder then asserts against

@@ -31,6 +31,7 @@ const std = @import("std");
 const llama = @import("llama");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 fn assertC(ok: bool, comptime line: c_int, comptime expr: [*:0]const u8) void {
     mod.ggml.ggmlAssert(ok, "sampling.cpp", line, expr);
@@ -42,7 +43,7 @@ fn oom() noreturn {
 
 /// A C++ `throw std::runtime_error(msg)` nothing catches.
 fn throwUncaught(comptime line: c_int, msg: [*:0]const u8) noreturn {
-    _ = llama.impl.llama_c.ggml_abort("sampling.cpp", line, "terminating due to uncaught exception of type std::runtime_error: %s", msg);
+    _ = ggml.runtime.ggml_abort("sampling.cpp", line, "terminating due to uncaught exception of type std::runtime_error: %s", msg);
     unreachable;
 }
 
@@ -172,7 +173,7 @@ pub fn grammarNeedsPrefill(t: mod.params.GrammarType) bool {
 
 /// Ports `prob_of` (sampling.cpp:732 @1579b0254): `id`'s probability
 /// among `data`, 0 when absent.
-fn probOf(data: []const llama.impl.llama_c.llama_token_data, id: llama.impl.llama_c.llama_token) f32 {
+fn probOf(data: []const llama.api.types.llama_token_data, id: llama.api.types.llama_token) f32 {
     for (data) |d| {
         if (d.id == id) return d.p;
     }
@@ -187,12 +188,12 @@ pub const Sampler = struct {
     allocator: std.mem.Allocator,
     grammar_lazy: bool = false,
     no_perf: bool = false,
-    grmr: ?*llama.impl.llama_c.llama_sampler = null,
-    rbudget: ?*llama.impl.llama_c.llama_sampler = null,
-    chain: *llama.impl.llama_c.llama_sampler,
-    prev: RingBuffer(llama.impl.llama_c.llama_token),
-    cur: std.ArrayList(llama.impl.llama_c.llama_token_data) = .empty,
-    cur_p: llama.impl.llama_c.llama_token_data_array = .{ .data = null, .size = 0, .selected = -1, .sorted = false },
+    grmr: ?*llama.api.types.llama_sampler = null,
+    rbudget: ?*llama.api.types.llama_sampler = null,
+    chain: *llama.api.types.llama_sampler,
+    prev: RingBuffer(llama.api.types.llama_token),
+    cur: std.ArrayList(llama.api.types.llama_token_data) = .empty,
+    cur_p: llama.api.types.llama_token_data_array = .{ .data = null, .size = 0, .selected = -1, .sorted = false },
 
     // for rejection sampling; independent of the draft, or the target distribution is not preserved
     rng: stdlib.libcxx.Mt19937,
@@ -203,12 +204,12 @@ pub const Sampler = struct {
     /// `common_sampler`: a `common_time_meas` over `t_total_us`. End it
     /// with `tmEnd`.
     fn tm(self: *const Sampler) i64 {
-        return if (self.no_perf) -1 else llama.impl.llama_c.ggml_time_us();
+        return if (self.no_perf) -1 else ggml.runtime.ggml_time_us();
     }
 
     /// The `common_time_meas` destructor (common/common.cpp:72 @1579b0254).
     fn tmEnd(self: *Sampler, t_start_us: i64) void {
-        if (t_start_us >= 0) self.t_total_us += llama.impl.llama_c.ggml_time_us() - t_start_us;
+        if (t_start_us >= 0) self.t_total_us += ggml.runtime.ggml_time_us() - t_start_us;
     }
 
     /// Ports `common_sampler_free` (sampling.cpp:457 @1579b0254).
@@ -222,7 +223,7 @@ pub const Sampler = struct {
     }
 
     /// Ports `common_sampler_get` (sampling.cpp:606 @1579b0254): the chain.
-    pub fn get(self: *const Sampler) *llama.impl.llama_c.llama_sampler {
+    pub fn get(self: *const Sampler) *llama.api.types.llama_sampler {
         return self.chain;
     }
 
@@ -237,7 +238,7 @@ pub const Sampler = struct {
     /// Ports `set_logits` (sampling.cpp:134 @1579b0254), a member of
     /// `common_sampler`: the candidates, from a backend sampler's output or
     /// the raw logits.
-    fn setLogits(self: *Sampler, ctx: ?*llama.impl.llama_c.llama_context, idx: i32) void {
+    fn setLogits(self: *Sampler, ctx: ?*llama.api.types.llama_context, idx: i32) void {
         const sampled_probs = llama.api.context.llama_get_sampled_probs_ith(ctx, idx);
         const sampled_logits = llama.api.context.llama_get_sampled_logits_ith(ctx, idx);
         const sampled_ids = llama.api.context.llama_get_sampled_candidates_ith(ctx, idx);
@@ -260,7 +261,7 @@ pub const Sampler = struct {
             const logits = llama.api.context.llama_get_logits_ith(ctx, idx);
             assertC(logits != null, 158, "logits != nullptr");
             self.cur.resize(a, @intCast(n_vocab)) catch oom();
-            var token_id: llama.impl.llama_c.llama_token = 0;
+            var token_id: llama.api.types.llama_token = 0;
             while (token_id < n_vocab) : (token_id += 1) {
                 const k: usize = @intCast(token_id);
                 self.cur.items[k] = .{ .id = token_id, .logit = logits.?[k], .p = 0.0 };
@@ -285,7 +286,7 @@ pub const Sampler = struct {
     /// Ports `common_sampler_accept` (sampling.cpp:484 @1579b0254): with
     /// `is_generated`, the token goes to the chain, the reasoning budget and
     /// the grammar; otherwise to the chain alone.
-    pub fn accept(self: *Sampler, token: llama.impl.llama_c.llama_token, is_generated: bool) void {
+    pub fn accept(self: *Sampler, token: llama.api.types.llama_token, is_generated: bool) void {
         const t0 = self.tm();
         defer self.tmEnd(t0);
 
@@ -366,7 +367,7 @@ pub const Sampler = struct {
     /// budget.
     ///
     /// Return: the token, which `cur_p` records as selected.
-    pub fn sample(self: *Sampler, ctx: ?*llama.impl.llama_c.llama_context, idx: i32, grammar_first: bool) !llama.impl.llama_c.llama_token {
+    pub fn sample(self: *Sampler, ctx: ?*llama.api.types.llama_context, idx: i32, grammar_first: bool) !llama.api.types.llama_token {
         llama.api.context.llama_synchronize(ctx);
 
         // start measuring sampling time after the llama_context synchronization in order to not measure any ongoing async operations
@@ -379,7 +380,7 @@ pub const Sampler = struct {
         // return that token id directly.
         {
             const id = llama.api.context.llama_get_sampled_token_ith(ctx, idx);
-            if (id != llama.impl.llama_c.LLAMA_TOKEN_NULL) {
+            if (id != llama.api.types.LLAMA_TOKEN_NULL) {
                 mod.log.dbg("%s: Backend sampler selected token: '%d'. Will not run any CPU samplers\n", .{ @as([*:0]const u8, "common_sampler_sample"), id });
 
                 assertC(self.grmr == null, 625, "!gsmpl->grmr    && \"using grammar in combination with backend sampling is not supported\"");
@@ -408,8 +409,8 @@ pub const Sampler = struct {
 
         // check if it the sampled token fits the grammar (grammar-based rejection sampling)
         {
-            var single_token_data: llama.impl.llama_c.llama_token_data = .{ .id = id, .logit = 1.0, .p = 0.0 };
-            var single_token_data_array: llama.impl.llama_c.llama_token_data_array = .{ .data = &single_token_data, .size = 1, .selected = -1, .sorted = false };
+            var single_token_data: llama.api.types.llama_token_data = .{ .id = id, .logit = 1.0, .p = 0.0 };
+            var single_token_data_array: llama.api.types.llama_token_data_array = .{ .data = &single_token_data, .size = 1, .selected = -1, .sorted = false };
 
             llama.sampler.core.llama_sampler_apply(self.grmr, &single_token_data_array);
 
@@ -444,10 +445,10 @@ pub const Sampler = struct {
     /// - `draft`: the drafted tokens.
     ///
     /// Return: at least one token, at most `idxs.len`; the allocator's.
-    pub fn sampleAndAcceptNIdxs(self: *Sampler, a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, idxs: []const i32, draft: []const llama.impl.llama_c.llama_token, grammar_first: bool) ![]llama.impl.llama_c.llama_token {
+    pub fn sampleAndAcceptNIdxs(self: *Sampler, a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, idxs: []const i32, draft: []const llama.api.types.llama_token, grammar_first: bool) ![]llama.api.types.llama_token {
         assertC(idxs.len == draft.len + 1, 687, "idxs.size() == draft.size() + 1 && \"idxs.size() must be draft.size() + 1\"");
 
-        var result: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var result: std.ArrayList(llama.api.types.llama_token) = .empty;
         try result.ensureTotalCapacityPrecise(a, idxs.len);
 
         const vocab = llama.api.model.llama_model_get_vocab(llama.api.context.llama_get_model(ctx));
@@ -488,19 +489,19 @@ pub const Sampler = struct {
     /// - `draft_q`: the draft's candidates, one array per drafted token.
     ///
     /// Return: at least one token, at most `idxs.len`; the allocator's.
-    pub fn sampleAndAcceptNRejection(self: *Sampler, a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, idxs: []const i32, draft: []const llama.impl.llama_c.llama_token, draft_q: []const []const llama.impl.llama_c.llama_token_data, grammar_first: bool) ![]llama.impl.llama_c.llama_token {
+    pub fn sampleAndAcceptNRejection(self: *Sampler, a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, idxs: []const i32, draft: []const llama.api.types.llama_token, draft_q: []const []const llama.api.types.llama_token_data, grammar_first: bool) ![]llama.api.types.llama_token {
         assertC(idxs.len == draft.len + 1, 733, "idxs.size()    == draft.size() + 1 && \"idxs.size() must be draft.size() + 1\"");
         assertC(draft_q.len == draft.len, 734, "draft_q.size() == draft.size() && \"draft_q must have one entry per draft token\"");
 
-        var result: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var result: std.ArrayList(llama.api.types.llama_token) = .empty;
         try result.ensureTotalCapacityPrecise(a, idxs.len);
 
         // draws come from the sampler's own stream, so they stay independent of what was drafted
 
-        var residual: std.ArrayList(llama.impl.llama_c.llama_token_data) = .empty;
+        var residual: std.ArrayList(llama.api.types.llama_token_data) = .empty;
         defer residual.deinit(a);
 
-        var cand: std.ArrayList(llama.impl.llama_c.llama_token_data) = .empty; // candidate array masked by the grammar, if there is one
+        var cand: std.ArrayList(llama.api.types.llama_token_data) = .empty; // candidate array masked by the grammar, if there is one
         defer cand.deinit(a);
 
         var i: usize = 0;
@@ -515,14 +516,14 @@ pub const Sampler = struct {
             if (masked) {
                 cand.clearRetainingCapacity();
                 try cand.appendSlice(a, cur_p.data[0..cur_p.size]);
-                var arr: llama.impl.llama_c.llama_token_data_array = .{ .data = cand.items.ptr, .size = cand.items.len, .selected = -1, .sorted = false };
+                var arr: llama.api.types.llama_token_data_array = .{ .data = cand.items.ptr, .size = cand.items.len, .selected = -1, .sorted = false };
                 llama.sampler.core.llama_sampler_apply(self.grmr, &arr);
             }
 
             const P = struct {
                 masked: bool,
-                cand: []const llama.impl.llama_c.llama_token_data,
-                cur_p: *const llama.impl.llama_c.llama_token_data_array,
+                cand: []const llama.api.types.llama_token_data,
+                cur_p: *const llama.api.types.llama_token_data_array,
                 p_norm: f32 = 1.0,
 
                 // a candidate the grammar rejects carries no probability, whatever the target thinks
@@ -606,7 +607,7 @@ pub const Sampler = struct {
     /// draft.size()]`.
     ///
     /// Return: the accepted tokens, the allocator's.
-    pub fn sampleAndAcceptN(self: *Sampler, a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, draft: []const llama.impl.llama_c.llama_token, grammar_first: bool) ![]llama.impl.llama_c.llama_token {
+    pub fn sampleAndAcceptN(self: *Sampler, a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, draft: []const llama.api.types.llama_token, grammar_first: bool) ![]llama.api.types.llama_token {
         const idxs = try a.alloc(i32, draft.len + 1);
         defer a.free(idxs);
         for (idxs, 0..) |*x, i| x.* = @intCast(i);
@@ -633,7 +634,7 @@ pub const Sampler = struct {
     /// libc++'s `std::sort` when `do_sort` and not already sorted.
     ///
     /// Return: the sampler's own array, valid until the next sample.
-    pub fn getCandidates(self: *Sampler, do_sort: bool) *llama.impl.llama_c.llama_token_data_array {
+    pub fn getCandidates(self: *Sampler, do_sort: bool) *llama.api.types.llama_token_data_array {
         const t0 = self.tm();
         defer self.tmEnd(t0);
 
@@ -643,8 +644,8 @@ pub const Sampler = struct {
             // remember the selected token before sorting
             const id = res.data[@intCast(res.selected)].id;
 
-            stdlib.libcxx.sort(llama.impl.llama_c.llama_token_data, res.data[0..res.size], {}, struct {
-                fn gt(_: void, x: llama.impl.llama_c.llama_token_data, y: llama.impl.llama_c.llama_token_data) bool {
+            stdlib.libcxx.sort(llama.api.types.llama_token_data, res.data[0..res.size], {}, struct {
+                fn gt(_: void, x: llama.api.types.llama_token_data, y: llama.api.types.llama_token_data) bool {
                     return x.p > y.p;
                 }
             }.gt);
@@ -665,7 +666,7 @@ pub const Sampler = struct {
 
     /// Ports `common_sampler_last` (sampling.cpp:900 @1579b0254): the last
     /// accepted token.
-    pub fn last(self: *const Sampler) llama.impl.llama_c.llama_token {
+    pub fn last(self: *const Sampler) llama.api.types.llama_token {
         return self.prev.rat(0);
     }
 
@@ -692,7 +693,7 @@ pub const Sampler = struct {
     /// last `n` accepted tokens' text.
     ///
     /// Return: the text, the allocator's.
-    pub fn prevStr(self: *const Sampler, a: std.mem.Allocator, ctx_main: ?*llama.impl.llama_c.llama_context, n_in: i32) ![]u8 {
+    pub fn prevStr(self: *const Sampler, a: std.mem.Allocator, ctx_main: ?*llama.api.types.llama_context, n_in: i32) ![]u8 {
         const n = @min(n_in, @as(i32, @intCast(self.prev.size())));
 
         if (n <= 0) return a.alloc(u8, 0);
@@ -705,7 +706,7 @@ pub const Sampler = struct {
         while (i >= 0) : (i -= 1) {
             const id = self.prev.rat(@intCast(i));
 
-            assertC(id != llama.impl.llama_c.LLAMA_TOKEN_NULL, 917, "id != LLAMA_TOKEN_NULL && \"null token in the sampling history - should not happen\"");
+            assertC(id != llama.api.types.LLAMA_TOKEN_NULL, 917, "id != LLAMA_TOKEN_NULL && \"null token in the sampling history - should not happen\"");
 
             const piece = try mod.common.tokenToPiece(a, vocab, id, true);
             defer a.free(piece[0 .. piece.len + 1]);
@@ -725,7 +726,7 @@ pub const Sampler = struct {
 ///   grammar or a reasoning budget rules it out, as the C++ does.
 ///
 /// Return: the sampler, which the caller owns (`Sampler.destroy`).
-pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.Sampling) InitError!*Sampler {
+pub fn init(model: ?*const llama.api.types.llama_model, params: *mod.params.Sampling) InitError!*Sampler {
     if (!std.math.isFinite(params.penalty_repeat) or params.penalty_repeat <= 0.0 or !std.math.isFinite(1.0 / params.penalty_repeat)) {
         switch (mod.arg.throwStr("penalty_repeat must be finite and greater than 0")) {
             error.Throw => {},
@@ -764,11 +765,11 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
 
     lparams.no_perf = params.no_perf;
 
-    var grmr: ?*llama.impl.llama_c.llama_sampler = null;
-    var rbudget: ?*llama.impl.llama_c.llama_sampler = null;
+    var grmr: ?*llama.api.types.llama_sampler = null;
+    var rbudget: ?*llama.api.types.llama_sampler = null;
     const chain = llama.sampler.chain.chainInit(lparams);
 
-    var samplers: std.ArrayList(*llama.impl.llama_c.llama_sampler) = .empty;
+    var samplers: std.ArrayList(*llama.api.types.llama_sampler) = .empty;
 
     const grammar_str = params.grammar;
     if (std.mem.startsWith(u8, grammar_str, "%llguidance")) {
@@ -779,7 +780,7 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
         return error.Runtime;
     } else {
         var trigger_patterns: std.ArrayList([:0]const u8) = .empty;
-        var trigger_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var trigger_tokens: std.ArrayList(llama.api.types.llama_token) = .empty;
         for (params.grammar_triggers.items) |trigger| {
             switch (trigger.type) {
                 .word => {
@@ -833,7 +834,7 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
     }
 
     // Compute prefill tokens from the generation prompt
-    var prefill_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    var prefill_tokens: std.ArrayList(llama.api.types.llama_token) = .empty;
     if (params.generation_prompt.len != 0) {
         assertC(vocab != null, 285, "vocab != nullptr");
         const tokens = try mod.common.tokenize(arena, vocab, params.generation_prompt, false, true);
@@ -860,7 +861,7 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
 
     // reasoning budget sampler (skip when budget is unlimited unless a lazy grammar is active, which needs rbudget for thinking-block suppression)
     if (params.reasoning_budget_start.items.len != 0 and params.reasoning_budget_end.items.len != 0 and (params.grammar_lazy or params.reasoning_budget_tokens >= 0 or params.reasoning_control)) {
-        const ends = try arena.alloc([]const llama.impl.llama_c.llama_token, params.reasoning_budget_end.items.len);
+        const ends = try arena.alloc([]const llama.api.types.llama_token, params.reasoning_budget_end.items.len);
         for (params.reasoning_budget_end.items, ends) |e, *d| d.* = e.items;
         rbudget = try mod.reasoning_budget.init(vocab, &.{params.reasoning_budget_start.items}, ends, params.reasoning_budget_forced.items, if (params.reasoning_budget_tokens < 0) std.math.maxInt(i32) else params.reasoning_budget_tokens, .idle);
 
@@ -872,7 +873,7 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
 
     // logit bias: user biases + model suppress tokens (-INFINITY)
     {
-        var merged: std.ArrayList(llama.impl.llama_c.llama_logit_bias) = .empty;
+        var merged: std.ArrayList(llama.api.types.llama_logit_bias) = .empty;
         try merged.appendSlice(arena, params.logit_bias.items);
 
         var n_suppress: i32 = 0;
@@ -889,7 +890,7 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
         var use_adaptive_p = false; // see below
 
         for (params.samplers.items) |cnstr| {
-            const s: ?*llama.impl.llama_c.llama_sampler = switch (cnstr) {
+            const s: ?*llama.api.types.llama_sampler = switch (cnstr) {
                 .dry => blk: {
                     var c_breakers: std.ArrayList([*c]const u8) = .empty;
                     try c_breakers.ensureTotalCapacity(arena, params.dry_sequence_breakers.items.len);
@@ -963,7 +964,7 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
         .grmr = grmr,
         .rbudget = rbudget,
         .chain = chain.?,
-        .prev = try RingBuffer(llama.impl.llama_c.llama_token).init(std.heap.c_allocator, @intCast(@max(32, params.n_prev))),
+        .prev = try RingBuffer(llama.api.types.llama_token).init(std.heap.c_allocator, @intCast(@max(32, params.n_prev))),
         // mix it, the chain and the draft are seeded from this one too
         .rng = stdlib.libcxx.Mt19937.init(llama.sampler.chain.llama_sampler_get_seed(chain) ^ 0x9e3779b9),
     };
@@ -979,7 +980,7 @@ pub fn init(model: ?*const llama.impl.llama_c.llama_model, params: *mod.params.S
 /// - `sampling`: the parameters changed.
 /// - `vocab`: must not be null.
 /// - `tokens`: the strings tried.
-pub fn addPreservedTokens(a: std.mem.Allocator, sampling: *mod.params.Sampling, vocab: ?*const llama.impl.llama_c.llama_vocab, tokens: []const []const u8) !void {
+pub fn addPreservedTokens(a: std.mem.Allocator, sampling: *mod.params.Sampling, vocab: ?*const llama.api.types.llama_vocab, tokens: []const []const u8) !void {
     assertC(vocab != null, 1056, "vocab != nullptr");
     var tmp = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer tmp.deinit();
@@ -990,7 +991,7 @@ pub fn addPreservedTokens(a: std.mem.Allocator, sampling: *mod.params.Sampling, 
 }
 
 /// `std::set<llama_token>::insert` on the sorted list `preserved_tokens` is.
-fn setInsert(a: std.mem.Allocator, set: *std.ArrayList(llama.impl.llama_c.llama_token), tok: llama.impl.llama_c.llama_token) !void {
+fn setInsert(a: std.mem.Allocator, set: *std.ArrayList(llama.api.types.llama_token), tok: llama.api.types.llama_token) !void {
     var i: usize = 0;
     while (i < set.items.len) : (i += 1) {
         const t = set.items[i];
@@ -1013,7 +1014,7 @@ fn setInsert(a: std.mem.Allocator, set: *std.ArrayList(llama.impl.llama_c.llama_
 ///
 /// Return: `error.Runtime`, the text in `arg.what()`, where the C++ throws
 /// `std::runtime_error`.
-pub fn addGrammarTriggers(a: std.mem.Allocator, sampling: *mod.params.Sampling, vocab: ?*const llama.impl.llama_c.llama_vocab, triggers: []const mod.params.GrammarTrigger) !void {
+pub fn addGrammarTriggers(a: std.mem.Allocator, sampling: *mod.params.Sampling, vocab: ?*const llama.api.types.llama_vocab, triggers: []const mod.params.GrammarTrigger) !void {
     assertC(vocab != null, 1066, "vocab != nullptr");
     var tmp = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer tmp.deinit();
@@ -1023,7 +1024,7 @@ pub fn addGrammarTriggers(a: std.mem.Allocator, sampling: *mod.params.Sampling, 
             const ids = try mod.common.tokenize(tmp.allocator(), vocab, word, false, true);
             if (ids.len == 1) {
                 const token = ids[0];
-                if (std.mem.indexOfScalar(llama.impl.llama_c.llama_token, sampling.preserved_tokens.items, token) == null) {
+                if (std.mem.indexOfScalar(llama.api.types.llama_token, sampling.preserved_tokens.items, token) == null) {
                     const msg = try std.mem.concat(tmp.allocator(), u8, &.{ "Grammar trigger word should be marked as preserved token: ", word });
                     switch (mod.arg.throwStr(msg)) {
                         error.Throw => {},

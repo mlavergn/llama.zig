@@ -11,6 +11,7 @@ const llama = @import("llama");
 const stdlib = @import("stdlib");
 const builtin = @import("builtin");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 /// Ports `print_usage` (tokenize.cpp:20 @1579b0254).
 fn printUsage(argv: []const [:0]const u8) void {
@@ -61,7 +62,7 @@ fn writeUtf8ToStdout(a: std.mem.Allocator, str: [:0]const u8, invalid_utf8: *boo
                 tools_common.io.printf(">", .{});
                 return;
             }
-            _ = llama.impl.llama_c.ggml_abort("tokenize.cpp", 78, "MultiByteToWideChar() failed in an unexpected way.");
+            _ = ggml.runtime.ggml_abort("tokenize.cpp", 78, "MultiByteToWideChar() failed in an unexpected way.");
         }
         const wstr = try a.alloc(u16, @intCast(n + 1));
         _ = win.MultiByteToWideChar(CP_UTF8, 0, str.ptr, @intCast(str.len), wstr.ptr, n);

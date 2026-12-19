@@ -16,6 +16,11 @@
 const std = @import("std");
 const llama = @import("llama");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 extern fn slru_ref_new(n_layer: c_int, n_expert: c_int, n_slots: c_int) ?*anyopaque;
 extern fn slru_ref_free(p: ?*anyopaque) void;
 extern fn slru_ref_set_map(p: ?*anyopaque, il: c_int, data: [*]i32) void;

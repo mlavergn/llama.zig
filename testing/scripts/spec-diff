@@ -427,7 +427,7 @@ def main():
     prefix = os.environ.get("SPEC_DIFF_PREFIX") or "zig-out"
     bindir = f"{prefix}/spec-diff"
     if not os.environ.get("SPEC_DIFF_NOBUILD"):
-        run(["zig", "build", "spec-diff", "--release=fast", "-p", prefix], "could not build the harnesses (zig build spec-diff)")
+        run(["testing/scripts/sync-build", "spec-diff", "--release=fast", "-p", prefix], "could not build the harnesses (testing/scripts/sync-build spec-diff)")
     for p in [f"{bindir}/spec_ref", f"{bindir}/spec_diff", f"{bindir}/spec_fixtures", Q]:
         if not os.path.exists(p):
             print(f"FAIL: missing {p}", file=sys.stderr)

@@ -14,6 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_granite_swa`'s `load_arch_hparams` (models/granite-swa.cpp:5 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -110,7 +111,7 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
         layer.ffn_norm = try self.createTensor(.{ .tensor = .ffn_norm, .suffix = "weight", .bid = i }, &.{l.n_embd}, 0, exc);
 
         const rope_dup: u32 = if (i != 0) dup else 0;
-        if (hp.rope_scaling_type_train == llama.impl.llama_c.LLAMA_ROPE_SCALING_TYPE_LONGROPE) {
+        if (hp.rope_scaling_type_train == llama.api.types.LLAMA_ROPE_SCALING_TYPE_LONGROPE) {
             layer.rope_long = try self.createTensor(.{ .tensor = .rope_factors_long, .suffix = "weight", .bid = i }, &.{@divTrunc(l.n_rot, 2)}, nr | rope_dup, exc);
             layer.rope_short = try self.createTensor(.{ .tensor = .rope_factors_short, .suffix = "weight", .bid = i }, &.{@divTrunc(l.n_rot, 2)}, nr | rope_dup, exc);
         } else {
@@ -176,7 +177,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/granite-swa.cpp", 135, "n_embd_head == hparams.n_embd_head_k()");
     llama.impl.assert(n_embd_head == b.n_rot, "models/granite-swa.cpp", 136, "n_embd_head == n_rot");
 
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
     // The positions, built only if RoPE is enabled.
     const inp_pos = b.buildInpPos();
@@ -192,8 +193,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         const deepstack_emb_idx = hp.deepstack_mapping_arr[@intCast(il)];
         if (il > 0 and deepstack_emb_idx >= 0) {
             const t_inp_embd = b.res.t_inp_embd.?;
-            const ds: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_2d(ctx, t_inp_embd, b.n_embd, b.n_tokens, t_inp_embd.nb[1], @as(usize, @intCast(@as(i64, deepstack_emb_idx) * b.n_embd)) * @sizeOf(f32));
-            inpL = llama.impl.llama_c.ggml_add(ctx, inpL, ds);
+            const ds: *ggml.types.ggml_tensor = ggml.ops.ggml_view_2d(ctx, t_inp_embd, b.n_embd, b.n_tokens, t_inp_embd.nb[1], @as(usize, @intCast(@as(i64, deepstack_emb_idx) * b.n_embd)) * @sizeOf(f32));
+            inpL = ggml.ops.ggml_add(ctx, inpL, ds);
             b.cb(inpL, "deepstack_in", il);
         }
 
@@ -209,8 +210,8 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         cur = buildAttentionLayer(b, cur, inp_pos, inp_attn, model, n_embd_head, il);
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
         // The feed-forward network.
         cur = buildLayerFfn(b, cur, inpSA, model, il);
@@ -229,7 +230,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     cur = b.buildLoraMm(model.output.?, cur);
 
     // Granite scales the logits.
-    cur = llama.impl.llama_c.ggml_scale(ctx, cur, 1.0 / hp.f_logit_scale);
+    cur = ggml.ops.ggml_scale(ctx, cur, 1.0 / hp.f_logit_scale);
     b.cb(cur, "result_output", -1);
     b.res.t_logits = cur;
 }
@@ -238,13 +239,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 /// (models/granite-swa.cpp:207 @1579b0254).
 fn buildAttentionLayer(
     b: *const llama.graph.Builder,
-    cur_: *llama.impl.llama_c.ggml_tensor,
-    inp_pos: *llama.impl.llama_c.ggml_tensor,
+    cur_: *ggml.types.ggml_tensor,
+    inp_pos: *ggml.types.ggml_tensor,
     inp_attn: *llama.graph.InpAttnKvIswa,
     model: *const llama.model.Model,
     n_embd_head: i64,
     il: c_int,
-) *llama.impl.llama_c.ggml_tensor {
+) *ggml.types.ggml_tensor {
     const hp = b.hparams;
     const layer = &model.layers[@intCast(il)];
 
@@ -270,7 +271,7 @@ fn buildAttentionLayer(
 
 /// Ports `llama_model_granite_swa`'s `graph`'s `build_layer_ffn`
 /// (models/granite-swa.cpp:234 @1579b0254).
-fn buildLayerFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_tensor, inpSA: *llama.impl.llama_c.ggml_tensor, model: *const llama.model.Model, il: c_int) *llama.impl.llama_c.ggml_tensor {
+fn buildLayerFfn(b: *const llama.graph.Builder, cur_: *ggml.types.ggml_tensor, inpSA: *ggml.types.ggml_tensor, model: *const llama.model.Model, il: c_int) *ggml.types.ggml_tensor {
     const ctx = b.ctx0;
     const hp = b.hparams;
     const layer = &model.layers[@intCast(il)];
@@ -278,9 +279,9 @@ fn buildLayerFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_t
 
     // Granite scales the residual.
     if (hp.f_residual_scale != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_residual_scale);
+        cur = ggml.ops.ggml_scale(ctx, cur, hp.f_residual_scale);
     }
-    const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+    const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
     b.cb(ffn_inp, "ffn_inp", il);
 
     if (layer.ffn_gate_inp == null) {
@@ -315,7 +316,7 @@ fn buildLayerFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_t
             const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, null, null, layer.ffn_down_shexp, null, null, .swiglu, .seq, il);
             b.cb(ffn_shexp, "ffn_shexp", il);
 
-            cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
+            cur = ggml.ops.ggml_add(ctx, moe_out, ffn_shexp);
             b.cb(cur, "ffn_out", il);
         } else {
             cur = moe_out;
@@ -324,9 +325,9 @@ fn buildLayerFfn(b: *const llama.graph.Builder, cur_: *llama.impl.llama_c.ggml_t
 
     // Granite scales the residual.
     if (hp.f_residual_scale != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_residual_scale);
+        cur = ggml.ops.ggml_scale(ctx, cur, hp.f_residual_scale);
     }
-    cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+    cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
     b.cb(cur, "ffn_out", il);
 
     cur = b.buildCvec(cur, il);

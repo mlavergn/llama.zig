@@ -15,6 +15,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_cohere2moe`'s `load_arch_hparams` (models/cohere2moe.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -219,7 +220,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
     const cohere2moe_norm_type: llama.graph.NormType = if (hp.f_norm_rms_eps == 0.0) .norm else .rms;
     const f_logit_scale = hp.f_logit_scale;
-    var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+    var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
     const inp_pos = b.buildInpPos();
 
     const inp_attn = b.buildAttnInpKvIswa();
@@ -253,9 +254,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         }
 
         if (il == b.n_layer - 1 and b.cropBeforeNextn(inp_out_ids)) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
-            ffn_inp = llama.impl.llama_c.ggml_get_rows(ctx, ffn_inp, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
+            ffn_inp = ggml.ops.ggml_get_rows(ctx, ffn_inp, inp_out_ids);
         }
 
         const attn_out = cur;
@@ -285,14 +286,14 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 const ffn_shexp = b.buildFfn(ffn_inp, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
                 b.cb(ffn_shexp, "ffn_shexp", il);
 
-                cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_shexp);
-                cur = llama.impl.llama_c.ggml_scale(ctx, cur, 0.5);
+                cur = ggml.ops.ggml_add(ctx, cur, ffn_shexp);
+                cur = ggml.ops.ggml_scale(ctx, cur, 0.5);
                 b.cb(cur, "ffn_out", il);
             }
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, attn_out);
+        cur = ggml.ops.ggml_add(ctx, cur, inpL);
+        cur = ggml.ops.ggml_add(ctx, cur, attn_out);
 
         cur = b.buildCvec(cur, il);
         b.cb(cur, "l_out", il);
@@ -307,7 +308,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     b.res.t_h_nextn = cur;
 
     if (b.cropAfterNextn(inp_out_ids)) {
-        cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+        cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
     }
 
     b.cb(cur, "result_norm", -1);
@@ -316,7 +317,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     cur = b.buildLoraMm(model.output.?, cur);
 
     if (f_logit_scale != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, f_logit_scale);
+        cur = ggml.ops.ggml_scale(ctx, cur, f_logit_scale);
     }
 
     b.cb(cur, "result_output", -1);
@@ -348,19 +349,19 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const inp = std.heap.c_allocator.create(llama.graph.InpEmbdH) catch llama.impl.abort("models/cohere2moe.cpp", 296, "out of memory");
     inp.* = .{ .n_embd = hp.nEmbdInp(), .n_embd_state = hp.n_embd };
 
-    inp.tokens = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, b.n_tokens);
-    llama.impl.llama_c.ggml_set_input(inp.tokens);
+    inp.tokens = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, b.n_tokens);
+    ggml.ops.ggml_set_input(inp.tokens.?);
 
-    inp.embd = llama.impl.llama_c.ggml_new_tensor_2d(ctx, llama.impl.llama_c.GGML_TYPE_F32, hp.nEmbdInp(), b.n_tokens);
-    llama.impl.llama_c.ggml_set_input(inp.embd);
+    inp.embd = ggml.context.ggml_new_tensor_2d(ctx, ggml.types.GGML_TYPE_F32, hp.nEmbdInp(), b.n_tokens);
+    ggml.ops.ggml_set_input(inp.embd.?);
 
     // The C++'s TODO: make this static with `ggml_build_forward_select`,
     // as `build_inp_embd` does.
-    var tok_embd: *llama.impl.llama_c.ggml_tensor = undefined;
+    var tok_embd: *ggml.types.ggml_tensor = undefined;
     b.ubatch.assertEmbdOrToken("models/cohere2moe.cpp", 307);
     if (b.ubatch.token != null) {
         const tok_embd_w = layer.nextn.embed_tokens orelse model.tok_embd.?;
-        tok_embd = llama.impl.llama_c.ggml_get_rows(ctx, tok_embd_w, inp.tokens);
+        tok_embd = ggml.ops.ggml_get_rows(ctx, tok_embd_w, inp.tokens.?);
     } else {
         tok_embd = inp.embd.?;
     }
@@ -382,7 +383,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     const e_norm = b.buildNorm(tok_embd, layer.nextn.enorm, null, cohere2moe_norm_type, il);
     b.cb(e_norm, "mtp_enorm", il);
 
-    const concat: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_concat(ctx, e_norm, h_norm, 0);
+    const concat: *ggml.types.ggml_tensor = ggml.ops.ggml_concat(ctx, e_norm, h_norm, 0);
     b.cb(concat, "mtp_concat", il);
 
     var cur = b.buildLoraMm(layer.nextn.eh_proj.?, concat);
@@ -429,13 +430,13 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
         const ffn_shexp = b.buildFfn(ffn_inp, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
         b.cb(ffn_shexp, "mtp_ffn_shexp", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_shexp);
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, 0.5);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_shexp);
+        cur = ggml.ops.ggml_scale(ctx, cur, 0.5);
         b.cb(cur, "mtp_ffn_out", il);
     }
 
-    cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
-    cur = llama.impl.llama_c.ggml_add(ctx, cur, attn_out);
+    cur = ggml.ops.ggml_add(ctx, cur, inpL);
+    cur = ggml.ops.ggml_add(ctx, cur, attn_out);
     b.cb(cur, "mtp_post_ffn", il);
 
     const head_norm_w = layer.nextn.shared_head_norm orelse model.output_norm;
@@ -445,7 +446,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     b.cb(cur, "h_nextn", -1);
     b.res.t_h_nextn = cur;
 
-    cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+    cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
     b.cb(cur, "mtp_shared_head_norm", -1);
 
     const head_w = layer.nextn.shared_head_head orelse model.output;
@@ -453,7 +454,7 @@ fn buildGraphMtp(model: *const llama.model.Model, b: *const llama.graph.Builder)
     cur = b.buildLoraMm(head_w.?, cur);
 
     if (hp.f_logit_scale != 0.0) {
-        cur = llama.impl.llama_c.ggml_scale(ctx, cur, hp.f_logit_scale);
+        cur = ggml.ops.ggml_scale(ctx, cur, hp.f_logit_scale);
     }
 
     b.cb(cur, "result_output", -1);

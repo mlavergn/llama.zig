@@ -35,8 +35,8 @@ const Fmt = enum { iq4_nl, mxfp4 };
 
 inline fn table(comptime fmt: Fmt) ggml.cpu.quants.arch.neon.i8x16 {
     return switch (fmt) {
-        .iq4_nl => @bitCast(@as(@Vector(16, i8), ggml.impl.ggml_c.kvalues_iq4nl[0..16].*)),
-        .mxfp4 => @bitCast(@as(@Vector(16, i8), ggml.impl.ggml_c.kvalues_mxfp4[0..16].*)),
+        .iq4_nl => @bitCast(@as(@Vector(16, i8), ggml.quants.tables.kvalues_iq4nl[0..16].*)),
+        .mxfp4 => @bitCast(@as(@Vector(16, i8), ggml.quants.tables.kvalues_mxfp4[0..16].*)),
     };
 }
 
@@ -78,7 +78,7 @@ fn gemv(comptime fmt: Fmt, comptime BlockX: type, n: c_int, s: [*]f32, bs: usize
     while (x < @divTrunc(nc, ncols_interleaved)) : (x += 1) {
         const b_ptr: [*]const BlockX =
             @as([*]const BlockX, @ptrCast(@alignCast(vx))) + @as(usize, @intCast(x * nb));
-        const a_ptr: [*]const ggml.impl.ggml_c.block_q8_0 = @ptrCast(@alignCast(vy));
+        const a_ptr: [*]const ggml.quants.blocks.Q8_0 = @ptrCast(@alignCast(vy));
 
         var sumf: ggml.cpu.quants.arch.neon.f32x4 = @splat(0);
         var l: usize = 0;

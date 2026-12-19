@@ -1,0 +1,107 @@
+#!/bin/bash
+# The port as a consumer fetches it: `git archive` of a revision (no
+# submodule, no llama.cpp.zmake, nothing outside `.paths` that git tracks
+# but the build must not need), served as a `file://` tarball to a scratch
+# package that takes it as a URL dependency, as zigllm would. It then
+#
+#   - builds `llama`, `ggml` and `llama-server-core` and runs a completion
+#     in-process on the host (testing/harness/server_core_test.zig, which
+#     writes its own tiny model);
+#   - compiles the same for x86_64-linux, aarch64-linux and x86_64-windows,
+#     the x86 ones at `x86_64_v3` as a consumer must (AGENTS.md, scope);
+#   - builds `llama-server` and the tools with the web UI (`-Dui`, npm) from
+#     the fetched, read-only package, from a directory that is not its root.
+#
+# The fetched package has no llama.cpp/ and no llama.cpp.zmake/, so this is
+# also the guard that the port's build reads neither.
+#
+# Every dependency of the port must be fetchable: a `.path` dependency
+# outside the package (zigjinja's `../zigjinja`) fails here, as it would for
+# any consumer.
+#
+# Usage: testing/scripts/check-fetchable [<rev>]   (default HEAD)
+#   CHECK_FETCHABLE_TARGETS="x86_64-linux-gnu ..."   the compile-only targets
+#   CHECK_FETCHABLE_UI=0                            skip the -Dui server build
+#   CHECK_FETCHABLE_ARGS="-Dvulkan"                 options for the host build,
+#                                                   forwarded to the port (on the
+#                                                   GB10: CUDA is on by default)
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+rev="${1:-HEAD}"
+targets="${CHECK_FETCHABLE_TARGETS:-x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+fail() { echo "check-fetchable: FAIL: $*" >&2; exit 1; }
+
+# No prefix directory: a `file://` tarball's top level is the package root.
+git -C "$ROOT" archive --format=tar.gz -o "$tmp/llamazig.tar.gz" "$rev" \
+    || fail "git archive $rev"
+mkdir -p "$tmp/consumer"
+cd "$tmp/consumer" || exit 2
+url="file://$tmp/llamazig.tar.gz"
+hash="$(zig fetch "$url" 2>"$tmp/fetch.err" | tail -1)"
+[ -n "$hash" ] || { cat "$tmp/fetch.err" >&2; fail "zig fetch $url"; }
+
+cp "$ROOT/testing/harness/server_core_test.zig" core_test.zig
+cat > build.zig <<'EOF'
+const std = @import("std");
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const dep = b.dependency("llamazig", .{
+        .target = target,
+        .optimize = optimize,
+        .vulkan = b.option(bool, "vulkan", "Build the port's Vulkan backend"),
+        .cuda = b.option(bool, "cuda", "Build the port's CUDA backend"),
+    });
+    const mod = b.createModule(.{ .root_source_file = b.path("core_test.zig"), .target = target, .optimize = optimize, .link_libc = true });
+    mod.addImport("llama_server", dep.module("llama-server-core"));
+    mod.addImport("llama", dep.module("llama"));
+    mod.addImport("ggml", dep.module("ggml"));
+    // ggml's kernels call LLVM's intrinsics by name (src/ggml/module.zig).
+    const run = b.addRunArtifact(b.addTest(.{ .root_module = mod, .use_llvm = true }));
+    run.skip_foreign_checks = true;
+    b.step("test", "The consumer's test").dependOn(&run.step);
+}
+EOF
+manifest() {
+    cat > build.zig.zon <<EOF
+.{
+    .name = .consumer,
+    .version = "0.0.0",
+    .fingerprint = $1,
+    .minimum_zig_version = "0.17.1",
+    .paths = .{""},
+    .dependencies = .{ .llamazig = .{ .url = "$url", .hash = "$hash" } },
+}
+EOF
+}
+# A new package's fingerprint is Zig's to choose: ask for it.
+manifest 0x1
+fp="$(zig build -l 2>&1 | grep -o 'use this value: 0x[0-9a-f]*' | head -1 | sed 's/.*: //')"
+[ -n "$fp" ] || fail "no fingerprint for the scratch package"
+manifest "$fp"
+
+zig build test ${CHECK_FETCHABLE_ARGS:-} --summary all > "$tmp/host.log" 2>&1 \
+    || { tail -20 "$tmp/host.log" >&2; fail "host build and completion"; }
+grep -q 'tests passed' "$tmp/host.log" || { tail -5 "$tmp/host.log" >&2; fail "host: no tests ran"; }
+echo "ok: host: llama, ggml, llama-server-core built from $rev and a completion run"
+
+for t in $targets; do
+    cpu=(); case "$t" in x86_64-*) cpu=(-Dcpu=x86_64_v3) ;; esac
+    zig build test -Dtarget="$t" "${cpu[@]+"${cpu[@]}"}" --summary all > "$tmp/$t.log" 2>&1 \
+        || { tail -20 "$tmp/$t.log" >&2; fail "$t"; }
+    echo "ok: $t: compiled"
+done
+
+if [ "${CHECK_FETCHABLE_UI:-1}" != 0 ]; then
+    pkg="$(ls -d "$tmp/consumer/zig-pkg/llamazig-"* 2>/dev/null | head -1)"
+    [ -n "$pkg" ] || fail "the fetched package is not under zig-pkg/"
+    # From the scratch directory, so the build root is not the working directory.
+    zig build --build-file "$pkg/build.zig" tools -Dui --release=fast --prefix "$tmp/out" --summary all > "$tmp/ui.log" 2>&1 \
+        || { tail -20 "$tmp/ui.log" >&2; fail "llama-server and the tools with -Dui"; }
+    [ -x "$tmp/out/bin/llama-server" ] || fail "no llama-server installed"
+    echo "ok: llama-server and the tools with the web UI, from the fetched package"
+fi
+echo "check-fetchable: PASS ($rev)"

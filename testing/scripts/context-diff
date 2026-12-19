@@ -5,7 +5,7 @@
 # libllama swaps once, at llama.h, so until then
 # nothing downstream can see the ported context, batch splitter, memory
 # modules or graph. This loads one Qwen3.5 model through the C++ in
-# libllama-ref.a and through the port, runs the same decode script through
+# llama-ref.o and through the port, runs the same decode script through
 # llama.h and through the port's api functions of the same names, and
 # compares the two transcripts: everything logged, every graph node computed
 # (op, shape, strides, op_params, sources and a hash of its data), every
@@ -14,14 +14,14 @@
 # Usage: testing/scripts/context-diff [model.gguf] [--quick] [--case substring]
 #   [--model moe-cache|host-experts|...] [--hadamard|--hadamard-tied]
 #   [--section-order zyxt] [--target model.gguf]   (see testing/harness/context_diff.zig)
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast
 #   The model defaults to the first Qwen3.5 model in the repository root.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-for lib in zig-out/lib/libllama-ref.a zig-out/lib/libggml.a; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
+for lib in zig-out/lib/llama-ref.o; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 done
 
 model=""
@@ -41,14 +41,12 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# The system libraries the harness links beside libggml.a: the Metal
+# The system libraries the harness links beside the reference: the Metal
 # frameworks on macOS, the CUDA libraries on Linux (testing/scripts/platform-libs).
 . testing/scripts/platform-libs
 platform_libs exe
+ggml_module "$tmp"
 
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 zig cc -mcpu=baseline -c testing/harness/proxy_dev.c -o "$tmp/proxy_dev.o" -O2 \
     -I llama.cpp/ggml/include -I llama.cpp/ggml/src 2>"$tmp/perr" \
@@ -59,9 +57,9 @@ zig c++ -mcpu=baseline -c testing/harness/context_ref.cpp -o "$tmp/context_ref.o
     || { echo "FAIL: cannot compile testing/harness/context_ref.cpp" >&2; head -20 "$tmp/cerr" >&2; exit 1; }
 
 zig build-exe -mcpu baseline -femit-bin="$tmp/context_diff" -Ofast -lc \
-    --dep llama -Mroot=testing/harness/context_diff.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
-    "$tmp/proxy_dev.o" "$tmp/context_ref.o" zig-out/lib/libllama-ref.a zig-out/lib/libggml.a -lc++ \
+    --dep llama --dep ggml -Mroot=testing/harness/context_diff.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
+    "$tmp/proxy_dev.o" "$tmp/context_ref.o" zig-out/lib/llama-ref.o -lc++ \
     "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 

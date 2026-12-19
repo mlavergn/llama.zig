@@ -6,7 +6,7 @@
  * Both registries live in one process -- the port's through
  * `ggml_backend_cuda_reg`, the reference's through `ref_ggml_backend_cuda_reg`
  * (upstream's objects with their `ggml-cuda.h` exports renamed, in
- * `libggml-cuda-ref.a`) -- and every answer is printed once per side as
+ * `ggml-cuda-ref.o`) -- and every answer is printed once per side as
  * `<side> <question> = <answer>`. The script strips the side and diffs.
  *
  * Why `cuda-ops-diff` and `cuda-node-diff` are not enough: they run graphs,

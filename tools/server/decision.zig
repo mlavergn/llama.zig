@@ -39,6 +39,7 @@ const builtin = @import("builtin");
 const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 /// `llama-ext.h`'s `llama_pool_span_type` (llama-ext.h:140 @1579b0254),
 /// as the `int32_t` values `server_task::decision::span_types` holds.
@@ -95,7 +96,7 @@ pub const Question = struct {
 };
 
 /// Ports `decision_meta_str` (server-decision.cpp:29 @1579b0254).
-fn metaStr(a: std.mem.Allocator, model: ?*const llama.impl.llama_c.llama_model, key: []const u8) common_chat.exception.Error![]u8 {
+fn metaStr(a: std.mem.Allocator, model: ?*const llama.api.types.llama_model, key: []const u8) common_chat.exception.Error![]u8 {
     var buf: [256]u8 = undefined;
     const kz = try a.dupeSentinel(u8, key, 0);
     defer a.free(kz);
@@ -116,7 +117,7 @@ pub const DecisionContext = struct {
 
     type: tools_common.common.DecisionType = .none,
 
-    vocab: ?*const llama.impl.llama_c.llama_vocab = null,
+    vocab: ?*const llama.api.types.llama_vocab = null,
     tmpl: ?*common_chat.template.Template = null, // the "systemone" template
 
     temperatures: std.StringArrayHashMapUnmanaged(f32) = .empty, // "<type>" or "<type>.<n_options bucket>"
@@ -129,12 +130,12 @@ pub const DecisionContext = struct {
     canonical_legend: bool = false, // non-string score descriptions are returned as canonical JSON text
 
     // OPENJEV, LEV, NIMBLE, PPLX_DECIDER, VLLM_D3, H2O_LIGHTNING
-    labels: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    labels: std.ArrayList(llama.api.types.llama_token) = .empty,
     label_texts: std.ArrayList([]u8) = .empty, // only if the label of an option is given to the template
 
     // LAYA, KEV
-    token_marker: llama.impl.llama_c.llama_token = mod.common.token_null,
-    token_sep: llama.impl.llama_c.llama_token = mod.common.token_null,
+    token_marker: llama.api.types.llama_token = mod.common.token_null,
+    token_sep: llama.api.types.llama_token = mod.common.token_null,
     text_marker: []u8 = &.{},
     max_head_tokens: usize = 0, // question + options
     max_option_tokens: usize = 48,
@@ -165,7 +166,7 @@ pub const DecisionContext = struct {
 
     /// Ports `init` (server-decision.cpp:39 @1579b0254): read the
     /// "<arch>.decision.*" metadata, type stays NONE if the model has none.
-    pub fn init(self: *DecisionContext, gpa: std.mem.Allocator, model: ?*const llama.impl.llama_c.llama_model) common_chat.exception.Error!void {
+    pub fn init(self: *DecisionContext, gpa: std.mem.Allocator, model: ?*const llama.api.types.llama_model) common_chat.exception.Error!void {
         self.deinit(); // the model can be reloaded
         self.gpa = gpa;
         errdefer self.deinit();
@@ -345,7 +346,7 @@ pub const DecisionContext = struct {
                 self.noul_true_first = true;
                 if (model_type != .lfm2_d1) {
                     // the texts of the special tokens are broken in the input
-                    try self.initQuotedSpellings(llama.impl.llama_c.LLAMA_TOKEN_ATTR_CONTROL, 2);
+                    try self.initQuotedSpellings(llama.api.types.LLAMA_TOKEN_ATTR_CONTROL, 2);
                 }
             },
             .lfm2_d1_omni => {
@@ -361,7 +362,7 @@ pub const DecisionContext = struct {
                 while (decisionLabel(model, li)) |label| : (li += 1) {
                     const text = std.mem.span(label);
                     const toks = try mod.common.tokenize(ar, self.vocab, text, false, false);
-                    if (toks.len != 1 or std.mem.indexOfScalar(llama.impl.llama_c.llama_token, self.labels.items, toks[0]) != null) {
+                    if (toks.len != 1 or std.mem.indexOfScalar(llama.api.types.llama_token, self.labels.items, toks[0]) != null) {
                         return common_chat.exception.throw(error.RuntimeError, "decision label \"{s}\" is not a single distinct token", .{text});
                     }
                     try self.labels.append(gpa, toks[0]);
@@ -375,7 +376,7 @@ pub const DecisionContext = struct {
                     return common_chat.exception.throw(error.RuntimeError, "decision model has no labels", .{});
                 }
                 // the texts of the control and user-defined tokens are quoted in the input, so that they stay text
-                try self.initQuotedSpellings(llama.impl.llama_c.LLAMA_TOKEN_ATTR_CONTROL | llama.impl.llama_c.LLAMA_TOKEN_ATTR_USER_DEFINED, 1);
+                try self.initQuotedSpellings(llama.api.types.LLAMA_TOKEN_ATTR_CONTROL | llama.api.types.LLAMA_TOKEN_ATTR_USER_DEFINED, 1);
                 self.n_options_max = self.labels.items.len;
                 self.noul_true_first = true;
             },
@@ -404,7 +405,7 @@ pub const DecisionContext = struct {
     fn initQuotedSpellings(self: *DecisionContext, attrs: u32, min_size: usize) common_chat.exception.Error!void {
         const gpa = self.gpa;
         const n_tokens = llama.api.vocab.llama_vocab_n_tokens(self.vocab);
-        var id: llama.impl.llama_c.llama_token = 0;
+        var id: llama.api.types.llama_token = 0;
         while (id < n_tokens) : (id += 1) {
             if ((@as(u32, @bitCast(@as(i32, @intCast(llama.api.vocab.llama_vocab_get_attr(self.vocab, id))))) & attrs) != 0) {
                 const text = std.mem.span(llama.api.vocab.llama_vocab_get_text(self.vocab, id));
@@ -754,15 +755,15 @@ pub const DecisionContext = struct {
     ///
     /// Parameters:
     /// - `texts`, `groups`: appended to, owned by `a`.
-    fn d1Labels(self: *const DecisionContext, a: std.mem.Allocator, question: *const Question, texts: *std.ArrayList([]const u8), groups: *std.ArrayList([]const llama.impl.llama_c.llama_token)) common_chat.exception.Error!void {
+    fn d1Labels(self: *const DecisionContext, a: std.mem.Allocator, question: *const Question, texts: *std.ArrayList([]const u8), groups: *std.ArrayList([]const llama.api.types.llama_token)) common_chat.exception.Error!void {
         const n_options = question.options.len;
 
         const Single = struct {
-            fn tokens(ctx: *const DecisionContext, ar: std.mem.Allocator, forms: []const []const u8) common_chat.exception.Error![]const llama.impl.llama_c.llama_token {
-                var out: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+            fn tokens(ctx: *const DecisionContext, ar: std.mem.Allocator, forms: []const []const u8) common_chat.exception.Error![]const llama.api.types.llama_token {
+                var out: std.ArrayList(llama.api.types.llama_token) = .empty;
                 for (forms) |form| {
                     const toks = try mod.common.tokenize(ar, ctx.vocab, form, false, false);
-                    if (toks.len == 1 and std.mem.indexOfScalar(llama.impl.llama_c.llama_token, out.items, toks[0]) == null) {
+                    if (toks.len == 1 and std.mem.indexOfScalar(llama.api.types.llama_token, out.items, toks[0]) == null) {
                         try out.append(ar, toks[0]);
                     }
                 }
@@ -823,21 +824,21 @@ pub const DecisionContext = struct {
             while (y <= 'Z') : (y += 1) try pool.append(a, try a.dupe(u8, &.{ x, y }));
         }
 
-        var used: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var used: std.ArrayList(llama.api.types.llama_token) = .empty;
         const Take = struct {
             ctx: *const DecisionContext,
             ar: std.mem.Allocator,
-            used: *std.ArrayList(llama.impl.llama_c.llama_token),
+            used: *std.ArrayList(llama.api.types.llama_token),
             texts: *std.ArrayList([]const u8),
-            groups: *std.ArrayList([]const llama.impl.llama_c.llama_token),
+            groups: *std.ArrayList([]const llama.api.types.llama_token),
 
             fn run(t: @This(), code: []const u8) common_chat.exception.Error!bool {
                 const toks = try mod.common.tokenize(t.ar, t.ctx.vocab, code, false, false);
-                if (toks.len != 1 or std.mem.indexOfScalar(llama.impl.llama_c.llama_token, t.used.items, toks[0]) != null) {
+                if (toks.len != 1 or std.mem.indexOfScalar(llama.api.types.llama_token, t.used.items, toks[0]) != null) {
                     return false;
                 }
                 try t.used.append(t.ar, toks[0]);
-                var group: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+                var group: std.ArrayList(llama.api.types.llama_token) = .empty;
                 try group.append(t.ar, toks[0]);
                 const spaced = try std.mem.concat(t.ar, u8, &.{ " ", code });
                 for (try Single.tokens(t.ctx, t.ar, &.{spaced})) |tok| {
@@ -868,7 +869,7 @@ pub const DecisionContext = struct {
         const n_options = question.options.len;
 
         var d1_texts: std.ArrayList([]const u8) = .empty;
-        var d1_groups: std.ArrayList([]const llama.impl.llama_c.llama_token) = .empty;
+        var d1_groups: std.ArrayList([]const llama.api.types.llama_token) = .empty;
         if (self.type == .lfm2_d1 or self.type == .lfm3_d1 or self.type == .lfm3_d1_omni) {
             try self.d1Labels(a, question, &d1_texts, &d1_groups);
         }
@@ -1102,7 +1103,7 @@ pub const DecisionContext = struct {
     }
 
     /// `text_of` of `h2o_cut_state`: `json::parse(json::make(out).dump_safe())`.
-    fn pieceText(self: *const DecisionContext, a: std.mem.Allocator, tokens: []const llama.impl.llama_c.llama_token) common_chat.exception.Error![]const u8 {
+    fn pieceText(self: *const DecisionContext, a: std.mem.Allocator, tokens: []const llama.api.types.llama_token) common_chat.exception.Error![]const u8 {
         var out: std.ArrayList(u8) = .empty;
         for (tokens) |tok| {
             try out.appendSlice(a, try tools_common.common.tokenToPiece(a, self.vocab, tok, true));
@@ -1262,7 +1263,7 @@ pub const DecisionContext = struct {
         }
         if (self.type == .lfm2_d1 or self.type == .lfm3_d1 or self.type == .lfm3_d1_omni) {
             var texts: std.ArrayList([]const u8) = .empty;
-            var groups: std.ArrayList([]const llama.impl.llama_c.llama_token) = .empty;
+            var groups: std.ArrayList([]const llama.api.types.llama_token) = .empty;
             try self.d1Labels(a, question, &texts, &groups);
             for (groups.items) |group| {
                 try task.decision.labels.appendSlice(gpa, group);
@@ -1286,7 +1287,7 @@ pub const DecisionContext = struct {
             }
         }
 
-        var tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .fromOwnedSlice(try mod.common.tokenize(a, self.vocab, prompt, false, true));
+        var tokens: std.ArrayList(llama.api.types.llama_token) = .fromOwnedSlice(try mod.common.tokenize(a, self.vocab, prompt, false, true));
         if (self.type == .laya) {
             try self.fillTaskLaya(a, gpa, &tokens, question, task);
         }
@@ -1312,7 +1313,7 @@ pub const DecisionContext = struct {
     /// prompt is `[cls] question [sep] ([marker] option)* [sep] state [sep]`;
     /// options and question are cut to fit max_head_tokens, the same way the
     /// model was trained.
-    fn fillTaskLaya(self: *const DecisionContext, a: std.mem.Allocator, gpa: std.mem.Allocator, tokens: *std.ArrayList(llama.impl.llama_c.llama_token), question: *const Question, task: *mod.task.Task) common_chat.exception.Error!void {
+    fn fillTaskLaya(self: *const DecisionContext, a: std.mem.Allocator, gpa: std.mem.Allocator, tokens: *std.ArrayList(llama.api.types.llama_token), question: *const Question, task: *mod.task.Task) common_chat.exception.Error!void {
         const n_options = question.options.len;
         const toks = tokens.items;
 
@@ -1328,22 +1329,22 @@ pub const DecisionContext = struct {
         }
         const head_end = markers.items[0] - 1;
         const last = markers.items[markers.items.len - 1];
-        const opts_end = if (std.mem.indexOfScalar(llama.impl.llama_c.llama_token, toks[last..], self.token_sep)) |p| last + p else toks.len;
+        const opts_end = if (std.mem.indexOfScalar(llama.api.types.llama_token, toks[last..], self.token_sep)) |p| last + p else toks.len;
         if (opts_end + 1 >= toks.len) {
             return common_chat.exception.throw(error.RuntimeError, invalid, .{});
         }
 
         // marker + text of each option
-        var options: std.ArrayList(std.ArrayList(llama.impl.llama_c.llama_token)) = .empty;
+        var options: std.ArrayList(std.ArrayList(llama.api.types.llama_token)) = .empty;
         var n_options_tokens: usize = 0;
         for (0..n_options) |i| {
             const end = if (i + 1 < n_options) markers.items[i + 1] else opts_end;
-            var opt: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+            var opt: std.ArrayList(llama.api.types.llama_token) = .empty;
             try opt.appendSlice(a, toks[markers.items[i]..end]);
             try options.append(a, opt);
         }
         const SetMax = struct {
-            fn run(opts: []std.ArrayList(llama.impl.llama_c.llama_token), n_max: usize) usize {
+            fn run(opts: []std.ArrayList(llama.api.types.llama_token), n_max: usize) usize {
                 var n: usize = 0;
                 for (opts) |*opt| {
                     opt.shrinkRetainingCapacity(@min(opt.items.len, n_max));
@@ -1359,7 +1360,7 @@ pub const DecisionContext = struct {
         }
         const n_question_max = @max(@as(usize, 8), self.max_head_tokens - @min(self.max_head_tokens, n_options_tokens));
 
-        var out: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var out: std.ArrayList(llama.api.types.llama_token) = .empty;
         try out.append(a, toks[0]);
         try out.appendSlice(a, toks[1..@min(head_end, 1 + n_question_max)]);
         try out.append(a, self.token_sep);
@@ -1444,9 +1445,9 @@ pub const DecisionContext = struct {
         const n_option_max: i64 = @max(2, @divTrunc(n_budget - 3 * n_options, n_options));
         const n_question_max: i64 = @max(16, n_budget);
 
-        var head: std.ArrayList(llama.impl.llama_c.llama_token) = .empty; // before the state
-        var body: std.ArrayList(llama.impl.llama_c.llama_token) = .empty; // the state
-        var tail: std.ArrayList(llama.impl.llama_c.llama_token) = .empty; // after the state
+        var head: std.ArrayList(llama.api.types.llama_token) = .empty; // before the state
+        var body: std.ArrayList(llama.api.types.llama_token) = .empty; // the state
+        var tail: std.ArrayList(llama.api.types.llama_token) = .empty; // after the state
         var has_state = false;
         for (pieces.items[1..]) |piece_in| {
             var piece = piece_in;
@@ -1548,7 +1549,7 @@ pub const DecisionContext = struct {
         task: *mod.task.Task,
     ) common_chat.exception.Error!void {
         if (questions.len == 0) {
-            _ = llama.impl.llama_c.ggml_abort("server-decision.cpp", 1512, "GGML_ASSERT(%s) failed", "!questions.empty()");
+            _ = ggml.runtime.ggml_abort("server-decision.cpp", 1512, "GGML_ASSERT(%s) failed", "!questions.empty()");
         }
 
         var head: std.ArrayList(u8) = .empty;
@@ -1596,7 +1597,7 @@ pub const DecisionContext = struct {
             }
 
             var texts: std.ArrayList([]const u8) = .empty;
-            var groups: std.ArrayList([]const llama.impl.llama_c.llama_token) = .empty;
+            var groups: std.ArrayList([]const llama.api.types.llama_token) = .empty;
             try self.d1Labels(a, question, &texts, &groups);
             for (groups.items) |group| {
                 try d.labels.appendSlice(gpa, group);
@@ -2467,7 +2468,7 @@ fn pyDumps(a: std.mem.Allocator, val: *const json.Value, indent: i32, item_sep: 
 
 /// `llama_model_decision_label` (llama-ext.h:158 @1579b0254): the label's
 /// text, or null past the last one.
-fn decisionLabel(model: ?*const llama.impl.llama_c.llama_model, i: u32) ?[*:0]const u8 {
+fn decisionLabel(model: ?*const llama.api.types.llama_model, i: u32) ?[*:0]const u8 {
     return @import("llama").api.model.llama_model_decision_label(@ptrCast(model), i);
 }
 

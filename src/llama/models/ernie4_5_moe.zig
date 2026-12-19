@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_ernie4_5_moe`'s `build_arch_graph` (models/ernie4-5-moe.cpp:3 @1579b0254).
 pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Builder, _: *const llama.graph.Params) void {
@@ -41,7 +42,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
     while (il < b.n_layer) : (il += 1) {
         const layer = &model.layers[@intCast(il)];
         var inpSA = inpL;
-        var cur: *llama.impl.llama_c.ggml_tensor = undefined;
+        var cur: *ggml.types.ggml_tensor = undefined;
         // Norm.
         {
             cur = b.buildNorm(inpL, layer.attn_norm, null, .rms, il);
@@ -66,10 +67,10 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(cur, "attn_out", il);
         }
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpSA = llama.impl.llama_c.ggml_get_rows(ctx, inpSA, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpSA = ggml.ops.ggml_get_rows(ctx, inpSA, inp_out_ids);
         }
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(ffn_inp, "ffn_inp", il);
 
         // The feed-forward network.
@@ -106,13 +107,13 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
                 const ffn_shexp = b.buildFfn(cur, layer.ffn_up_shexp, null, layer.ffn_gate_shexp, null, layer.ffn_down_shexp, null, null, .silu, .par, il);
                 b.cb(ffn_shexp, "ffn_shexp", il);
 
-                cur = llama.impl.llama_c.ggml_add(ctx, moe_out, ffn_shexp);
+                cur = ggml.ops.ggml_add(ctx, moe_out, ffn_shexp);
             } else {
                 cur = moe_out;
             }
             b.cb(cur, "ffn_out", il);
         }
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildCvec(cur, il);

@@ -24,8 +24,8 @@
 #
 # Usage: testing/scripts/cuda-node-diff <model.gguf> [prompt]
 # Requires:
-#   zig build reference -Dcuda-port=false --release=fast --prefix zig-out/cuda-upstream
-#   zig build reference --release=fast --prefix zig-out/cuda-port
+#   testing/scripts/sync-build reference -Dcuda-port=false --release=fast --prefix zig-out/cuda-upstream
+#   testing/scripts/sync-build reference --release=fast --prefix zig-out/cuda-port
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -35,27 +35,28 @@ PROMPT="${2:-Explain gravity in one sentence, then give an example from daily li
 
 REF=zig-out/cuda-upstream/lib
 PORT=zig-out/cuda-port/lib
-for lib in "$REF/libggml.a" "$REF/libllama.a" "$PORT/libggml.a" "$PORT/libllama.a"; do
-    [ -f "$lib" ] || { echo "missing $lib -- see the Requires lines in $0" >&2; exit 2; }
-done
-nm -A "$REF/libggml.a" 2>/dev/null | grep -q '/ggml-cuda\.o:' \
-    || { echo "FAIL: $REF/libggml.a has no upstream ggml-cuda.o -- it was built with the Zig host layer; build it with -Dcuda-port=false" >&2; exit 1; }
-if nm -A "$PORT/libggml.a" 2>/dev/null | grep -q '/ggml-cuda\.o:'; then
-    echo "FAIL: $PORT/libggml.a contains upstream's ggml-cuda.o -- it was built with -Dcuda-port=false" >&2; exit 1
-fi
+# Each side is node_dump.c compiled with that build's libllama and ggml from
+# source, its module graph from the build's prefix (testing/scripts/platform-libs,
+# `port_exe`): libllama carries its ggml, so a side's ggml cannot be swapped
+# under it.
+. testing/scripts/platform-libs
+[ "$(prefix_backend "$REF" cuda)" = upstream ] \
+    || { echo "FAIL: $REF does not build upstream's CUDA host layer -- build it with -Dcuda-port=false" >&2; exit 1; }
+[ "$(prefix_backend "$PORT" cuda)" = port ] \
+    || { echo "FAIL: $PORT does not build the port's CUDA host layer -- build it without -Dcuda-port=false" >&2; exit 1; }
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 CUDA=/usr/local/cuda
-LIBS=(-L"$CUDA/lib64" -Wl,-rpath,"$CUDA/lib64" -lcudart -lcublas -lcublasLt -lcuda
+LIBS=(-L"$CUDA/lib64" -rpath "$CUDA/lib64" -lcudart -lcublas -lcublasLt -lcuda
       "$(g++ -print-file-name=libstdc++.so)" -lgcc_s -lm -lpthread)
 INC=(-I llama.cpp/include -I llama.cpp/ggml/include)
 
 for side in ref port; do
     dir=$REF; [ "$side" = port ] && dir=$PORT
-    zig cc testing/harness/node_dump.c -o "$tmp/$side" -std=c11 -O2 "${INC[@]}" \
-        "$dir/libllama.a" "$dir/libggml.a" "${LIBS[@]}" 2>"$tmp/$side.log" \
+    GATE_LIBDIR="$dir" port_exe "$tmp/$side" all -OReleaseFast "${INC[@]}" \
+        -cflags -std=c11 -O2 -- testing/harness/node_dump.c "${LIBS[@]}" 2>"$tmp/$side.log" \
         || { echo "FAIL: could not link against $dir" >&2; grep -m5 error "$tmp/$side.log" >&2; exit 1; }
 done
 

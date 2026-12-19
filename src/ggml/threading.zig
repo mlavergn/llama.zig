@@ -40,12 +40,12 @@ const mod = @import("module.zig");
 
 /// Mirrors `ggml_critical_section_mutex` (ggml-threading.cpp:4 @1579b0254).
 ///
-/// Exported rather than file-private because the C++ global it replaces is
+/// Public, and exported by `lib.zig`, because the C++ global it replaces is
 /// exported too, and `testing/scripts/port-coverage` compares the whole symbol list.
 /// Nothing outside this file references it, in the C++ or here.
 ///
 /// libc++'s `constexpr mutex()`.
-export var ggml_critical_section_mutex: stdlib.sync.Mutex = .{};
+pub var ggml_critical_section_mutex: stdlib.sync.Mutex = .{};
 
 /// Ports `ggml_critical_section_start` (ggml-threading.cpp:6 @1579b0254).
 ///

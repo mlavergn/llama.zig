@@ -2,7 +2,7 @@
 # Compare cli/peg/ and cli/common_chat/chat_peg.zig with upstream's
 # peg-parser.cpp and chat-peg-parser.cpp.
 #
-# Upstream's libllama-common (`zig build common-ref`, which this runs) holds
+# Upstream's libllama-common (`testing/scripts/sync-build common-ref`, which this runs) holds
 # the C++ unmodified; testing/harness/peg_ref.cpp interprets a bytecode of builder
 # calls over it, and testing/harness/peg_diff.zig the same bytecode over the port,
 # and every record -- the build, the arena's dump, JSON form and GBNF, every
@@ -20,7 +20,8 @@
 #   PEG_DIFF_SEED=n, PEG_DIFF_SCALE=n, PEG_DIFF_STATS=1 as the harness
 #   takes them; PEG_DIFF_O=ReleaseFast|ReleaseSafe|Debug (default
 #   ReleaseSafe); PEG_DIFF_KEEP=<path> keeps the harness binary
-#   Requires: zig build reference --release=fast (libllama-ref.a, libggml.a)
+#   Requires: testing/scripts/sync-build reference --release=fast (llama-ref.o, and ggml's module graph
+#   for the upstream test binaries)
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -33,17 +34,18 @@ PLATFORM_LIBS_EXE=(${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"})
 PLATFORM_LIBS_CC=()
 if [ -z "${WIN_X86:-}" ]; then
     platform_libs cc
+gate_ggml_module "$tmp"
     PLATFORM_LIBS_CC=(${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"})
     PLATFORM_LIBS=(${PLATFORM_LIBS_EXE[@]+"${PLATFORM_LIBS_EXE[@]}"})
 fi
 
 if [ -z "${PEG_DIFF_NO_TOOLS_REF:-}" ]; then
-    zig build common-ref --release=fast ${GATE_BUILD[@]+"${GATE_BUILD[@]}"} >"$tmp/tref" 2>&1 \
-        || { echo "FAIL: could not build the reference library (zig build common-ref)" >&2; tail -20 "$tmp/tref" >&2; exit 2; }
+    testing/scripts/sync-build common-ref --release=fast ${GATE_BUILD[@]+"${GATE_BUILD[@]}"} >"$tmp/tref" 2>&1 \
+        || { echo "FAIL: could not build the reference library (testing/scripts/sync-build common-ref)" >&2; tail -20 "$tmp/tref" >&2; exit 2; }
 fi
 COMMON="$GATE_COMMON_REF"
-for lib in "$COMMON" "$GATE_LLAMA_REF" "$GATE_GGML"; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference common-ref --release=fast'" >&2; exit 2; }
+for lib in "$COMMON" "$GATE_LLAMA_REF"; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference common-ref --release=fast'" >&2; exit 2; }
 done
 
 CXX=(zig c++ "${GATE_CC[@]}" -std=c++17 -O2 -DNDEBUG -w
@@ -62,6 +64,8 @@ for src in "${TESTS[@]}"; do
     "${CXX[@]}" -c "$src" -o "$o" 2>"$o.err" &
     UOBJS+=("$o")
 done
+# Each is linked with the port's ggml compiled from source
+# (testing/scripts/platform-libs, `port_exe`).
 "${CXX[@]}" -c llama.cpp/tests/test-peg-parser.cpp -o "$tmp/u-main.o" 2>"$tmp/u-main.err" &
 "${CXX[@]}" -c llama.cpp/tests/test-chat-peg-parser.cpp -o "$tmp/u-chat.o" 2>"$tmp/u-chat.err" &
 # ... and with the recorder force-included, for the harness
@@ -79,11 +83,12 @@ for o in "${UOBJS[@]}" "$tmp/u-main.o" "$tmp/u-chat.o" "${ROBJS[@]}" "$tmp/r-mai
     [ -f "$o" ] || { echo "FAIL: cannot compile ($o)" >&2; head -10 "${o%.o}.err" "$o.err" 2>/dev/null >&2; exit 1; }
 done
 
-LIBS=("$COMMON" "$GATE_LLAMA_REF" "$GATE_GGML")
+LIBS=("$COMMON" "$GATE_LLAMA_REF")
 for t in main chat; do
     objs=("$tmp/u-$t.o")
     [ "$t" = main ] && objs+=("${UOBJS[@]}") || objs+=("$tmp/u-simple-tokenize.o")
-    "${CXX[@]}" -o "$tmp/upstream-$t$GATE_SUFFIX" "${objs[@]}" "${LIBS[@]}" ${PLATFORM_LIBS_CC[@]+"${PLATFORM_LIBS_CC[@]}"} 2>"$tmp/uerr" \
+    port_exe "$tmp/upstream-$t$GATE_SUFFIX" ggml "${GATE_EXE[@]}" -OReleaseFast "${objs[@]}" "${LIBS[@]}" \
+        ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/uerr" \
         || { echo "FAIL: cannot build upstream's PEG test ($t)" >&2; head -10 "$tmp/uerr" >&2; exit 1; }
     if [ -z "${WIN_X86:-}" ]; then
         "$tmp/upstream-$t" >"$tmp/ulog" 2>&1 \
@@ -93,27 +98,24 @@ done
 [ -z "${WIN_X86:-}" ] && echo "upstream's test-peg-parser and test-chat-peg-parser: pass on the reference"
 
 # regex.zig and libcxx.zig are reached through libllama's harness root.
-zig translate-c "${GATE_TC[@]}" -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 # The port's own unit tests first: all of cli/common_chat, whose templates
 # render through zigjinja.
 # For Windows they are only compiled: they cannot run here.
 zig test "${GATE_EXE[@]}" ${WIN_X86:+--test-no-exec} -lc \
-    --dep json --dep peg --dep llama --dep zigjinja --dep stdlib -Mroot=cli/common_chat/module.zig \
+    --dep json --dep peg --dep llama --dep zigjinja --dep stdlib --dep ggml -Mroot=cli/common_chat/module.zig \
     --dep json --dep llama --dep stdlib -Mpeg=cli/peg/module.zig \
-    --dep llama --dep stdlib -Mjson=cli/json/module.zig -Mzigjinja=../zigjinja/src/root.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
-    "$GATE_GGML" -lc++ ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} >"$tmp/zt" 2>&1 \
+    --dep llama --dep ggml --dep stdlib -Mjson=cli/json/module.zig -Mzigjinja=../zigjinja/src/root.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
+    -lc++ ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} >"$tmp/zt" 2>&1 \
     || { echo "FAIL: the unit tests of cli/peg and cli/common_chat" >&2; tail -30 "$tmp/zt" >&2; exit 1; }
 
 zig build-exe "${GATE_EXE[@]}" --gc-sections -femit-bin="$tmp/peg_diff$GATE_SUFFIX" -O"${PEG_DIFF_O:-ReleaseSafe}" -lc \
-    --dep json --dep peg --dep common_chat --dep stdlib -Mroot=testing/harness/peg_diff.zig \
+    --dep json --dep peg --dep common_chat --dep stdlib --dep ggml -Mroot=testing/harness/peg_diff.zig \
     --dep json --dep peg --dep llama --dep zigjinja --dep stdlib -Mcommon_chat=cli/common_chat/module.zig \
     --dep json --dep llama --dep stdlib -Mpeg=cli/peg/module.zig \
-    --dep llama --dep stdlib -Mjson=cli/json/module.zig -Mzigjinja=../zigjinja/src/root.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
+    --dep llama --dep ggml --dep stdlib -Mjson=cli/json/module.zig -Mzigjinja=../zigjinja/src/root.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
     "$tmp/peg_ref.o" "${ROBJS[@]}" "$tmp/r-main.o" "$tmp/r-chat.o" "${LIBS[@]}" -lc++ \
     ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }

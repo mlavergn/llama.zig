@@ -177,15 +177,15 @@ pub fn fp8MmaHardwareAvailable(x: c_int) bool {
 }
 
 /// Ports `ggml_cuda_is_aligned` (common.cuh:414 @1579b0254).
-pub fn isAligned(t: *const ggml.impl.ggml_c.ggml_tensor, alignment: usize) bool {
+pub fn isAligned(t: *const ggml.types.ggml_tensor, alignment: usize) bool {
     return @intFromPtr(t.data) % alignment == 0 and
         t.nb[1] % alignment == 0 and t.nb[2] % alignment == 0 and t.nb[3] % alignment == 0;
 }
 
 /// Ports `ggml_cuda_is_view_or_noop` (common.cuh:422 @1579b0254).
-pub fn isViewOrNoop(t: *const ggml.impl.ggml_c.ggml_tensor) bool {
-    return ggml.types.ggml_is_empty(t) or t.op == ggml.impl.ggml_c.GGML_OP_RESHAPE or t.op == ggml.impl.ggml_c.GGML_OP_TRANSPOSE or
-        t.op == ggml.impl.ggml_c.GGML_OP_VIEW or t.op == ggml.impl.ggml_c.GGML_OP_PERMUTE or t.op == ggml.impl.ggml_c.GGML_OP_NONE;
+pub fn isViewOrNoop(t: *const ggml.types.ggml_tensor) bool {
+    return ggml.types.ggml_is_empty(t) or t.op == ggml.types.GGML_OP_RESHAPE or t.op == ggml.types.GGML_OP_TRANSPOSE or
+        t.op == ggml.types.GGML_OP_VIEW or t.op == ggml.types.GGML_OP_PERMUTE or t.op == ggml.types.GGML_OP_NONE;
 }
 
 /// Ports `init_fastdiv_values` (common.cuh:1082 @1579b0254): `<mp, L, d>`
@@ -226,7 +226,7 @@ pub fn cudaError(stmt: [*:0]const u8, src: std.builtin.SourceLocation, msg: [*:0
     ggml.impl.logError("  %s\n", .{stmt});
     // abort with GGML_ABORT to get a stack trace. The C's `__FILE__` is the
     // absolute path nvcc was given; its basename and `__LINE__` are kept.
-    ggml.impl.ggml_c.ggml_abort("ggml-cuda.cu", 117, name ++ " error");
+    ggml.runtime.ggml_abort("ggml-cuda.cu", 117, name ++ " error");
     unreachable;
 }
 
@@ -395,7 +395,7 @@ pub const DeviceInfo = struct {
     smpbo: usize = 0,
     integrated: bool = false,
     /// GPU or IGPU, from `cudaDeviceProp::integrated`.
-    type: ggml.impl.ggml_c.enum_ggml_backend_dev_type = ggml.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_GPU,
+    type: ggml.backend.enum_ggml_backend_dev_type = ggml.backend.GGML_BACKEND_DEVICE_TYPE_GPU,
     vmm: bool = false,
     vmm_granularity: usize = 0,
     total_vram: usize = 0,
@@ -583,7 +583,7 @@ fn init() Info {
         total_vram += @intCast(device_vram);
         // Temporarily disabled due to issues with corrupted output (e.g. #15034)
         inf.devices[id].integrated = false;
-        inf.devices[id].type = if (prop.integrated != 0) ggml.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_IGPU else ggml.impl.ggml_c.GGML_BACKEND_DEVICE_TYPE_GPU;
+        inf.devices[id].type = if (prop.integrated != 0) ggml.backend.GGML_BACKEND_DEVICE_TYPE_IGPU else ggml.backend.GGML_BACKEND_DEVICE_TYPE_GPU;
         inf.devices[id].nsm = prop.multiProcessorCount;
         inf.devices[id].smpb = prop.sharedMemPerBlock;
         inf.devices[id].warp_size = prop.warpSize;
@@ -1098,10 +1098,10 @@ pub const GraphInstance = struct {
 
 /// Ports `ggml_cuda_graph`'s `node_properties` (graph.cuh:57 @1579b0254).
 pub const NodeProperties = struct {
-    node: ggml.impl.ggml_c.ggml_tensor,
-    node_src_data_ptrs: [ggml.impl.ggml_c.GGML_MAX_SRC]?*anyopaque,
-    node_src_ne: [ggml.impl.ggml_c.GGML_MAX_SRC][ggml.impl.ggml_c.GGML_MAX_DIMS]i64,
-    node_src_nb: [ggml.impl.ggml_c.GGML_MAX_SRC][ggml.impl.ggml_c.GGML_MAX_DIMS]usize,
+    node: ggml.types.ggml_tensor,
+    node_src_data_ptrs: [ggml.types.GGML_MAX_SRC]?*anyopaque,
+    node_src_ne: [ggml.types.GGML_MAX_SRC][ggml.types.GGML_MAX_DIMS]i64,
+    node_src_nb: [ggml.types.GGML_MAX_SRC][ggml.types.GGML_MAX_DIMS]usize,
 };
 
 /// Ports `ggml_cuda_graph` (graph.cuh:42 @1579b0254), with
@@ -1153,11 +1153,11 @@ pub const ConcurrentEvent = struct {
     join_events: std.ArrayList(cuda_c.cudaEvent_t) = .empty,
     fork_event: cuda_c.cudaEvent_t = null,
     n_streams: c_int = 0,
-    stream_mapping: std.AutoHashMapUnmanaged(*const ggml.impl.ggml_c.ggml_tensor, c_int) = .empty,
+    stream_mapping: std.AutoHashMapUnmanaged(*const ggml.types.ggml_tensor, c_int) = .empty,
     /// Original order of the nodes in this concurrent region, before
     /// interleaving; used to restore grouping for fusion within streams.
-    original_order: std.ArrayList(*const ggml.impl.ggml_c.ggml_tensor) = .empty,
-    join_node: ?*const ggml.impl.ggml_c.ggml_tensor = null,
+    original_order: std.ArrayList(*const ggml.types.ggml_tensor) = .empty,
+    join_node: ?*const ggml.types.ggml_tensor = null,
 
     pub fn init(n_streams: c_int) ConcurrentEvent {
         var self: ConcurrentEvent = .{ .n_streams = n_streams };
@@ -1187,8 +1187,8 @@ pub const ConcurrentEvent = struct {
         }
     };
 
-    fn rangeOf(tensor: *const ggml.impl.ggml_c.ggml_tensor) Range {
-        const t: *const ggml.impl.ggml_c.ggml_tensor = if (tensor.view_src) |v| v else tensor;
+    fn rangeOf(tensor: *const ggml.types.ggml_tensor) Range {
+        const t: *const ggml.types.ggml_tensor = if (tensor.view_src) |v| v else tensor;
         const start: i64 = @intCast(@intFromPtr(t.data));
         return .{ .start = start, .end = start + @as(i64, @intCast(ggml.types.ggml_nbytes(t))) };
     }
@@ -1262,7 +1262,7 @@ pub const ConcurrentEvent = struct {
 
 /// Ports `ggml_cuda_stream_context` (graph.cuh:215 @1579b0254).
 pub const StreamContext = struct {
-    concurrent_events: std.AutoArrayHashMapUnmanaged(*const ggml.impl.ggml_c.ggml_tensor, ConcurrentEvent) = .empty,
+    concurrent_events: std.AutoArrayHashMapUnmanaged(*const ggml.types.ggml_tensor, ConcurrentEvent) = .empty,
 
     pub fn reset(self: *StreamContext) void {
         for (self.concurrent_events.values()) |*e| e.deinit();
@@ -1505,18 +1505,18 @@ pub const lock = struct {
 /// The `shared_*` fields carry the shared expert MMVQ computes
 /// beside the routed ones (`fusion.zig`'s `matchSharedExpert`).
 pub const MmFusionArgsHost = struct {
-    x_bias: ?*const ggml.impl.ggml_c.ggml_tensor = null,
-    gate: ?*const ggml.impl.ggml_c.ggml_tensor = null,
-    gate_bias: ?*const ggml.impl.ggml_c.ggml_tensor = null,
-    x_scale: ?*const ggml.impl.ggml_c.ggml_tensor = null,
-    gate_scale: ?*const ggml.impl.ggml_c.ggml_tensor = null,
-    glu_op: ggml.impl.ggml_c.enum_ggml_glu_op = 0,
+    x_bias: ?*const ggml.types.ggml_tensor = null,
+    gate: ?*const ggml.types.ggml_tensor = null,
+    gate_bias: ?*const ggml.types.ggml_tensor = null,
+    x_scale: ?*const ggml.types.ggml_tensor = null,
+    gate_scale: ?*const ggml.types.ggml_tensor = null,
+    glu_op: ggml.types.ggml_glu_op = 0,
     glu_limit: f32 = 0.0,
     /// The `src1` precision requested by the fused `MUL_MAT`s (MMQ).
-    prec_src1: ggml.impl.ggml_c.enum_ggml_prec = ggml.impl.ggml_c.GGML_PREC_UNDEFINED,
-    shared_up: ?*const ggml.impl.ggml_c.ggml_tensor = null,
-    shared_gate: ?*const ggml.impl.ggml_c.ggml_tensor = null,
-    shared_dst: ?*ggml.impl.ggml_c.ggml_tensor = null,
+    prec_src1: ggml.types.ggml_prec = ggml.types.GGML_PREC_UNDEFINED,
+    shared_up: ?*const ggml.types.ggml_tensor = null,
+    shared_gate: ?*const ggml.types.ggml_tensor = null,
+    shared_dst: ?*ggml.types.ggml_tensor = null,
 };
 
 /// Ports `ggml_cuda_mm_fusion_args_device` (common.cuh:1556 @1579b0254).
@@ -1529,7 +1529,7 @@ pub const MmFusionArgsDevice = extern struct {
     gate_bias: ?*const anyopaque = null,
     x_scale: ?*const anyopaque = null,
     gate_scale: ?*const anyopaque = null,
-    glu_op: ggml.impl.ggml_c.enum_ggml_glu_op = 0,
+    glu_op: ggml.types.ggml_glu_op = 0,
     glu_limit: f32 = 0.0,
     shared_up: ?*const anyopaque = null,
     shared_gate: ?*const anyopaque = null,
@@ -1550,55 +1550,55 @@ pub const MmFusionArgsDevice = extern struct {
 /// `GGML_COMMON_DECL_C`, which leaves them out.
 pub const q = struct {
     pub const QR1_0 = 1;
-    pub const QI1_0 = ggml.impl.ggml_c.QK1_0 / 32;
+    pub const QI1_0 = ggml.quants.blocks.QK1_0 / 32;
     pub const QR2_0 = 1;
-    pub const QI2_0 = ggml.impl.ggml_c.QK2_0 / 32;
+    pub const QI2_0 = ggml.quants.blocks.QK2_0 / 32;
     pub const QR4_0 = 2;
-    pub const QI4_0 = ggml.impl.ggml_c.QK4_0 / (4 * QR4_0);
+    pub const QI4_0 = ggml.quants.blocks.QK4_0 / (4 * QR4_0);
     pub const QR4_1 = 2;
-    pub const QI4_1 = ggml.impl.ggml_c.QK4_1 / (4 * QR4_1);
+    pub const QI4_1 = ggml.quants.blocks.QK4_1 / (4 * QR4_1);
     pub const QR_MXFP4 = 2;
-    pub const QI_MXFP4 = ggml.impl.ggml_c.QK_MXFP4 / (4 * QR_MXFP4);
+    pub const QI_MXFP4 = ggml.quants.blocks.QK_MXFP4 / (4 * QR_MXFP4);
     pub const QR_NVFP4 = 2;
-    pub const QI_NVFP4 = ggml.impl.ggml_c.QK_NVFP4 / (4 * QR_NVFP4);
+    pub const QI_NVFP4 = ggml.quants.blocks.QK_NVFP4 / (4 * QR_NVFP4);
     pub const QR5_0 = 2;
-    pub const QI5_0 = ggml.impl.ggml_c.QK5_0 / (4 * QR5_0);
+    pub const QI5_0 = ggml.quants.blocks.QK5_0 / (4 * QR5_0);
     pub const QR5_1 = 2;
-    pub const QI5_1 = ggml.impl.ggml_c.QK5_1 / (4 * QR5_1);
+    pub const QI5_1 = ggml.quants.blocks.QK5_1 / (4 * QR5_1);
     pub const QR8_0 = 1;
-    pub const QI8_0 = ggml.impl.ggml_c.QK8_0 / (4 * QR8_0);
+    pub const QI8_0 = ggml.quants.blocks.QK8_0 / (4 * QR8_0);
     pub const QR8_1 = 1;
-    pub const QI8_1 = ggml.impl.ggml_c.QK8_1 / (4 * QR8_1);
+    pub const QI8_1 = ggml.quants.blocks.QK8_1 / (4 * QR8_1);
     pub const QR2_K = 4;
-    pub const QI2_K = ggml.impl.ggml_c.QK_K / (4 * QR2_K);
+    pub const QI2_K = ggml.quants.blocks.QK_K / (4 * QR2_K);
     pub const QR3_K = 4;
-    pub const QI3_K = ggml.impl.ggml_c.QK_K / (4 * QR3_K);
+    pub const QI3_K = ggml.quants.blocks.QK_K / (4 * QR3_K);
     pub const QR4_K = 2;
-    pub const QI4_K = ggml.impl.ggml_c.QK_K / (4 * QR4_K);
+    pub const QI4_K = ggml.quants.blocks.QK_K / (4 * QR4_K);
     pub const QR5_K = 2;
-    pub const QI5_K = ggml.impl.ggml_c.QK_K / (4 * QR5_K);
+    pub const QI5_K = ggml.quants.blocks.QK_K / (4 * QR5_K);
     pub const QR6_K = 2;
-    pub const QI6_K = ggml.impl.ggml_c.QK_K / (4 * QR6_K);
+    pub const QI6_K = ggml.quants.blocks.QK_K / (4 * QR6_K);
     pub const QR2_XXS = 4;
-    pub const QI2_XXS = ggml.impl.ggml_c.QK_K / (4 * QR2_XXS);
+    pub const QI2_XXS = ggml.quants.blocks.QK_K / (4 * QR2_XXS);
     pub const QR2_XS = 4;
-    pub const QI2_XS = ggml.impl.ggml_c.QK_K / (4 * QR2_XS);
+    pub const QI2_XS = ggml.quants.blocks.QK_K / (4 * QR2_XS);
     pub const QR2_S = 4;
-    pub const QI2_S = ggml.impl.ggml_c.QK_K / (4 * QR2_S);
+    pub const QI2_S = ggml.quants.blocks.QK_K / (4 * QR2_S);
     pub const QR3_XXS = 4;
-    pub const QI3_XXS = ggml.impl.ggml_c.QK_K / (4 * QR3_XXS);
+    pub const QI3_XXS = ggml.quants.blocks.QK_K / (4 * QR3_XXS);
     pub const QR3_XS = 4;
-    pub const QI3_XS = ggml.impl.ggml_c.QK_K / (4 * QR3_XS);
+    pub const QI3_XS = ggml.quants.blocks.QK_K / (4 * QR3_XS);
     pub const QR1_S = 8;
-    pub const QI1_S = ggml.impl.ggml_c.QK_K / (4 * QR1_S);
+    pub const QI1_S = ggml.quants.blocks.QK_K / (4 * QR1_S);
     pub const QR1_M = 8;
-    pub const QI1_M = ggml.impl.ggml_c.QK_K / (4 * QR1_M);
+    pub const QI1_M = ggml.quants.blocks.QK_K / (4 * QR1_M);
     pub const QR4_NL = 2;
-    pub const QI4_NL = ggml.impl.ggml_c.QK4_NL / (4 * QR4_NL);
+    pub const QI4_NL = ggml.quants.blocks.QK4_NL / (4 * QR4_NL);
     pub const QR4_XS = 2;
-    pub const QI4_XS = ggml.impl.ggml_c.QK_K / (4 * QR4_XS);
+    pub const QI4_XS = ggml.quants.blocks.QK_K / (4 * QR4_XS);
     pub const QR3_S = 4;
-    pub const QI3_S = ggml.impl.ggml_c.QK_K / (4 * QR3_S);
+    pub const QI3_S = ggml.quants.blocks.QK_K / (4 * QR3_S);
 };
 
 /// Ports `ggml_cuda_type_traits` (common.cuh:1145 @1579b0254): `qk`, `qr`
@@ -1607,32 +1607,32 @@ pub const q = struct {
 /// device code reads it (`mul_mat_vec_q`'s DGX Spark prefetch).
 pub const TypeTraits = struct { qk: comptime_int, qr: comptime_int, qi: comptime_int };
 
-pub fn typeTraits(comptime t: ggml.impl.ggml_c.enum_ggml_type) TypeTraits {
+pub fn typeTraits(comptime t: ggml.types.ggml_type) TypeTraits {
     return switch (t) {
-        ggml.impl.ggml_c.GGML_TYPE_F16 => .{ .qk = 1, .qr = 1, .qi = 0 },
-        ggml.impl.ggml_c.GGML_TYPE_Q1_0 => .{ .qk = ggml.impl.ggml_c.QK1_0, .qr = q.QR1_0, .qi = q.QI1_0 },
-        ggml.impl.ggml_c.GGML_TYPE_Q2_0 => .{ .qk = ggml.impl.ggml_c.QK2_0, .qr = q.QR2_0, .qi = q.QI2_0 },
-        ggml.impl.ggml_c.GGML_TYPE_Q4_0 => .{ .qk = ggml.impl.ggml_c.QK4_0, .qr = q.QR4_0, .qi = q.QI4_0 },
-        ggml.impl.ggml_c.GGML_TYPE_Q4_1 => .{ .qk = ggml.impl.ggml_c.QK4_1, .qr = q.QR4_1, .qi = q.QI4_1 },
-        ggml.impl.ggml_c.GGML_TYPE_Q5_0 => .{ .qk = ggml.impl.ggml_c.QK5_0, .qr = q.QR5_0, .qi = q.QI5_0 },
-        ggml.impl.ggml_c.GGML_TYPE_Q5_1 => .{ .qk = ggml.impl.ggml_c.QK5_1, .qr = q.QR5_1, .qi = q.QI5_1 },
-        ggml.impl.ggml_c.GGML_TYPE_Q8_0 => .{ .qk = ggml.impl.ggml_c.QK8_0, .qr = q.QR8_0, .qi = q.QI8_0 },
-        ggml.impl.ggml_c.GGML_TYPE_MXFP4 => .{ .qk = ggml.impl.ggml_c.QK_MXFP4, .qr = q.QR_MXFP4, .qi = q.QI_MXFP4 },
-        ggml.impl.ggml_c.GGML_TYPE_NVFP4 => .{ .qk = ggml.impl.ggml_c.QK_NVFP4, .qr = q.QR_NVFP4, .qi = q.QI_NVFP4 },
-        ggml.impl.ggml_c.GGML_TYPE_Q2_K => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR2_K, .qi = q.QI2_K },
-        ggml.impl.ggml_c.GGML_TYPE_Q3_K => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR3_K, .qi = q.QI3_K },
-        ggml.impl.ggml_c.GGML_TYPE_Q4_K => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR4_K, .qi = q.QI4_K },
-        ggml.impl.ggml_c.GGML_TYPE_Q5_K => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR5_K, .qi = q.QI5_K },
-        ggml.impl.ggml_c.GGML_TYPE_Q6_K => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR6_K, .qi = q.QI6_K },
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XXS => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR2_XXS, .qi = q.QI2_XXS },
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_XS => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR2_XS, .qi = q.QI2_XS },
-        ggml.impl.ggml_c.GGML_TYPE_IQ2_S => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR2_S, .qi = q.QI2_S },
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_XXS => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR3_XXS, .qi = q.QI3_XXS },
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_S => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR1_S, .qi = q.QI1_S },
-        ggml.impl.ggml_c.GGML_TYPE_IQ1_M => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR1_M, .qi = q.QI1_M },
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_NL => .{ .qk = ggml.impl.ggml_c.QK4_NL, .qr = q.QR4_NL, .qi = q.QI4_NL },
-        ggml.impl.ggml_c.GGML_TYPE_IQ4_XS => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR4_XS, .qi = q.QI4_XS },
-        ggml.impl.ggml_c.GGML_TYPE_IQ3_S => .{ .qk = ggml.impl.ggml_c.QK_K, .qr = q.QR3_S, .qi = q.QI3_S },
+        ggml.types.GGML_TYPE_F16 => .{ .qk = 1, .qr = 1, .qi = 0 },
+        ggml.types.GGML_TYPE_Q1_0 => .{ .qk = ggml.quants.blocks.QK1_0, .qr = q.QR1_0, .qi = q.QI1_0 },
+        ggml.types.GGML_TYPE_Q2_0 => .{ .qk = ggml.quants.blocks.QK2_0, .qr = q.QR2_0, .qi = q.QI2_0 },
+        ggml.types.GGML_TYPE_Q4_0 => .{ .qk = ggml.quants.blocks.QK4_0, .qr = q.QR4_0, .qi = q.QI4_0 },
+        ggml.types.GGML_TYPE_Q4_1 => .{ .qk = ggml.quants.blocks.QK4_1, .qr = q.QR4_1, .qi = q.QI4_1 },
+        ggml.types.GGML_TYPE_Q5_0 => .{ .qk = ggml.quants.blocks.QK5_0, .qr = q.QR5_0, .qi = q.QI5_0 },
+        ggml.types.GGML_TYPE_Q5_1 => .{ .qk = ggml.quants.blocks.QK5_1, .qr = q.QR5_1, .qi = q.QI5_1 },
+        ggml.types.GGML_TYPE_Q8_0 => .{ .qk = ggml.quants.blocks.QK8_0, .qr = q.QR8_0, .qi = q.QI8_0 },
+        ggml.types.GGML_TYPE_MXFP4 => .{ .qk = ggml.quants.blocks.QK_MXFP4, .qr = q.QR_MXFP4, .qi = q.QI_MXFP4 },
+        ggml.types.GGML_TYPE_NVFP4 => .{ .qk = ggml.quants.blocks.QK_NVFP4, .qr = q.QR_NVFP4, .qi = q.QI_NVFP4 },
+        ggml.types.GGML_TYPE_Q2_K => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR2_K, .qi = q.QI2_K },
+        ggml.types.GGML_TYPE_Q3_K => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR3_K, .qi = q.QI3_K },
+        ggml.types.GGML_TYPE_Q4_K => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR4_K, .qi = q.QI4_K },
+        ggml.types.GGML_TYPE_Q5_K => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR5_K, .qi = q.QI5_K },
+        ggml.types.GGML_TYPE_Q6_K => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR6_K, .qi = q.QI6_K },
+        ggml.types.GGML_TYPE_IQ2_XXS => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR2_XXS, .qi = q.QI2_XXS },
+        ggml.types.GGML_TYPE_IQ2_XS => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR2_XS, .qi = q.QI2_XS },
+        ggml.types.GGML_TYPE_IQ2_S => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR2_S, .qi = q.QI2_S },
+        ggml.types.GGML_TYPE_IQ3_XXS => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR3_XXS, .qi = q.QI3_XXS },
+        ggml.types.GGML_TYPE_IQ1_S => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR1_S, .qi = q.QI1_S },
+        ggml.types.GGML_TYPE_IQ1_M => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR1_M, .qi = q.QI1_M },
+        ggml.types.GGML_TYPE_IQ4_NL => .{ .qk = ggml.quants.blocks.QK4_NL, .qr = q.QR4_NL, .qi = q.QI4_NL },
+        ggml.types.GGML_TYPE_IQ4_XS => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR4_XS, .qi = q.QI4_XS },
+        ggml.types.GGML_TYPE_IQ3_S => .{ .qk = ggml.quants.blocks.QK_K, .qr = q.QR3_S, .qi = q.QI3_S },
         else => @compileError("no ggml_cuda_type_traits specialisation"),
     };
 }

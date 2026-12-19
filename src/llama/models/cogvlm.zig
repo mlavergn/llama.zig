@@ -11,6 +11,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Ports `llama_model_cogvlm`'s `load_arch_hparams` (src/models/cogvlm.cpp:3 @1579b0254).
 pub fn loadArchHparams(self: *llama.model.Model, ml: *const llama.loader.Loader, exc: *llama.impl.Exception) llama.impl.Thrown!void {
@@ -118,11 +119,11 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
         const layer = &model.layers[@intCast(il)];
 
         // The text weights, or the image's.
-        var wqkv: *llama.impl.llama_c.ggml_tensor = undefined;
-        var wo: *llama.impl.llama_c.ggml_tensor = undefined;
-        var ffn_gate: *llama.impl.llama_c.ggml_tensor = undefined;
-        var ffn_down: *llama.impl.llama_c.ggml_tensor = undefined;
-        var ffn_up: *llama.impl.llama_c.ggml_tensor = undefined;
+        var wqkv: *ggml.types.ggml_tensor = undefined;
+        var wo: *ggml.types.ggml_tensor = undefined;
+        var ffn_gate: *ggml.types.ggml_tensor = undefined;
+        var ffn_down: *ggml.types.ggml_tensor = undefined;
+        var ffn_up: *ggml.types.ggml_tensor = undefined;
 
         if (is_text) {
             wqkv = layer.wqkv.?;
@@ -146,9 +147,9 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             const qkv = b.buildLoraMm(wqkv, cur);
 
             // Q, K and V, split from the first dimension.
-            var Qcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, qkv, n_embd_head, b.n_head, b.n_tokens, @as(usize, @intCast(n_embd_head)) * @sizeOf(f32), qkv.nb[1], 0);
-            var Kcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, qkv, n_embd_head, b.n_head_kv, b.n_tokens, @as(usize, @intCast(n_embd_head)) * @sizeOf(f32), qkv.nb[1], @as(usize, @intCast(b.n_embd)) * llama.impl.llama_c.ggml_element_size(qkv));
-            const Vcur: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_3d(ctx, qkv, n_embd_head, b.n_head_kv, b.n_tokens, @as(usize, @intCast(n_embd_head)) * @sizeOf(f32), qkv.nb[1], 2 * @as(usize, @intCast(b.n_embd)) * llama.impl.llama_c.ggml_element_size(qkv));
+            var Qcur: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, qkv, n_embd_head, b.n_head, b.n_tokens, @as(usize, @intCast(n_embd_head)) * @sizeOf(f32), qkv.nb[1], 0);
+            var Kcur: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, qkv, n_embd_head, b.n_head_kv, b.n_tokens, @as(usize, @intCast(n_embd_head)) * @sizeOf(f32), qkv.nb[1], @as(usize, @intCast(b.n_embd)) * ggml.types.ggml_element_size(qkv));
+            const Vcur: *ggml.types.ggml_tensor = ggml.ops.ggml_view_3d(ctx, qkv, n_embd_head, b.n_head_kv, b.n_tokens, @as(usize, @intCast(n_embd_head)) * @sizeOf(f32), qkv.nb[1], 2 * @as(usize, @intCast(b.n_embd)) * ggml.types.ggml_element_size(qkv));
 
             Qcur = b.buildRope(Qcur, inp_pos, il);
             Kcur = b.buildRope(Kcur, inp_pos, il);
@@ -157,7 +158,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
             b.cb(cur, "attn_out", il);
         }
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpSA);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpSA);
         b.cb(ffn_inp, "ffn_inp", il);
 
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, null, .rms, il);
@@ -165,7 +166,7 @@ fn buildGraph(model: *const llama.model.Model, b: *const llama.graph.Builder) vo
 
         cur = b.buildFfn(cur, ffn_up, null, ffn_gate, null, ffn_down, null, null, .silu, .par, il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         b.cb(cur, "ffn_out", il);
 
         cur = b.buildCvec(cur, il);

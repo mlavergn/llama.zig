@@ -1,0 +1,131 @@
+#!/bin/bash
+# The ported Vulkan shader generator (build/vulkan_shaders_gen.zig) against
+# upstream's vulkan-shaders-gen.cpp, on everything but the SPIR-V.
+#
+# Both generators run as the build runs them -- once for the header, once
+# per carried `.comp` file -- with `--glslc` pointing at
+# testing/harness/fake_glslc.c, which writes its own argument list as the
+# "SPIR-V" (and a dependency line for `-MF`). So every `.hpp`, every `.cpp`
+# and every embedded "shader" names the exact variants, defines, flags and
+# order each generator produced, and the trees must match byte for byte.
+# `glslc -O` is not reproducible (`tri_f16`), the stand-in is. No GPU, no
+# Vulkan SDK.
+#
+# The `GGML_VULKAN_*_GLSLC_SUPPORT` features are compile-time on both sides:
+# each configuration builds both generators with all of them, none, and all
+# but one, in turn. Then one variant is made to fail, and both must exit 1
+# with the same stderr.
+#
+# Usage: testing/scripts/vk-gen-diff
+#   VK_GEN_DIFF_QUICK=1  only the all-features and no-features configurations
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT" || exit 2
+
+SHADERS=src/ggml/vulkan/shaders
+GEN_CPP=llama.cpp/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+[ -f "$GEN_CPP" ] || { echo "missing $GEN_CPP -- run 'make clone'" >&2; exit 2; }
+[ -d "$SHADERS" ] || { echo "missing $SHADERS -- run testing/scripts/carry-upstream" >&2; exit 2; }
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+zig cc -O2 testing/harness/fake_glslc.c -o "$tmp/glslc" 2>"$tmp/cc.log" \
+    || { echo "FAIL: cannot compile the stand-in glslc" >&2; cat "$tmp/cc.log" >&2; exit 1; }
+
+FEATURES=(COOPMAT COOPMAT2 COOPMAT2_DECODE_VECTOR COOPMAT_MAINTENANCE1 INTEGER_DOT BFLOAT16 FLOAT_E2M1 FLOAT_E4M3)
+COMPS=()
+while IFS= read -r f; do COMPS+=("$f"); done < <(cd "$SHADERS" && ls ./*.comp | sed 's|^\./||' | LC_ALL=C sort)
+[ ${#COMPS[@]} -gt 0 ] || { echo "FAIL: no .comp files under $SHADERS" >&2; exit 1; }
+
+# Builds both generators with the features named in "$@" on.
+build_pair() {
+    local d="$1"; shift
+    local defs=() f on
+    : > "$d/config.zig"
+    for f in "${FEATURES[@]}"; do
+        on=false
+        for x in "$@"; do [ "$x" = "$f" ] && on=true; done
+        [ "$on" = true ] && defs+=("-DGGML_VULKAN_${f}_GLSLC_SUPPORT")
+        echo "pub const vk_$(echo "$f" | tr '[:upper:]' '[:lower:]')_glslc = $on;" >> "$d/config.zig"
+    done
+    zig c++ -std=c++17 -O2 -w ${defs[@]+"${defs[@]}"} "$GEN_CPP" -o "$d/gen-cpp" 2>"$d/cpp.log" \
+        || { echo "FAIL: cannot compile $GEN_CPP" >&2; tail -5 "$d/cpp.log" >&2; exit 1; }
+    zig build-exe --dep stdlib --dep config -Mroot=build/vulkan_shaders_gen.zig \
+        -Mstdlib=stdlib/module.zig -Mconfig="$d/config.zig" -lc -O ReleaseSafe \
+        -femit-bin="$d/gen-zig" 2>"$d/zig.log" \
+        || { echo "FAIL: cannot compile build/vulkan_shaders_gen.zig" >&2; tail -10 "$d/zig.log" >&2; exit 1; }
+}
+
+# Runs generator $2 into directory $1 as the build does, relative paths
+# inside it so the two sides' command lines can match.
+run_side() {
+    local d="$1" gen="$2" c
+    mkdir -p "$d/out"
+    ( cd "$d" && "$gen" --output-dir spv --target-hpp ggml-vulkan-shaders.hpp ) \
+        > "$d/header.out" 2>&1
+    echo "header exit $?" > "$d/exits"
+    for c in "${COMPS[@]}"; do
+        ( cd "$d" && "$gen" --glslc "$tmp/glslc" --source "$ROOT/$SHADERS/$c" --output-dir spv \
+            --target-hpp ggml-vulkan-shaders.hpp --target-cpp "out/$c.cpp" ) > "$d/$c.out" 2>&1
+        echo "$c exit $?" >> "$d/exits"
+    done
+}
+
+fail=0
+check_config() {
+    local label="$1"; shift
+    local d="$tmp/$label"
+    mkdir -p "$d"
+    build_pair "$d" "$@"
+    run_side "$d/cpp" "$d/gen-cpp"
+    run_side "$d/zig" "$d/gen-zig"
+    local n_spv n_cpp
+    n_spv=$(find "$d/cpp/spv" -type f | wc -l | tr -d ' ')
+    n_cpp=$(find "$d/cpp/out" -name '*.cpp' | wc -l | tr -d ' ')
+    if [ "$n_spv" -eq 0 ] || [ "$n_cpp" -ne ${#COMPS[@]} ]; then
+        echo "FAIL: $label: the reference produced $n_spv variants and $n_cpp of ${#COMPS[@]} .cpp files"
+        fail=1
+        return
+    fi
+    if diff -r "$d/cpp" "$d/zig" -x 'gen-*' > "$d/diff.txt" 2>&1; then
+        echo "  $label: $n_spv variants, ${#COMPS[@]} sources identical"
+    else
+        echo "DIFF $label:"
+        head -30 "$d/diff.txt" | sed 's/^/  /'
+        fail=1
+    fi
+}
+
+check_config all "${FEATURES[@]}"
+check_config none
+if [ -z "${VK_GEN_DIFF_QUICK:-}" ]; then
+    for off in "${FEATURES[@]}"; do
+        rest=()
+        for f in "${FEATURES[@]}"; do [ "$f" = "$off" ] || rest+=("$f"); done
+        check_config "no-$off" "${rest[@]}"
+    done
+fi
+
+# One variant refused: both stop with exit 1 and the same message.
+d="$tmp/all"
+for side in cpp zig; do
+    rm -rf "$d/fail-$side" && mkdir -p "$d/fail-$side/out"
+    ( cd "$d/fail-$side" && FAKE_GLSLC_FAIL=spv/matmul_quant_f32.spv \
+        "$d/gen-$side" --glslc "$tmp/glslc" --source "$ROOT/$SHADERS/mul_mm.comp" --output-dir spv \
+        --target-hpp ggml-vulkan-shaders.hpp --target-cpp out/mul_mm.comp.cpp ) > "$d/fail-$side.out" 2>&1
+    echo "exit $?" >> "$d/fail-$side.out"
+done
+if ! grep -q '^exit 1$' "$d/fail-cpp.out" || ! grep -q 'cannot compile matmul_quant_f32' "$d/fail-cpp.out"; then
+    echo "FAIL: the reference did not fail on the refused variant"; cat "$d/fail-cpp.out"; fail=1
+elif diff "$d/fail-cpp.out" "$d/fail-zig.out" > "$d/fail.diff"; then
+    echo "  a refused variant: both exit 1, stderr identical"
+else
+    echo "DIFF a refused variant:"; sed 's/^/  /' "$d/fail.diff" | head -20; fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+    echo "FAIL: the ported generator differs from vulkan-shaders-gen.cpp"
+    exit 1
+fi
+echo "PASS: the ported generator's headers, sources, commands and exit codes match vulkan-shaders-gen.cpp"

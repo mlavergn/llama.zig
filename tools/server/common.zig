@@ -32,9 +32,10 @@ const stdlib = @import("stdlib");
 const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 /// `LLAMA_TOKEN_NULL`.
-pub const token_null: llama.impl.llama_c.llama_token = llama.impl.llama_c.LLAMA_TOKEN_NULL;
+pub const token_null: llama.api.types.llama_token = llama.api.types.LLAMA_TOKEN_NULL;
 
 // -----------------------------------------------------------------------------
 // logging and assertions
@@ -312,7 +313,7 @@ pub const trigger_type_pattern_full: c_int = 3;
 pub const GrammarTrigger = struct {
     type: c_int = 0,
     value: []const u8 = "",
-    token: llama.impl.llama_c.llama_token = token_null,
+    token: llama.api.types.llama_token = token_null,
 
     /// Ports `server_grammar_trigger`'s constructor from JSON
     /// (server-common.h:73 @1579b0254).
@@ -754,7 +755,7 @@ pub const SlotStats = struct {
     /// Ports `update_prompt_start` (server-common.h:459 @1579b0254).
     pub fn updatePromptStart(self: *SlotStats) void {
         tools_common.ggml.ggmlAssert(self.t_start == 0, "server-common.h", 460, "t_start == 0");
-        self.t_start = llama.impl.llama_c.ggml_time_us();
+        self.t_start = ggml.runtime.ggml_time_us();
     }
 
     /// Ports `set_prompt_last` (server-common.h:463 @1579b0254).
@@ -765,18 +766,18 @@ pub const SlotStats = struct {
 
     /// Ports `update_prompt_last` (server-common.h:467 @1579b0254).
     pub fn updatePromptLast(self: *SlotStats) void {
-        self.setPromptLast(llama.impl.llama_c.ggml_time_us());
+        self.setPromptLast(ggml.runtime.ggml_time_us());
     }
 
     /// Ports `update_gen_last` (server-common.h:470 @1579b0254).
     pub fn updateGenLast(self: *SlotStats) void {
         tools_common.ggml.ggmlAssert(self.t_prompt_last > 0, "server-common.h", 471, "t_prompt_last > 0");
-        self.t_gen_last = llama.impl.llama_c.ggml_time_us();
+        self.t_gen_last = ggml.runtime.ggml_time_us();
     }
 
     /// Ports `t_elapsed_us` (server-common.h:476 @1579b0254).
     pub fn tElapsedUs(self: *const SlotStats) i64 {
-        return llama.impl.llama_c.ggml_time_us() - self.t_start;
+        return ggml.runtime.ggml_time_us() - self.t_start;
     }
 
     /// Ports `t_prompt_ms` (server-common.h:479 @1579b0254).
@@ -909,7 +910,7 @@ pub const Metrics = struct {
 
     /// Ports `init` (server-common.h:571 @1579b0254).
     pub fn init(self: *Metrics) void {
-        self.t_start = llama.impl.llama_c.ggml_time_us();
+        self.t_start = ggml.runtime.ggml_time_us();
     }
 
     /// Ports `reset_bucket` (server-common.h:575 @1579b0254).
@@ -944,7 +945,7 @@ pub const Metrics = struct {
 // -----------------------------------------------------------------------------
 // other utils
 
-fn logitGreater(_: void, x: llama.impl.llama_c.llama_token_data, y: llama.impl.llama_c.llama_token_data) bool {
+fn logitGreater(_: void, x: llama.api.types.llama_token_data, y: llama.api.types.llama_token_data) bool {
     return x.logit > y.logit;
 }
 
@@ -953,14 +954,14 @@ fn logitGreater(_: void, x: llama.impl.llama_c.llama_token_data, y: llama.impl.l
 /// (libc++'s `partial_sort`), with their softmax.
 ///
 /// Return: owned by `a`.
-pub fn getTokenProbabilities(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, idx: c_int, n_top_in: usize) common_chat.exception.Error![]llama.impl.llama_c.llama_token_data {
+pub fn getTokenProbabilities(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, idx: c_int, n_top_in: usize) common_chat.exception.Error![]llama.api.types.llama_token_data {
     var n_top = n_top_in;
     const logits = llama.api.context.llama_get_logits_ith(ctx, idx).?;
-    const sampled_ids: ?[*]llama.impl.llama_c.llama_token = llama.api.context.llama_get_sampled_candidates_ith(ctx, idx);
+    const sampled_ids: ?[*]llama.api.types.llama_token = llama.api.context.llama_get_sampled_candidates_ith(ctx, idx);
 
     const n_logits: c_int = @bitCast(llama.api.context.llama_get_sampled_logits_count_ith(ctx, idx));
 
-    const cur = try a.alloc(llama.impl.llama_c.llama_token_data, @intCast(n_logits));
+    const cur = try a.alloc(llama.api.types.llama_token_data, @intCast(n_logits));
     errdefer a.free(cur);
     if (sampled_ids != null) {
         for (cur, 0..) |*t, i| t.* = .{ .id = sampled_ids.?[i], .logit = logits[i], .p = 0.0 };
@@ -973,7 +974,7 @@ pub fn getTokenProbabilities(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.lla
         n_top = cur.len;
     }
     if (n_top > 0) {
-        stdlib.libcxx.partialSort(llama.impl.llama_c.llama_token_data, cur, n_top, {}, logitGreater);
+        stdlib.libcxx.partialSort(llama.api.types.llama_token_data, cur, n_top, {}, logitGreater);
     }
 
     // apply softmax
@@ -1011,7 +1012,7 @@ pub fn safeJsonToStr(a: std.mem.Allocator, data: *const json.Value) error{OutOfM
 /// @1579b0254): every token's piece, concatenated.
 ///
 /// Return: owned by `a`.
-pub fn tokensToStr(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, tokens: []const llama.impl.llama_c.llama_token) common_chat.exception.Error![]u8 {
+pub fn tokensToStr(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, tokens: []const llama.api.types.llama_token) common_chat.exception.Error![]u8 {
     var ret: std.ArrayList(u8) = .empty;
     errdefer ret.deinit(a);
     for (tokens) |t| {
@@ -1023,7 +1024,7 @@ pub fn tokensToStr(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama
 }
 
 /// Ports the `tokens_to_str` overload over a context (server-common.cpp:1897 @1579b0254).
-pub fn tokensToStrCtx(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, tokens: []const llama.impl.llama_c.llama_token) common_chat.exception.Error![]u8 {
+pub fn tokensToStrCtx(a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, tokens: []const llama.api.types.llama_token) common_chat.exception.Error![]u8 {
     const model = llama.api.context.llama_get_model(ctx);
     return tokensToStr(a, llama.api.model.llama_model_get_vocab(model), tokens);
 }
@@ -1031,10 +1032,10 @@ pub fn tokensToStrCtx(a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_cont
 /// Ports `common_tokenize` (common/common.cpp:1873 @1579b0254).
 ///
 /// Return: owned by `a`.
-pub fn tokenize(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, text: []const u8, add_special: bool, parse_special: bool) common_chat.exception.Error![]llama.impl.llama_c.llama_token {
+pub fn tokenize(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, text: []const u8, add_special: bool, parse_special: bool) common_chat.exception.Error![]llama.api.types.llama_token {
     // upper limit for the number of tokens
     var n_tokens: c_int = @truncate(@as(i64, @intCast(text.len)) + 2 * @as(i64, @intFromBool(add_special)));
-    var result = try a.alloc(llama.impl.llama_c.llama_token, @intCast(@max(n_tokens, 0)));
+    var result = try a.alloc(llama.api.types.llama_token, @intCast(@max(n_tokens, 0)));
     errdefer a.free(result);
     // libllama's throw -- a vocabulary with no byte token for a byte of the
     // text -- reaches the caller as an exception, which the handlers'
@@ -1061,7 +1062,7 @@ pub fn tokenize(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vo
 /// over a vocabulary.
 ///
 /// Return: owned by `a`.
-pub fn detokenize(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, tokens: []const llama.impl.llama_c.llama_token, special: bool) common_chat.exception.Error![]u8 {
+pub fn detokenize(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, tokens: []const llama.api.types.llama_token, special: bool) common_chat.exception.Error![]u8 {
     var text = try a.alloc(u8, @max(22, tokens.len));
     errdefer a.free(text);
     // A token outside the vocabulary throws in libllama, as in `tokenize`.
@@ -1081,7 +1082,7 @@ pub fn detokenize(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_
 
 /// Ports `common_token_to_piece` (common/common.cpp:1901 @1579b0254), the
 /// overload over a vocabulary, with `special = true`, the default.
-pub fn piece(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, t: llama.impl.llama_c.llama_token) common_chat.exception.Error![]u8 {
+pub fn piece(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, t: llama.api.types.llama_token) common_chat.exception.Error![]u8 {
     // the first try fits libc++'s short-string buffer
     var buf: [22]u8 = undefined;
     // A token outside the vocabulary -- `/detokenize` takes them from the
@@ -1105,7 +1106,7 @@ pub fn piece(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab
 /// character.
 ///
 /// Return: owned by `a`.
-pub fn tokensToOutputFormattedString(a: std.mem.Allocator, ctx: ?*const llama.impl.llama_c.llama_context, token: llama.impl.llama_c.llama_token) common_chat.exception.Error![]u8 {
+pub fn tokensToOutputFormattedString(a: std.mem.Allocator, ctx: ?*const llama.api.types.llama_context, token: llama.api.types.llama_token) common_chat.exception.Error![]u8 {
     var out: []u8 = if (token == token_null) try a.alloc(u8, 0) else blk: {
         const model = llama.api.context.llama_get_model(ctx);
         break :blk try piece(a, llama.api.model.llama_model_get_vocab(model), token);

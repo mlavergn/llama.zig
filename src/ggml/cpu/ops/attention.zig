@@ -94,7 +94,7 @@ const AttnParams = struct {
     m0: f32,
     m1: f32,
 
-    fn of(dst: *const ggml.impl.ggml_c.ggml_tensor, n_head: u32) AttnParams {
+    fn of(dst: *const ggml.types.ggml_tensor, n_head: u32) AttnParams {
         var scale = ggml.impl.getOpParamsF32(dst, 0);
         const max_bias = ggml.impl.getOpParamsF32(dst, 1);
         const logit_softcap = ggml.impl.getOpParamsF32(dst, 2);
@@ -118,10 +118,10 @@ const AttnParams = struct {
 };
 
 /// The shape checks all three `flash_attn_ext` functions open with.
-fn checkShapes(dst: *const ggml.impl.ggml_c.ggml_tensor) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn checkShapes(dst: *const ggml.types.ggml_tensor) void {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     const DK = k.ne[0];
     const DV = v.ne[0];
@@ -130,7 +130,7 @@ fn checkShapes(dst: *const ggml.impl.ggml_c.ggml_tensor) void {
     ggml.impl.assert(dst.ne[0] == DV, "ne0 == DV");
     ggml.impl.assert(dst.ne[2] == N, "ne2 == N");
 
-    ggml.impl.assert(q.type == ggml.impl.ggml_c.GGML_TYPE_F32, "q->type == GGML_TYPE_F32");
+    ggml.impl.assert(q.type == ggml.types.GGML_TYPE_F32, "q->type == GGML_TYPE_F32");
 
     // input tensor rows must be contiguous
     ggml.impl.assert(q.nb[0] == ggml.types.ggml_type_size(q.type), "nbq0 == ggml_type_size(q->type)");
@@ -201,7 +201,7 @@ fn simdGemm(C: [*]f32, A: [*]const f32, B: [*]const f32, M: usize, K: usize, N: 
 ///   for `reduce_partials` instead of normalising into `dst`.
 fn oneChunk(
     params: *const ggml.cpu.defs.ComputeParams,
-    dst: *ggml.impl.ggml_c.ggml_tensor,
+    dst: *ggml.types.ggml_tensor,
     ir0: i64,
     ir1: i64,
     ic_start: i64,
@@ -209,14 +209,14 @@ fn oneChunk(
     partials: ?[*]f32,
     partial_stride: i64,
 ) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const mask: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[3];
-    const sinks: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[4];
-    const kv_rows: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[5];
-    const bias: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[6];
-    const bias_idxs: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[7];
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const mask: ?*ggml.types.ggml_tensor = dst.src[3];
+    const sinks: ?*ggml.types.ggml_tensor = dst.src[4];
+    const kv_rows: ?*ggml.types.ggml_tensor = dst.src[5];
+    const bias: ?*ggml.types.ggml_tensor = dst.src[6];
+    const bias_idxs: ?*ggml.types.ggml_tensor = dst.src[7];
 
     const neq1 = q.ne[1];
     const neq2 = q.ne[2];
@@ -256,7 +256,7 @@ fn oneChunk(
     const v_to_float = ggml.types.ggml_get_type_traits(v.type).*.to_float;
 
     ggml.impl.assert(q_to_vec_dot != null, "q_to_vec_dot && \"fattn: unsupported K-type\"");
-    ggml.impl.assert(v.type == ggml.impl.ggml_c.GGML_TYPE_F32 or v_to_float != null, "(v->type == GGML_TYPE_F32 || v_to_float) && \"fattn: unsupported V-type\"");
+    ggml.impl.assert(v.type == ggml.types.GGML_TYPE_F32 or v_to_float != null, "(v->type == GGML_TYPE_F32 || v_to_float) && \"fattn: unsupported V-type\"");
 
     const ith: usize = @intCast(params.ith);
     const dk: usize = @intCast(DK);
@@ -278,12 +278,12 @@ fn oneChunk(
         const wbase: [*]f32 = @ptrCast(@alignCast(params.wdata.?));
         const VKQ32 = wbase + ith * (1 * dk + 2 * dv + ggml.cpu.ops.common.cache_line_size_f32); // FP32 VKQ accumulator
         const V32 = VKQ32 + 1 * dv; // (temporary) FP32 V buffer
-        const Q_q: [*]ggml.impl.ggml_c.ggml_fp16_t = @ptrCast(@alignCast(VKQ32 + 2 * dv)); // (temporary) buffer for Q converted to quantized/FP16
+        const Q_q: [*]ggml.types.ggml_fp16_t = @ptrCast(@alignCast(VKQ32 + 2 * dv)); // (temporary) buffer for Q converted to quantized/FP16
 
         @memset(VKQ32[0..dv], 0);
 
-        const mp: ?[*]const ggml.impl.ggml_c.ggml_fp16_t = if (mask) |m|
-            ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_fp16_t, m.data, ggml.cpu.ops.common.byteOff(iq1, m.nb[1]) + ggml.cpu.ops.common.byteOff(@rem(iq2, m.ne[2]), m.nb[2]) + ggml.cpu.ops.common.byteOff(@rem(iq3, m.ne[3]), m.nb[3]))
+        const mp: ?[*]const ggml.types.ggml_fp16_t = if (mask) |m|
+            ggml.cpu.ops.common.ptr(ggml.types.ggml_fp16_t, m.data, ggml.cpu.ops.common.byteOff(iq1, m.nb[1]) + ggml.cpu.ops.common.byteOff(@rem(iq2, m.ne[2]), m.nb[2]) + ggml.cpu.ops.common.byteOff(@rem(iq3, m.ne[3]), m.nb[3]))
         else
             null;
 
@@ -359,7 +359,7 @@ fn oneChunk(
             }
 
             // V += v*libm.expf(s - M)
-            if (v.type == ggml.impl.ggml_c.GGML_TYPE_F16) {
+            if (v.type == ggml.types.GGML_TYPE_F16) {
                 ggml.cpu.ops.vecinline.mad_f16_f32(DV, VKQ32, @ptrCast(@alignCast(v_data)), vs);
             } else if (v_to_float) |to_float| {
                 to_float(v_data, V32, DV);
@@ -433,12 +433,12 @@ const KvRow = struct {
 /// row through `kv_rows`; a padding row (negative) is masked to `-inf`, so the
 /// C reads row 0 for it. An indexed bias is added to the mask before the
 /// slope scales it, as in `oneChunk`.
-fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor, ir0: i64, ir1: i64) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const mask: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[3];
-    const sinks: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[4];
+fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor, ir0: i64, ir1: i64) void {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const mask: ?*ggml.types.ggml_tensor = dst.src[3];
+    const sinks: ?*ggml.types.ggml_tensor = dst.src[4];
 
     const neq1 = q.ne[1];
     const neq2 = q.ne[2];
@@ -482,11 +482,11 @@ fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml
     const KV_TILE_SZ = kv_tile_sz;
 
     // with kv_rows the loop runs over the mask columns and reads K/V rows through kv_rows
-    const kv_rows: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[5];
+    const kv_rows: ?*ggml.types.ggml_tensor = dst.src[5];
     const n_kv_cols: i64 = if (kv_rows) |kr| kr.ne[0] else nek1;
 
-    const bias: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[6];
-    const bias_idxs: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[7];
+    const bias: ?*ggml.types.ggml_tensor = dst.src[6];
+    const bias_idxs: ?*ggml.types.ggml_tensor = dst.src[7];
     const n_bins: i64 = if (bias) |t| t.ne[0] else 0;
 
     var ir: i64 = ir0;
@@ -569,7 +569,7 @@ fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml
             if (mask) |m| {
                 var can_skip = true;
                 for (0..tile_rows) |tq| {
-                    const mp_row = ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_fp16_t, m.data, ggml.cpu.ops.common.byteOff(iq1 + @as(i64, @intCast(tq)), m.nb[1]) + ggml.cpu.ops.common.byteOff(@rem(iq2, m.ne[2]), m.nb[2]) + ggml.cpu.ops.common.byteOff(@rem(iq3, m.ne[3]), m.nb[3]));
+                    const mp_row = ggml.cpu.ops.common.ptr(ggml.types.ggml_fp16_t, m.data, ggml.cpu.ops.common.byteOff(iq1 + @as(i64, @intCast(tq)), m.nb[1]) + ggml.cpu.ops.common.byteOff(@rem(iq2, m.ne[2]), m.nb[2]) + ggml.cpu.ops.common.byteOff(@rem(iq3, m.ne[3]), m.nb[3]));
                     const qrow = iq3 * neq1 + iq1 + @as(i64, @intCast(tq));
                     const bias_row: ?[*]const f32 = if (bias) |t| ggml.cpu.ops.common.ptr(f32, t.data, ggml.cpu.ops.common.byteOff(qrow, t.nb[2]) + ggml.cpu.ops.common.byteOff(iq2, t.nb[1])) else null;
                     const bins: ?[*]const i32 = if (bias_idxs) |bi| ggml.cpu.ops.common.ptr(i32, bi.data, ggml.cpu.ops.common.byteOff(qrow, bi.nb[1])) else null;
@@ -600,8 +600,8 @@ fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml
             // Zero-pad the last tile so the GEMM always operates on KV_TILE_SZ columns
             for (0..kv_tile) |tk| {
                 const k_off = ggml.cpu.ops.common.byteOff(kv_row.at(ic + @as(i64, @intCast(tk))), nbk1) + ggml.cpu.ops.common.byteOff(ik2, nbk2) + ggml.cpu.ops.common.byteOff(ik3, nbk3);
-                if (kv_type == ggml.impl.ggml_c.GGML_TYPE_F16) {
-                    const k_f16 = ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_fp16_t, k.data, k_off);
+                if (kv_type == ggml.types.GGML_TYPE_F16) {
+                    const k_f16 = ggml.cpu.ops.common.ptr(ggml.types.ggml_fp16_t, k.data, k_off);
                     for (0..dk) |d| {
                         K_f32[d * KV_TILE_SZ + tk] = ggml.impl.fp16ToFp32(k_f16[d]);
                     }
@@ -669,8 +669,8 @@ fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml
             // Pack V tile to contiguous F32, zero-padded
             for (0..kv_tile) |tk| {
                 const v_off = ggml.cpu.ops.common.byteOff(kv_row.at(ic + @as(i64, @intCast(tk))), nbv1) + ggml.cpu.ops.common.byteOff(iv2, nbv2) + ggml.cpu.ops.common.byteOff(iv3, nbv3);
-                if (kv_type == ggml.impl.ggml_c.GGML_TYPE_F16) {
-                    ggml.cpu.convert.ggml_cpu_fp16_to_fp32(ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_fp16_t, v.data, v_off), V32 + tk * dv, DV);
+                if (kv_type == ggml.types.GGML_TYPE_F16) {
+                    ggml.cpu.convert.ggml_cpu_fp16_to_fp32(ggml.cpu.ops.common.ptr(ggml.types.ggml_fp16_t, v.data, v_off), V32 + tk * dv, DV);
                 } else {
                     @memcpy((V32 + tk * dv)[0..dv], ggml.cpu.ops.common.ptr(f32, v.data, v_off)[0..dv]);
                 }
@@ -726,10 +726,10 @@ fn tiled(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml
 ///
 /// Combines the per-chunk `[M, S, VKQ]` the split-KV path wrote. Partials
 /// layout in `wdata`: `[n_q_heads][n_chunks][2 + DV]`.
-fn reducePartials(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor, n_chunks: i64, chunk_size: i64) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn reducePartials(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor, n_chunks: i64, chunk_size: i64) void {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     const DK = k.ne[0];
     const DV = v.ne[0];
@@ -802,10 +802,10 @@ fn reducePartials(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
 /// Ports `ggml_compute_forward_flash_attn_ext_f16` (ops.cpp:9582 @1579b0254),
 /// the `GGML_SIMD` arm without SVE for the tiled-path guard, which x86
 /// skips.
-fn flashAttnExtF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
+fn flashAttnExtF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
 
     const neq1 = q.ne[1];
     const neq2 = q.ne[2];
@@ -826,11 +826,11 @@ fn flashAttnExtF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.g
     const use_ref = params.use_ref;
 
     // with kv_rows the loops run over the mask columns, the split KV path does not support it
-    const kv_rows: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[5];
+    const kv_rows: ?*ggml.types.ggml_tensor = dst.src[5];
     const n_kv_cols: i64 = if (kv_rows) |kr| kr.ne[0] else nek1;
 
-    const kv_is_f32_or_f16 = (k.type == ggml.impl.ggml_c.GGML_TYPE_F32 or k.type == ggml.impl.ggml_c.GGML_TYPE_F16);
-    const use_split_kv_path = !use_ref and kv_rows == null and (neq1 == 1 and neq3 == 1) and kv_is_f32_or_f16 and (k.type == v.type) and q.type == ggml.impl.ggml_c.GGML_TYPE_F32 and nek1 >= 512;
+    const kv_is_f32_or_f16 = (k.type == ggml.types.GGML_TYPE_F32 or k.type == ggml.types.GGML_TYPE_F16);
+    const use_split_kv_path = !use_ref and kv_rows == null and (neq1 == 1 and neq3 == 1) and kv_is_f32_or_f16 and (k.type == v.type) and q.type == ggml.types.GGML_TYPE_F32 and nek1 >= 512;
 
     if (use_split_kv_path) {
         const chunk_size = @divTrunc(nek1 + nth - 1, nth);
@@ -887,7 +887,7 @@ fn flashAttnExtF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.g
         const dr = @divTrunc(nr + nchunk - 1, nchunk);
 
         var use_tiled = !use_ref and
-            (q.type == ggml.impl.ggml_c.GGML_TYPE_F32 and
+            (q.type == ggml.types.GGML_TYPE_F32 and
                 kv_is_f32_or_f16 and
                 k.type == v.type and
                 neq1 >= @as(i64, q_tile_sz));
@@ -916,10 +916,10 @@ fn flashAttnExtF16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.g
 }
 
 /// Ports `ggml_compute_forward_flash_attn_ext` (ops.cpp:9724 @1579b0254).
-pub fn ggml_compute_forward_flash_attn_ext(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_flash_attn_ext(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
     ggml.impl.assert(!ggml.impl.flashAttnExtHasBias(dst) or ggml.impl.flashAttnExtBiasIsIndexed(dst), "!ggml_flash_attn_ext_has_bias(dst) || ggml_flash_attn_ext_bias_is_indexed(dst)");
     switch (ggml.ops.ggml_prec_get_acc(dst)) {
-        ggml.impl.ggml_c.GGML_PREC_UNDEFINED, ggml.impl.ggml_c.GGML_PREC_F32, ggml.impl.ggml_c.GGML_PREC_BF16 => {
+        ggml.types.GGML_PREC_UNDEFINED, ggml.types.GGML_PREC_F32, ggml.types.GGML_PREC_BF16 => {
             // uses F32 accumulators
             flashAttnExtF16(params, dst);
         },
@@ -933,11 +933,11 @@ pub fn ggml_compute_forward_flash_attn_ext(params: *const ggml.cpu.defs.ComputeP
 /// Ports `ggml_compute_forward_flash_attn_back_f32` (ops.cpp:9745 @1579b0254),
 /// the arm without `GGML_SOFT_MAX_ACCELERATE`, which nothing defines (it is
 /// commented out at ggml.c:327).
-fn flashAttnBackF32(params: *const ggml.cpu.defs.ComputeParams, masked: bool, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const v = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]);
-    const d = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[3]);
+fn flashAttnBackF32(params: *const ggml.cpu.defs.ComputeParams, masked: bool, dst: *ggml.types.ggml_tensor) void {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const v = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]);
+    const d = ggml.impl.one(ggml.types.ggml_tensor, dst.src[3]);
 
     const neq0 = q.ne[0];
     const neq1 = q.ne[1];
@@ -1012,8 +1012,8 @@ fn flashAttnBackF32(params: *const ggml.cpu.defs.ComputeParams, masked: bool, ds
     const tsize = ggml.types.ggml_type_size(result_type);
 
     const offs_q: usize = 0;
-    const offs_k = offs_q + stdlib.num.pad(usize, elem_q * tsize, ggml.impl.ggml_c.GGML_MEM_ALIGN);
-    const offs_v = offs_k + stdlib.num.pad(usize, elem_k * tsize, ggml.impl.ggml_c.GGML_MEM_ALIGN);
+    const offs_k = offs_q + stdlib.num.pad(usize, elem_q * tsize, ggml.types.GGML_MEM_ALIGN);
+    const offs_v = offs_k + stdlib.num.pad(usize, elem_k * tsize, ggml.types.GGML_MEM_ALIGN);
 
     const grad_q = ggml.cpu.ops.common.ptr(u8, dst.data, 0);
     const grad_k = ggml.cpu.ops.common.ptr(u8, dst.data, offs_k);
@@ -1198,11 +1198,11 @@ fn flashAttnBackF32(params: *const ggml.cpu.defs.ComputeParams, masked: bool, ds
 }
 
 /// Ports `ggml_compute_forward_flash_attn_back` (ops.cpp:10060 @1579b0254).
-pub fn ggml_compute_forward_flash_attn_back(params: *const ggml.cpu.defs.ComputeParams, masked: bool, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_flash_attn_back(params: *const ggml.cpu.defs.ComputeParams, masked: bool, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (q.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => flashAttnBackF32(params, masked, dst),
+        ggml.types.GGML_TYPE_F32 => flashAttnBackF32(params, masked, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -1215,16 +1215,16 @@ pub fn ggml_compute_forward_flash_attn_back(params: *const ggml.cpu.defs.Compute
 /// `score += MAX(qk, 0.0f) * w_row[h]` is one expression — the ternary the
 /// macro expands to is the product's left operand, not a barrier — so each
 /// head's contribution is fused.
-pub fn ggml_compute_forward_lightning_indexer(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const w = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]); // weights
-    const m = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[3]); // mask
+pub fn ggml_compute_forward_lightning_indexer(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const w = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]); // weights
+    const m = ggml.impl.one(ggml.types.ggml_tensor, dst.src[3]); // mask
 
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type  == GGML_TYPE_F32");
-    ggml.impl.assert(q.type == ggml.impl.ggml_c.GGML_TYPE_F32, "q->type == GGML_TYPE_F32");
-    ggml.impl.assert(w.type == ggml.impl.ggml_c.GGML_TYPE_F32, "w->type == GGML_TYPE_F32");
-    ggml.impl.assert(m.type == ggml.impl.ggml_c.GGML_TYPE_F16, "m->type == GGML_TYPE_F16");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "dst->type  == GGML_TYPE_F32");
+    ggml.impl.assert(q.type == ggml.types.GGML_TYPE_F32, "q->type == GGML_TYPE_F32");
+    ggml.impl.assert(w.type == ggml.types.GGML_TYPE_F32, "w->type == GGML_TYPE_F32");
+    ggml.impl.assert(m.type == ggml.types.GGML_TYPE_F16, "m->type == GGML_TYPE_F16");
 
     ggml.impl.assert(dst.nb[0] == ggml.types.ggml_type_size(dst.type), "nb0 == ggml_type_size(dst->type)");
     ggml.impl.assert(q.nb[0] == ggml.types.ggml_type_size(q.type), "nbq0 == ggml_type_size(q->type)");
@@ -1239,7 +1239,7 @@ pub fn ggml_compute_forward_lightning_indexer(params: *const ggml.cpu.defs.Compu
     const n_kv = k.ne[2];
 
     const k_to_float = ggml.types.ggml_get_type_traits(k.type).*.to_float;
-    ggml.impl.assert(k.type == ggml.impl.ggml_c.GGML_TYPE_F32 or k_to_float != null, "(k->type == GGML_TYPE_F32 || k_to_float) && \"lightning indexer: unsupported K-type\"");
+    ggml.impl.assert(k.type == ggml.types.GGML_TYPE_F32 or k_to_float != null, "(k->type == GGML_TYPE_F32 || k_to_float) && \"lightning indexer: unsupported K-type\"");
 
     const nr = n_kv;
     const ith: i64 = params.ith;
@@ -1261,7 +1261,7 @@ pub fn ggml_compute_forward_lightning_indexer(params: *const ggml.cpu.defs.Compu
         var t: i64 = 0;
         while (t < n_tokens) : (t += 1) {
             const w_row = ggml.cpu.ops.common.ptr(f32, w.data, ggml.cpu.ops.common.byteOff(t, w.nb[1]) + ggml.cpu.ops.common.byteOff(s, w.nb[3]));
-            const m_row = ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_fp16_t, m.data, ggml.cpu.ops.common.byteOff(t, m.nb[1]) + ggml.cpu.ops.common.byteOff(@rem(s, m.ne[3]), m.nb[3]));
+            const m_row = ggml.cpu.ops.common.ptr(ggml.types.ggml_fp16_t, m.data, ggml.cpu.ops.common.byteOff(t, m.nb[1]) + ggml.cpu.ops.common.byteOff(@rem(s, m.ne[3]), m.nb[3]));
             const dst_row = ggml.cpu.ops.common.ptr(f32, dst.data, ggml.cpu.ops.common.byteOff(t, dst.nb[1]) + ggml.cpu.ops.common.byteOff(s, dst.nb[3]));
             var ik: i64 = ir0;
             while (ik < ir1) : (ik += 1) {

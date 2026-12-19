@@ -69,7 +69,7 @@ const Mapping = struct {
 };
 
 /// A `ggml_backend_buffer_ptr`: frees its buffer at the end of its scope.
-fn freeBuffer(buf: ggml.impl.ggml_c.ggml_backend_buffer_t) void {
+fn freeBuffer(buf: ggml.backend.ggml_backend_buffer_t) void {
     if (buf != null) ggml.backend.ggml_backend_buffer_free(buf);
 }
 
@@ -96,7 +96,7 @@ const Direction = enum { device_to_host, host_to_device };
 /// Return: true when every copy was done here (by the kernel or by DMA
 /// through the registered span), false when the caller must do them one at
 /// a time.
-fn copyTensorN(device: c_int, direction: Direction, tensors: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) bool {
+fn copyTensorN(device: c_int, direction: Direction, tensors: [*c]const [*c]const ggml.types.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) bool {
     const to_host = direction == .device_to_host;
     // Provisional dispatch values based on experiments.
     const min_batch_reads: usize = 128;
@@ -158,13 +158,13 @@ fn copyTensorN(device: c_int, direction: Direction, tensors: [*c]const [*c]const
     // Keep descriptor storage alive until the final stream synchronization.
     const max_batch_descriptors: usize = 128 * 1024;
     const bytes: usize = @as(usize, @min(n_reads_kernel, max_batch_descriptors)) * @sizeOf(Descriptor);
-    const descriptors: ggml.impl.ggml_c.ggml_backend_buffer_t = if (n_reads_kernel != 0) ggml.backend.ggml_backend_buft_alloc_buffer(ggml.cuda.backend.bufferType(device), bytes) else null;
+    const descriptors: ggml.backend.ggml_backend_buffer_t = if (n_reads_kernel != 0) ggml.backend.ggml_backend_buft_alloc_buffer(ggml.cuda.backend.bufferType(device), bytes) else null;
     defer freeBuffer(descriptors);
     if (descriptors == null) {
         n_reads_kernel = 0;
     }
     const host_type = ggml.cuda.backend.hostBufferType();
-    const host_descriptors: ggml.impl.ggml_c.ggml_backend_buffer_t = if (n_reads_kernel != 0) ggml.backend.ggml_backend_buft_alloc_buffer(host_type, bytes) else null;
+    const host_descriptors: ggml.backend.ggml_backend_buffer_t = if (n_reads_kernel != 0) ggml.backend.ggml_backend_buft_alloc_buffer(host_type, bytes) else null;
     defer freeBuffer(host_descriptors);
     if (host_descriptors == null or ggml.backend.ggml_backend_buffer_get_type(host_descriptors) != host_type) {
         n_reads_kernel = 0;
@@ -225,8 +225,8 @@ fn copyTensorN(device: c_int, direction: Direction, tensors: [*c]const [*c]const
 
 /// `tensors[i]->data`, read through `impl.one` (a `[*c]` field access
 /// miscompiles otherwise).
-fn tensorData(t: [*c]const ggml.impl.ggml_c.ggml_tensor) *anyopaque {
-    return ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, @constCast(t)).data.?;
+fn tensorData(t: [*c]const ggml.types.ggml_tensor) *anyopaque {
+    return ggml.impl.one(ggml.types.ggml_tensor, @constCast(t)).data.?;
 }
 
 /// Ports `ggml_cuda_get_tensor_n` (batch-copy.cu:209 @1579b0254).
@@ -238,7 +238,7 @@ fn tensorData(t: [*c]const ggml.impl.ggml_c.ggml_tensor) *anyopaque {
 ///
 /// Return: true when every read was done here, false when the caller must
 /// do them one at a time.
-pub fn getTensorN(device: c_int, tensors: [*c]const [*c]const ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) bool {
+pub fn getTensorN(device: c_int, tensors: [*c]const [*c]const ggml.types.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) bool {
     return copyTensorN(device, .device_to_host, tensors, @ptrCast(data), offsets, sizes, n_tensors);
 }
 
@@ -251,6 +251,6 @@ pub fn getTensorN(device: c_int, tensors: [*c]const [*c]const ggml.impl.ggml_c.g
 ///
 /// Return: true when every write was done here, false when the caller must
 /// do them one at a time.
-pub fn setTensorN(device: c_int, tensors: [*c]const [*c]ggml.impl.ggml_c.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) bool {
+pub fn setTensorN(device: c_int, tensors: [*c]const [*c]ggml.types.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) bool {
     return copyTensorN(device, .host_to_device, @ptrCast(tensors), data, offsets, sizes, n_tensors);
 }

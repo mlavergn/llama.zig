@@ -47,6 +47,288 @@ const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 
+// -----------------------------------------------------------------------------
+// ggml-backend.h
+//
+// The header's declarations, in the C ABI's shapes: enums are the
+// integer type and constants C gives them, struct fields keep `[*c]`.
+
+/// Ports `ggml_backend_set_n_threads_t` (ggml-backend.h:234 @1579b0254).
+pub const ggml_backend_set_n_threads_t = ?*const fn (backend: ggml_backend_t, n_threads: c_int) callconv(.c) void;
+
+/// Ports `ggml_backend_get_features_t` (ggml-backend.h:246 @1579b0254).
+pub const ggml_backend_get_features_t = ?*const fn (reg: ggml_backend_reg_t) callconv(.c) [*c]ggml_backend_feature;
+
+/// Ports `ggml_backend_dev_graph_preprocess_t` (ggml-backend.h:238 @1579b0254).
+pub const ggml_backend_dev_graph_preprocess_t = ?*const fn (device: ggml_backend_dev_t, graph: ?*const mod.types.ggml_cgraph) callconv(.c) void;
+
+/// Ports `ggml_backend_buffer_type_t` (ggml-backend.h:24 @1579b0254).
+pub const ggml_backend_buffer_type_t = [*c]ggml_backend_buffer_type;
+
+/// Ports `ggml_backend_buffer_t` (ggml-backend.h:25 @1579b0254).
+pub const ggml_backend_buffer_t = [*c]ggml_backend_buffer;
+
+/// Ports `ggml_backend_event_t` (ggml-backend.h:26 @1579b0254).
+pub const ggml_backend_event_t = [*c]ggml_backend_event;
+
+/// Ports `ggml_backend_t` (ggml-backend.h:27 @1579b0254).
+pub const ggml_backend_t = [*c]ggml_backend;
+
+/// Ports `ggml_backend_graph_plan_t` (ggml-backend.h:28 @1579b0254).
+pub const ggml_backend_graph_plan_t = ?*anyopaque;
+
+/// Ports `ggml_backend_reg_t` (ggml-backend.h:29 @1579b0254).
+pub const ggml_backend_reg_t = [*c]ggml_backend_reg;
+
+/// Ports `ggml_backend_dev_t` (ggml-backend.h:30 @1579b0254).
+pub const ggml_backend_dev_t = [*c]ggml_backend_device;
+
+/// Ports `enum ggml_backend_buffer_usage` (ggml-backend.h:51 @1579b0254).
+pub const ggml_backend_buffer_usage = c_uint;
+pub const GGML_BACKEND_BUFFER_USAGE_ANY: c_int = 0;
+pub const GGML_BACKEND_BUFFER_USAGE_WEIGHTS: c_int = 1;
+pub const GGML_BACKEND_BUFFER_USAGE_COMPUTE: c_int = 2;
+
+/// Ports `enum ggml_backend_dev_type` (ggml-backend.h:139 @1579b0254). The tag
+/// stays in the Zig name: C keeps tags apart from `ggml_backend_dev_type()`.
+pub const enum_ggml_backend_dev_type = c_uint;
+pub const GGML_BACKEND_DEVICE_TYPE_CPU: c_int = 0;
+pub const GGML_BACKEND_DEVICE_TYPE_GPU: c_int = 1;
+pub const GGML_BACKEND_DEVICE_TYPE_IGPU: c_int = 2;
+pub const GGML_BACKEND_DEVICE_TYPE_ACCEL: c_int = 3;
+pub const GGML_BACKEND_DEVICE_TYPE_META: c_int = 4;
+
+/// Ports `struct ggml_backend_dev_caps` (ggml-backend.h:153 @1579b0254).
+pub const ggml_backend_dev_caps = extern struct {
+    async: bool = false,
+    host_buffer: bool = false,
+    buffer_from_host_ptr: bool = false,
+    events: bool = false,
+    mmap_support: bool = false,
+    fast_async_host_input: bool = false,
+};
+
+/// Ports `struct ggml_backend_dev_props` (ggml-backend.h:169 @1579b0254).
+pub const ggml_backend_dev_props = extern struct {
+    name: [*c]const u8 = null,
+    description: [*c]const u8 = null,
+    memory_free: usize = 0,
+    memory_total: usize = 0,
+    type: enum_ggml_backend_dev_type = std.mem.zeroes(enum_ggml_backend_dev_type),
+    device_id: [*c]const u8 = null,
+    caps: ggml_backend_dev_caps = std.mem.zeroes(ggml_backend_dev_caps),
+};
+
+/// Ports `struct ggml_backend_feature` (ggml-backend.h:242 @1579b0254).
+pub const ggml_backend_feature = extern struct {
+    name: [*c]const u8 = null,
+    value: [*c]const u8 = null,
+};
+
+/// Ports `ggml_backend_comm_init_t` (ggml-backend.h:215 @1579b0254).
+pub const ggml_backend_comm_init_t = ?*const fn (backends: [*c]ggml_backend_t, n_backends: usize) callconv(.c) ?*anyopaque;
+
+/// Ports `ggml_backend_comm_free_t` (ggml-backend.h:228 @1579b0254).
+pub const ggml_backend_comm_free_t = ?*const fn (comm_ctx: ?*anyopaque) callconv(.c) void;
+
+/// Ports `ggml_backend_comm_allreduce_tensor_t` (ggml-backend.h:229 @1579b0254).
+pub const ggml_backend_comm_allreduce_tensor_t = ?*const fn (comm_ctx: ?*anyopaque, tensors: [*c][*c]mod.types.ggml_tensor) callconv(.c) bool;
+
+/// Ports `struct ggml_backend_sched` (ggml-backend.h:328 @1579b0254).
+pub const ggml_backend_sched = opaque {};
+
+/// Ports `ggml_backend_sched_t` (ggml-backend.h:328 @1579b0254).
+pub const ggml_backend_sched_t = ?*ggml_backend_sched;
+
+/// Ports `ggml_backend_sched_eval_callback` (ggml-backend.h:337 @1579b0254).
+pub const ggml_backend_sched_eval_callback = ?*const fn (t: [*c]mod.types.ggml_tensor, ask: bool, user_data: ?*anyopaque) callconv(.c) bool;
+
+/// Ports `ggml_backend_sched_copy_callback` (ggml-backend.h:346 @1579b0254).
+pub const ggml_backend_sched_copy_callback = ?*const fn (backend: ggml_backend_t, src: [*c]const mod.types.ggml_tensor, dst: [*c]mod.types.ggml_tensor, graph: ?*mod.types.ggml_cgraph, user_data: ?*anyopaque) callconv(.c) bool;
+
+/// Ports `ggml_backend_sched_realloc_callback` (ggml-backend.h:354 @1579b0254).
+pub const ggml_backend_sched_realloc_callback = ?*const fn (sched: ggml_backend_sched_t, graph: ?*mod.types.ggml_cgraph, backend_ids_changed: bool, graph_size_changed: bool, user_data: ?*anyopaque) callconv(.c) void;
+
+/// Ports `struct ggml_backend_graph_copy` (ggml-backend.h:461 @1579b0254). The
+/// tag stays in the Zig name: C keeps tags apart from `ggml_backend_graph_copy()`.
+pub const struct_ggml_backend_graph_copy = extern struct {
+    buffer: ggml_backend_buffer_t = null,
+    ctx_allocated: ?*mod.types.ggml_context = null,
+    ctx_unallocated: ?*mod.types.ggml_context = null,
+    graph: ?*mod.types.ggml_cgraph = null,
+};
+
+/// Ports `enum ggml_backend_meta_split_axis` (ggml-backend.h:406 @1579b0254).
+pub const ggml_backend_meta_split_axis = c_uint;
+pub const GGML_BACKEND_SPLIT_AXIS_0: c_int = 0;
+pub const GGML_BACKEND_SPLIT_AXIS_1: c_int = 1;
+pub const GGML_BACKEND_SPLIT_AXIS_2: c_int = 2;
+pub const GGML_BACKEND_SPLIT_AXIS_3: c_int = 3;
+pub const GGML_BACKEND_SPLIT_AXIS_MIRRORED: c_int = 10;
+pub const GGML_BACKEND_SPLIT_AXIS_PARTIAL: c_int = 11;
+pub const GGML_BACKEND_SPLIT_AXIS_NONE: c_int = 98;
+pub const GGML_BACKEND_SPLIT_AXIS_UNKNOWN: c_int = 99;
+
+/// Ports `struct ggml_backend_meta_split_state` (ggml-backend.h:422 @1579b0254).
+pub const ggml_backend_meta_split_state = extern struct {
+    axis: ggml_backend_meta_split_axis = std.mem.zeroes(ggml_backend_meta_split_axis),
+    ne: [256]i64 = std.mem.zeroes([256]i64),
+    nr: [16]u32 = std.mem.zeroes([16]u32),
+    n_segments: u32 = 0,
+};
+
+/// Ports `GGML_BACKEND_META_MAX_DEVICES` (ggml-backend.h:404 @1579b0254).
+pub const GGML_BACKEND_META_MAX_DEVICES = @as(c_int, 16);
+
+/// Ports `ggml_backend_meta_get_split_state_t` (ggml-backend.h:449 @1579b0254).
+pub const ggml_backend_meta_get_split_state_t = ?*const fn (tensor: [*c]const mod.types.ggml_tensor, userdata: ?*anyopaque) callconv(.c) ggml_backend_meta_split_state;
+
+/// Ports `ggml_backend_eval_callback` (ggml-backend.h:472 @1579b0254).
+pub const ggml_backend_eval_callback = ?*const fn (node_index: c_int, t1: [*c]mod.types.ggml_tensor, t2: [*c]mod.types.ggml_tensor, user_data: ?*anyopaque) callconv(.c) bool;
+
+// -----------------------------------------------------------------------------
+// ggml-backend-impl.h
+//
+// The header's declarations, in the C ABI's shapes: enums are the
+// integer type and constants C gives them, struct fields keep `[*c]`.
+
+/// Ports `GGML_BACKEND_API_VERSION` (ggml-backend-impl.h:11 @1579b0254).
+pub const GGML_BACKEND_API_VERSION = @as(c_int, 3);
+
+/// Ports `struct ggml_backend_buffer_type_i` (ggml-backend-impl.h:17 @1579b0254).
+pub const ggml_backend_buffer_type_i = extern struct {
+    get_name: ?*const fn (buft: ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 = null,
+    alloc_buffer: ?*const fn (buft: ggml_backend_buffer_type_t, size: usize) callconv(.c) ggml_backend_buffer_t = null,
+    alloc_buffer_n: ?*const fn (buft: ggml_backend_buffer_type_t, tensors: [*c][*c]mod.types.ggml_tensor, n_tensors: c_int) callconv(.c) ggml_backend_buffer_t = null,
+    get_alignment: ?*const fn (buft: ggml_backend_buffer_type_t) callconv(.c) usize = null,
+    get_max_size: ?*const fn (buft: ggml_backend_buffer_type_t) callconv(.c) usize = null,
+    get_alloc_size: ?*const fn (buft: ggml_backend_buffer_type_t, tensor: [*c]const mod.types.ggml_tensor) callconv(.c) usize = null,
+    get_alloc_size_n: ?*const fn (buft: ggml_backend_buffer_type_t, tensors: [*c][*c]mod.types.ggml_tensor, n_tensors: c_int) callconv(.c) usize = null,
+    is_host: ?*const fn (buft: ggml_backend_buffer_type_t) callconv(.c) bool = null,
+};
+
+/// Ports `struct ggml_backend_buffer_type` (ggml-backend-impl.h:35 @1579b0254).
+pub const ggml_backend_buffer_type = extern struct {
+    iface: ggml_backend_buffer_type_i = std.mem.zeroes(ggml_backend_buffer_type_i),
+    device: ggml_backend_dev_t = null,
+    context: ?*anyopaque = null,
+};
+
+/// Ports `struct ggml_backend_buffer_i` (ggml-backend-impl.h:53 @1579b0254).
+pub const ggml_backend_buffer_i = extern struct {
+    free_buffer: ?*const fn (buffer: ggml_backend_buffer_t) callconv(.c) void = null,
+    get_base: ?*const fn (buffer: ggml_backend_buffer_t) callconv(.c) ?*anyopaque = null,
+    init_tensor: ?*const fn (buffer: ggml_backend_buffer_t, tensor: [*c]mod.types.ggml_tensor) callconv(.c) mod.types.ggml_status = null,
+    memset_tensor: ?*const fn (buffer: ggml_backend_buffer_t, tensor: [*c]mod.types.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void = null,
+    set_tensor: ?*const fn (buffer: ggml_backend_buffer_t, tensor: [*c]mod.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void = null,
+    get_tensor: ?*const fn (buffer: ggml_backend_buffer_t, tensor: [*c]const mod.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void = null,
+    set_tensor_2d: ?*const fn (buffer: ggml_backend_buffer_t, tensor: [*c]mod.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void = null,
+    get_tensor_2d: ?*const fn (buffer: ggml_backend_buffer_t, tensor: [*c]const mod.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void = null,
+    cpy_tensor: ?*const fn (buffer: ggml_backend_buffer_t, src: [*c]const mod.types.ggml_tensor, dst: [*c]mod.types.ggml_tensor) callconv(.c) bool = null,
+    clear: ?*const fn (buffer: ggml_backend_buffer_t, value: u8) callconv(.c) void = null,
+    reset: ?*const fn (buffer: ggml_backend_buffer_t) callconv(.c) void = null,
+    set_tensor_n: ?*const fn (buffer: ggml_backend_buffer_t, tensors: [*c]const [*c]mod.types.ggml_tensor, data: [*c]const ?*const anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void = null,
+    get_tensor_n: ?*const fn (buffer: ggml_backend_buffer_t, tensors: [*c]const [*c]const mod.types.ggml_tensor, data: [*c]const ?*anyopaque, offsets: [*c]const usize, sizes: [*c]const usize, n_tensors: usize) callconv(.c) void = null,
+    cpy_tensor_n: ?*const fn (buffer: ggml_backend_buffer_t, srcs: [*c]const [*c]const mod.types.ggml_tensor, dsts: [*c]const [*c]mod.types.ggml_tensor, n_tensors: usize) callconv(.c) bool = null,
+};
+
+/// Ports `struct ggml_backend_buffer` (ggml-backend-impl.h:82 @1579b0254).
+pub const ggml_backend_buffer = extern struct {
+    iface: ggml_backend_buffer_i = std.mem.zeroes(ggml_backend_buffer_i),
+    buft: ggml_backend_buffer_type_t = null,
+    context: ?*anyopaque = null,
+    size: usize = 0,
+    usage: ggml_backend_buffer_usage = std.mem.zeroes(ggml_backend_buffer_usage),
+};
+
+/// Ports `struct ggml_backend_graph_optimize_params` (ggml-backend-impl.h:124 @1579b0254).
+pub const ggml_backend_graph_optimize_params = extern struct {
+    add_alloc_dep: ?*const fn (user_data: ?*anyopaque, tensor: [*c]mod.types.ggml_tensor, until: [*c]mod.types.ggml_tensor) callconv(.c) void = null,
+    add_scratch: ?*const fn (user_data: ?*anyopaque, nbytes: usize, first: [*c]mod.types.ggml_tensor, last: [*c]mod.types.ggml_tensor) callconv(.c) [*c]mod.types.ggml_tensor = null,
+    user_data: ?*anyopaque = null,
+};
+
+/// Ports `struct ggml_backend_i` (ggml-backend-impl.h:140 @1579b0254).
+pub const ggml_backend_i = extern struct {
+    get_name: ?*const fn (backend: ggml_backend_t) callconv(.c) [*c]const u8 = null,
+    free: ?*const fn (backend: ggml_backend_t) callconv(.c) void = null,
+    set_tensor_async: ?*const fn (backend: ggml_backend_t, tensor: [*c]mod.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void = null,
+    get_tensor_async: ?*const fn (backend: ggml_backend_t, tensor: [*c]const mod.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void = null,
+    set_tensor_2d_async: ?*const fn (backend: ggml_backend_t, tensor: [*c]mod.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void = null,
+    get_tensor_2d_async: ?*const fn (backend: ggml_backend_t, tensor: [*c]const mod.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize, n_copies: usize, stride_tensor: usize, stride_data: usize) callconv(.c) void = null,
+    cpy_tensor_async: ?*const fn (backend_src: ggml_backend_t, backend_dst: ggml_backend_t, src: [*c]const mod.types.ggml_tensor, dst: [*c]mod.types.ggml_tensor) callconv(.c) bool = null,
+    synchronize: ?*const fn (backend: ggml_backend_t) callconv(.c) void = null,
+    graph_plan_create: ?*const fn (backend: ggml_backend_t, cgraph: ?*const mod.types.ggml_cgraph) callconv(.c) ggml_backend_graph_plan_t = null,
+    graph_plan_free: ?*const fn (backend: ggml_backend_t, plan: ggml_backend_graph_plan_t) callconv(.c) void = null,
+    graph_plan_update: ?*const fn (backend: ggml_backend_t, plan: ggml_backend_graph_plan_t, cgraph: ?*const mod.types.ggml_cgraph) callconv(.c) void = null,
+    graph_plan_compute: ?*const fn (backend: ggml_backend_t, plan: ggml_backend_graph_plan_t) callconv(.c) mod.types.ggml_status = null,
+    graph_compute: ?*const fn (backend: ggml_backend_t, cgraph: ?*mod.types.ggml_cgraph) callconv(.c) mod.types.ggml_status = null,
+    event_record: ?*const fn (backend: ggml_backend_t, event: ggml_backend_event_t) callconv(.c) void = null,
+    event_wait: ?*const fn (backend: ggml_backend_t, event: ggml_backend_event_t) callconv(.c) void = null,
+    graph_optimize: ?*const fn (backend: ggml_backend_t, cgraph: ?*mod.types.ggml_cgraph, params: [*c]ggml_backend_graph_optimize_params) callconv(.c) void = null,
+};
+
+/// Ports `struct ggml_backend` (ggml-backend-impl.h:177 @1579b0254).
+pub const ggml_backend = extern struct {
+    guid: mod.types.ggml_guid_t = null,
+    iface: ggml_backend_i = std.mem.zeroes(ggml_backend_i),
+    device: ggml_backend_dev_t = null,
+    context: ?*anyopaque = null,
+};
+
+/// Ports `struct ggml_backend_event` (ggml-backend-impl.h:184 @1579b0254).
+pub const ggml_backend_event = extern struct {
+    device: [*c]ggml_backend_device = null,
+    context: ?*anyopaque = null,
+};
+
+/// Ports `struct ggml_backend_device_i` (ggml-backend-impl.h:195 @1579b0254).
+pub const ggml_backend_device_i = extern struct {
+    get_name: ?*const fn (dev: ggml_backend_dev_t) callconv(.c) [*c]const u8 = null,
+    get_description: ?*const fn (dev: ggml_backend_dev_t) callconv(.c) [*c]const u8 = null,
+    get_memory: ?*const fn (dev: ggml_backend_dev_t, free: [*c]usize, total: [*c]usize) callconv(.c) void = null,
+    get_type: ?*const fn (dev: ggml_backend_dev_t) callconv(.c) enum_ggml_backend_dev_type = null,
+    get_props: ?*const fn (dev: ggml_backend_dev_t, props: [*c]ggml_backend_dev_props) callconv(.c) void = null,
+    init_backend: ?*const fn (dev: ggml_backend_dev_t, params: [*c]const u8) callconv(.c) ggml_backend_t = null,
+    get_buffer_type: ?*const fn (dev: ggml_backend_dev_t) callconv(.c) ggml_backend_buffer_type_t = null,
+    get_host_buffer_type: ?*const fn (dev: ggml_backend_dev_t) callconv(.c) ggml_backend_buffer_type_t = null,
+    buffer_from_host_ptr: ?*const fn (dev: ggml_backend_dev_t, ptr: ?*anyopaque, size: usize, max_tensor_size: usize) callconv(.c) ggml_backend_buffer_t = null,
+    supports_op: ?*const fn (dev: ggml_backend_dev_t, op: [*c]const mod.types.ggml_tensor) callconv(.c) bool = null,
+    supports_buft: ?*const fn (dev: ggml_backend_dev_t, buft: ggml_backend_buffer_type_t) callconv(.c) bool = null,
+    offload_op: ?*const fn (dev: ggml_backend_dev_t, op: [*c]const mod.types.ggml_tensor) callconv(.c) bool = null,
+    event_new: ?*const fn (dev: ggml_backend_dev_t) callconv(.c) ggml_backend_event_t = null,
+    event_free: ?*const fn (dev: ggml_backend_dev_t, event: ggml_backend_event_t) callconv(.c) void = null,
+    event_synchronize: ?*const fn (dev: ggml_backend_dev_t, event: ggml_backend_event_t) callconv(.c) void = null,
+};
+
+/// Ports `struct ggml_backend_device` (ggml-backend-impl.h:239 @1579b0254).
+pub const ggml_backend_device = extern struct {
+    iface: ggml_backend_device_i = std.mem.zeroes(ggml_backend_device_i),
+    reg: ggml_backend_reg_t = null,
+    context: ?*anyopaque = null,
+};
+
+/// Ports `struct ggml_backend_reg_i` (ggml-backend-impl.h:249 @1579b0254).
+pub const ggml_backend_reg_i = extern struct {
+    get_name: ?*const fn (reg: ggml_backend_reg_t) callconv(.c) [*c]const u8 = null,
+    get_device_count: ?*const fn (reg: ggml_backend_reg_t) callconv(.c) usize = null,
+    get_device: ?*const fn (reg: ggml_backend_reg_t, index: usize) callconv(.c) ggml_backend_dev_t = null,
+    get_proc_address: ?*const fn (reg: ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque = null,
+};
+
+/// Ports `struct ggml_backend_reg` (ggml-backend-impl.h:261 @1579b0254).
+pub const ggml_backend_reg = extern struct {
+    api_version: c_int = 0,
+    iface: ggml_backend_reg_i = std.mem.zeroes(ggml_backend_reg_i),
+    context: ?*anyopaque = null,
+};
+
+/// Ports `ggml_backend_init_t` (ggml-backend-impl.h:270 @1579b0254).
+pub const ggml_backend_init_t = ?*const fn () callconv(.c) ggml_backend_reg_t;
+
+/// Ports `ggml_backend_score_t` (ggml-backend-impl.h:273 @1579b0254).
+pub const ggml_backend_score_t = ?*const fn () callconv(.c) c_int;
+
 /// The heap the rest of ggml uses. A function entered through a C ABI has no
 /// allocator to be handed one, the same reasoning as `backend_reg.zig` and
 /// `gguf.zig`.
@@ -58,7 +340,7 @@ const stdlib = @import("stdlib");
 // only interest is which members are optional and what they default to.
 
 /// Ports `ggml_backend_buft_name` (src/ggml-backend.cpp:35 @1579b0254).
-pub fn ggml_backend_buft_name(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
+pub fn ggml_backend_buft_name(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
     mod.impl.assert(buft != null, "buft");
     return buft.*.iface.get_name.?(buft);
 }
@@ -67,11 +349,11 @@ pub fn ggml_backend_buft_name(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) 
 ///
 /// Return: a buffer of `size` bytes, or a dummy zero-sized buffer when `size`
 /// is 0 — the C returns one rather than asking the backend for nothing.
-pub fn ggml_backend_buft_alloc_buffer(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, size: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+pub fn ggml_backend_buft_alloc_buffer(buft: mod.backend.ggml_backend_buffer_type_t, size: usize) callconv(.c) mod.backend.ggml_backend_buffer_t {
     mod.impl.assert(buft != null, "buft");
     if (size == 0) {
         // return a dummy buffer for zero-sized allocations
-        return ggml_backend_buffer_init(buft, std.mem.zeroes(mod.impl.ggml_c.ggml_backend_buffer_i), null, 0);
+        return ggml_backend_buffer_init(buft, std.mem.zeroes(mod.backend.ggml_backend_buffer_i), null, 0);
     }
     return buft.*.iface.alloc_buffer.?(buft, size);
 }
@@ -93,7 +375,7 @@ const AllocBufferNPlanItem = struct {
 /// the shared planning logic of the two defaults below.
 ///
 /// Return: the plan, owned by the caller and freed with `deinit(allocator)`.
-fn allocBufferNPlan(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors: [*c]?*mod.impl.ggml_c.ggml_tensor, n_tensors: c_int) std.ArrayList(AllocBufferNPlanItem) {
+fn allocBufferNPlan(buft: mod.backend.ggml_backend_buffer_type_t, tensors: [*c]?*mod.types.ggml_tensor, n_tensors: c_int) std.ArrayList(AllocBufferNPlanItem) {
     var plan: std.ArrayList(AllocBufferNPlanItem) = .empty;
 
     const alignment = ggml_backend_buft_get_alignment(buft);
@@ -134,11 +416,11 @@ fn allocBufferNPlan(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors: [
 ///
 /// Return: one buffer, a multi-buffer over several, or null when nothing
 /// needed memory or an allocation failed.
-fn allocBufferNDefault(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors: [*c]?*mod.impl.ggml_c.ggml_tensor, n_tensors: c_int) mod.impl.ggml_c.ggml_backend_buffer_t {
+fn allocBufferNDefault(buft: mod.backend.ggml_backend_buffer_type_t, tensors: [*c]?*mod.types.ggml_tensor, n_tensors: c_int) mod.backend.ggml_backend_buffer_t {
     var plan = allocBufferNPlan(buft, tensors, n_tensors);
     defer plan.deinit(std.heap.c_allocator);
 
-    var buffers: std.ArrayList(mod.impl.ggml_c.ggml_backend_buffer_t) = .empty;
+    var buffers: std.ArrayList(mod.backend.ggml_backend_buffer_t) = .empty;
     defer buffers.deinit(std.heap.c_allocator);
     buffers.ensureTotalCapacity(std.heap.c_allocator, plan.items.len) catch mod.impl.abort("backend: out of memory");
 
@@ -153,17 +435,17 @@ fn allocBufferNDefault(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors
         var tallocr = mod.alloc.ggml_tallocr_new(buffer);
 
         // allocate tensors in the current buffer
-        var t_failed: ?*mod.impl.ggml_c.ggml_tensor = null;
+        var t_failed: ?*mod.types.ggml_tensor = null;
         for (item.first..item.last) |j| {
             const t = tensors[j].?;
             if (t.data == null) {
                 if (t.view_src == null) {
-                    if (mod.alloc.ggml_tallocr_alloc(&tallocr, t) != mod.impl.ggml_c.GGML_STATUS_SUCCESS) {
+                    if (mod.alloc.ggml_tallocr_alloc(&tallocr, t) != mod.types.GGML_STATUS_SUCCESS) {
                         t_failed = t;
                         break;
                     }
                 } else if (t.buffer == null) {
-                    if (mod.backend.ggml_backend_view_init(t) != mod.impl.ggml_c.GGML_STATUS_SUCCESS) {
+                    if (mod.backend.ggml_backend_view_init(t) != mod.types.GGML_STATUS_SUCCESS) {
                         t_failed = t;
                         break;
                     }
@@ -171,7 +453,7 @@ fn allocBufferNDefault(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors
             } else {
                 if (t.view_src != null and t.buffer == null) {
                     // view of a pre-allocated tensor
-                    if (mod.backend.ggml_backend_view_init(t) != mod.impl.ggml_c.GGML_STATUS_SUCCESS) {
+                    if (mod.backend.ggml_backend_view_init(t) != mod.types.GGML_STATUS_SUCCESS) {
                         t_failed = t;
                         break;
                     }
@@ -198,7 +480,7 @@ fn allocBufferNDefault(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors
 /// Ports `ggml_backend_buft_get_alloc_size_n_default` (src/ggml-backend.cpp:163 @1579b0254).
 ///
 /// Return: the total size `allocBufferNDefault` would allocate for `tensors`.
-fn getAllocSizeNDefault(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors: [*c]?*mod.impl.ggml_c.ggml_tensor, n_tensors: c_int) usize {
+fn getAllocSizeNDefault(buft: mod.backend.ggml_backend_buffer_type_t, tensors: [*c]?*mod.types.ggml_tensor, n_tensors: c_int) usize {
     var plan = allocBufferNPlan(buft, tensors, n_tensors);
     defer plan.deinit(std.heap.c_allocator);
 
@@ -211,7 +493,7 @@ fn getAllocSizeNDefault(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensor
 ///
 /// Return: the buffer type's own `alloc_buffer_n` when it has one, else the
 /// default's answer.
-pub fn ggml_backend_buft_alloc_buffer_n(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors: [*c]?*mod.impl.ggml_c.ggml_tensor, n_tensors: c_int) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+pub fn ggml_backend_buft_alloc_buffer_n(buft: mod.backend.ggml_backend_buffer_type_t, tensors: [*c]?*mod.types.ggml_tensor, n_tensors: c_int) callconv(.c) mod.backend.ggml_backend_buffer_t {
     mod.impl.assert(buft != null, "buft");
     if (buft.*.iface.alloc_buffer_n) |f| {
         return f(buft, @ptrCast(tensors), n_tensors);
@@ -220,7 +502,7 @@ pub fn ggml_backend_buft_alloc_buffer_n(buft: mod.impl.ggml_c.ggml_backend_buffe
 }
 
 /// Ports `ggml_backend_buft_get_alignment` (src/ggml-backend.cpp:181 @1579b0254).
-pub fn ggml_backend_buft_get_alignment(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
+pub fn ggml_backend_buft_get_alignment(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
     mod.impl.assert(buft != null, "buft");
     return buft.*.iface.get_alignment.?(buft);
 }
@@ -228,7 +510,7 @@ pub fn ggml_backend_buft_get_alignment(buft: mod.impl.ggml_c.ggml_backend_buffer
 /// Ports `ggml_backend_buft_get_max_size` (src/ggml-backend.cpp:186 @1579b0254).
 ///
 /// Return: the backend's limit, or `SIZE_MAX` — `get_max_size` is optional.
-pub fn ggml_backend_buft_get_max_size(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
+pub fn ggml_backend_buft_get_max_size(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
     mod.impl.assert(buft != null, "buft");
     // get_max_size is optional, defaults to SIZE_MAX
     if (buft.*.iface.get_max_size) |f| {
@@ -241,7 +523,7 @@ pub fn ggml_backend_buft_get_max_size(buft: mod.impl.ggml_c.ggml_backend_buffer_
 ///
 /// Return: the bytes this buffer type needs for `tensor`, which may exceed
 /// `ggml_nbytes` for a type that pads. Defaults to `ggml_nbytes`.
-pub fn ggml_backend_buft_get_alloc_size(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensor: [*c]const mod.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+pub fn ggml_backend_buft_get_alloc_size(buft: mod.backend.ggml_backend_buffer_type_t, tensor: [*c]const mod.types.ggml_tensor) callconv(.c) usize {
     mod.impl.assert(buft != null, "buft");
     // get_alloc_size is optional, defaults to ggml_nbytes
     if (buft.*.iface.get_alloc_size) |f| {
@@ -267,7 +549,7 @@ pub fn ggml_backend_buft_get_alloc_size(buft: mod.impl.ggml_c.ggml_backend_buffe
 ///
 /// Return: the buffer type's own `get_alloc_size_n` when it has one, else the
 /// default's answer.
-pub fn ggml_backend_buft_get_alloc_size_n(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, tensors: [*c]?*mod.impl.ggml_c.ggml_tensor, n_tensors: c_int) callconv(.c) usize {
+pub fn ggml_backend_buft_get_alloc_size_n(buft: mod.backend.ggml_backend_buffer_type_t, tensors: [*c]?*mod.types.ggml_tensor, n_tensors: c_int) callconv(.c) usize {
     mod.impl.assert(buft != null, "buft");
     if (buft.*.iface.get_alloc_size_n) |f| {
         return f(buft, @ptrCast(tensors), n_tensors);
@@ -276,7 +558,7 @@ pub fn ggml_backend_buft_get_alloc_size_n(buft: mod.impl.ggml_c.ggml_backend_buf
 }
 
 /// Ports `ggml_backend_buft_is_host` (src/ggml-backend.cpp:222 @1579b0254).
-pub fn ggml_backend_buft_is_host(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
+pub fn ggml_backend_buft_is_host(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) bool {
     mod.impl.assert(buft != null, "buft");
     if (buft.*.iface.is_host) |f| {
         return f(buft);
@@ -285,7 +567,7 @@ pub fn ggml_backend_buft_is_host(buft: mod.impl.ggml_c.ggml_backend_buffer_type_
 }
 
 /// Ports `ggml_backend_buft_get_device` (src/ggml-backend.cpp:230 @1579b0254).
-pub fn ggml_backend_buft_get_device(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) mod.impl.ggml_c.ggml_backend_dev_t {
+pub fn ggml_backend_buft_get_device(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) mod.backend.ggml_backend_dev_t {
     mod.impl.assert(buft != null, "buft");
     return buft.*.device;
 }
@@ -301,42 +583,42 @@ pub fn ggml_backend_buft_get_device(buft: mod.impl.ggml_c.ggml_backend_buffer_ty
 /// Return: a buffer owned by the caller, released with
 /// `ggml_backend_buffer_free`.
 pub fn ggml_backend_buffer_init(
-    buft: mod.impl.ggml_c.ggml_backend_buffer_type_t,
-    iface: mod.impl.ggml_c.ggml_backend_buffer_i,
+    buft: mod.backend.ggml_backend_buffer_type_t,
+    iface: mod.backend.ggml_backend_buffer_i,
     context: ?*anyopaque,
     size: usize,
-) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
-    const buffer = std.heap.c_allocator.create(mod.impl.ggml_c.struct_ggml_backend_buffer) catch mod.impl.abort("backend: out of memory");
+) callconv(.c) mod.backend.ggml_backend_buffer_t {
+    const buffer = std.heap.c_allocator.create(mod.backend.ggml_backend_buffer) catch mod.impl.abort("backend: out of memory");
     buffer.* = .{
         .iface = iface,
         .buft = buft,
         .context = context,
         .size = size,
-        .usage = mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_ANY,
+        .usage = mod.backend.GGML_BACKEND_BUFFER_USAGE_ANY,
     };
     return buffer;
 }
 
 /// Ports `ggml_backend_buffer_name` (src/ggml-backend.cpp:253 @1579b0254).
-pub fn ggml_backend_buffer_name(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) [*c]const u8 {
+pub fn ggml_backend_buffer_name(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) [*c]const u8 {
     return ggml_backend_buft_name(ggml_backend_buffer_get_type(buffer));
 }
 
 /// Ports `ggml_backend_buffer_free` (src/ggml-backend.cpp:257 @1579b0254).
 ///
 /// Return: nothing. Null is accepted, as the C++'s `delete` is.
-pub fn ggml_backend_buffer_free(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
+pub fn ggml_backend_buffer_free(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) void {
     if (buffer == null) {
         return;
     }
     if (buffer.*.iface.free_buffer) |f| {
         f(buffer);
     }
-    std.heap.c_allocator.destroy(@as(*mod.impl.ggml_c.struct_ggml_backend_buffer, @ptrCast(buffer)));
+    std.heap.c_allocator.destroy(@as(*mod.backend.ggml_backend_buffer, @ptrCast(buffer)));
 }
 
 /// Ports `ggml_backend_buffer_get_size` (src/ggml-backend.cpp:268 @1579b0254).
-pub fn ggml_backend_buffer_get_size(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) usize {
+pub fn ggml_backend_buffer_get_size(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) usize {
     mod.impl.assert(buffer != null, "buffer");
     return buffer.*.size;
 }
@@ -346,7 +628,7 @@ pub fn ggml_backend_buffer_get_size(buffer: mod.impl.ggml_c.ggml_backend_buffer_
 /// Return: the buffer's base address, or null for a zero-sized non-meta buffer
 /// or a buffer type with no `get_base`. The C carries a `FIXME` here about
 /// multi-buffers having a non-zero size; it is reproduced as written.
-pub fn ggml_backend_buffer_get_base(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
+pub fn ggml_backend_buffer_get_base(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
     mod.impl.assert(buffer != null, "buffer");
     // get_base is optional if the buffer is zero-sized
     if (!mod.backend_meta.ggml_backend_buffer_is_meta(buffer) and buffer.*.size == 0) {
@@ -366,17 +648,17 @@ pub fn ggml_backend_buffer_get_base(buffer: mod.impl.ggml_c.ggml_backend_buffer_
 }
 
 /// Ports `ggml_backend_buffer_init_tensor` (src/ggml-backend.cpp:293 @1579b0254).
-pub fn ggml_backend_buffer_init_tensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]mod.impl.ggml_c.ggml_tensor) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+pub fn ggml_backend_buffer_init_tensor(buffer: mod.backend.ggml_backend_buffer_t, tensor: [*c]mod.types.ggml_tensor) callconv(.c) mod.types.ggml_status {
     mod.impl.assert(buffer != null, "buffer");
     // init_tensor is optional
     if (buffer.*.iface.init_tensor) |f| {
         return f(buffer, tensor);
     }
-    return mod.impl.ggml_c.GGML_STATUS_SUCCESS;
+    return mod.types.GGML_STATUS_SUCCESS;
 }
 
 /// Ports `ggml_backend_buffer_clear` (src/ggml-backend.cpp:302 @1579b0254).
-pub fn ggml_backend_buffer_clear(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, value: u8) callconv(.c) void {
+pub fn ggml_backend_buffer_clear(buffer: mod.backend.ggml_backend_buffer_t, value: u8) callconv(.c) void {
     mod.impl.assert(buffer != null, "buffer");
     // clear is optional if the buffer is zero-sized
     if (buffer.*.size == 0) {
@@ -386,22 +668,22 @@ pub fn ggml_backend_buffer_clear(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, 
 }
 
 /// Ports `ggml_backend_buffer_get_alignment` (src/ggml-backend.cpp:312 @1579b0254).
-pub fn ggml_backend_buffer_get_alignment(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) usize {
+pub fn ggml_backend_buffer_get_alignment(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) usize {
     return ggml_backend_buft_get_alignment(ggml_backend_buffer_get_type(buffer));
 }
 
 /// Ports `ggml_backend_buffer_get_max_size` (src/ggml-backend.cpp:316 @1579b0254).
-pub fn ggml_backend_buffer_get_max_size(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) usize {
+pub fn ggml_backend_buffer_get_max_size(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) usize {
     return ggml_backend_buft_get_max_size(ggml_backend_buffer_get_type(buffer));
 }
 
 /// Ports `ggml_backend_buffer_get_alloc_size` (src/ggml-backend.cpp:320 @1579b0254).
-pub fn ggml_backend_buffer_get_alloc_size(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]const mod.impl.ggml_c.ggml_tensor) callconv(.c) usize {
+pub fn ggml_backend_buffer_get_alloc_size(buffer: mod.backend.ggml_backend_buffer_t, tensor: [*c]const mod.types.ggml_tensor) callconv(.c) usize {
     return ggml_backend_buft_get_alloc_size(ggml_backend_buffer_get_type(buffer), tensor);
 }
 
 /// Ports `ggml_backend_buffer_is_host` (src/ggml-backend.cpp:324 @1579b0254).
-pub fn ggml_backend_buffer_is_host(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) bool {
+pub fn ggml_backend_buffer_is_host(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) bool {
     return ggml_backend_buft_is_host(ggml_backend_buffer_get_type(buffer));
 }
 
@@ -410,7 +692,7 @@ pub fn ggml_backend_buffer_is_host(buffer: mod.impl.ggml_c.ggml_backend_buffer_t
 /// A multi-buffer or a meta buffer forwards the usage to every buffer it owns.
 /// The C marks those special cases `FIXME: add a generic callback to the buffer
 /// interface`.
-pub fn ggml_backend_buffer_set_usage(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, usage: mod.impl.ggml_c.enum_ggml_backend_buffer_usage) callconv(.c) void {
+pub fn ggml_backend_buffer_set_usage(buffer: mod.backend.ggml_backend_buffer_t, usage: mod.backend.ggml_backend_buffer_usage) callconv(.c) void {
     mod.impl.assert(buffer != null, "buffer");
     buffer.*.usage = usage;
 
@@ -423,19 +705,19 @@ pub fn ggml_backend_buffer_set_usage(buffer: mod.impl.ggml_c.ggml_backend_buffer
 }
 
 /// Ports `ggml_backend_buffer_get_usage` (src/ggml-backend.cpp:340 @1579b0254).
-pub fn ggml_backend_buffer_get_usage(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) mod.impl.ggml_c.enum_ggml_backend_buffer_usage {
+pub fn ggml_backend_buffer_get_usage(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) mod.backend.ggml_backend_buffer_usage {
     mod.impl.assert(buffer != null, "buffer");
     return buffer.*.usage;
 }
 
 /// Ports `ggml_backend_buffer_get_type` (src/ggml-backend.cpp:345 @1579b0254).
-pub fn ggml_backend_buffer_get_type(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_type_t {
+pub fn ggml_backend_buffer_get_type(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) mod.backend.ggml_backend_buffer_type_t {
     mod.impl.assert(buffer != null, "buffer");
     return buffer.*.buft;
 }
 
 /// Ports `ggml_backend_buffer_reset` (src/ggml-backend.cpp:350 @1579b0254).
-pub fn ggml_backend_buffer_reset(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
+pub fn ggml_backend_buffer_reset(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) void {
     mod.impl.assert(buffer != null, "buffer");
     if (buffer.*.iface.reset) |f| {
         f(buffer);
@@ -446,7 +728,7 @@ pub fn ggml_backend_buffer_reset(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) 
 ///
 /// Return: true if the destination's buffer performed the copy; false if it
 /// has no `cpy_tensor`, leaving the caller to fall back.
-pub fn ggml_backend_buffer_copy_tensor(src: [*c]const mod.impl.ggml_c.ggml_tensor, dst: [*c]mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+pub fn ggml_backend_buffer_copy_tensor(src: [*c]const mod.types.ggml_tensor, dst: [*c]mod.types.ggml_tensor) callconv(.c) bool {
     const dst_buf = if (dst.*.view_src != null) dst.*.view_src.*.buffer else dst.*.buffer;
     if (dst_buf.*.iface.cpy_tensor) |f| {
         return f(dst_buf, src, dst);
@@ -458,7 +740,7 @@ pub fn ggml_backend_buffer_copy_tensor(src: [*c]const mod.impl.ggml_c.ggml_tenso
 // Backend
 
 /// Ports `ggml_backend_guid` (src/ggml-backend.cpp:367 @1579b0254).
-pub fn ggml_backend_guid(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) mod.impl.ggml_c.ggml_guid_t {
+pub fn ggml_backend_guid(backend: mod.backend.ggml_backend_t) callconv(.c) mod.types.ggml_guid_t {
     if (backend == null) {
         return null;
     }
@@ -469,7 +751,7 @@ pub fn ggml_backend_guid(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) m
 ///
 /// Return: the backend's name, or the literal `"NULL"` for a null backend —
 /// this is a logging helper and does not assert.
-pub fn ggml_backend_name(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) [*c]const u8 {
+pub fn ggml_backend_name(backend: mod.backend.ggml_backend_t) callconv(.c) [*c]const u8 {
     if (backend == null) {
         return "NULL";
     }
@@ -477,7 +759,7 @@ pub fn ggml_backend_name(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) [
 }
 
 /// Ports `ggml_backend_free` (src/ggml-backend.cpp:381 @1579b0254).
-pub fn ggml_backend_free(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void {
+pub fn ggml_backend_free(backend: mod.backend.ggml_backend_t) callconv(.c) void {
     if (backend == null) {
         return;
     }
@@ -485,23 +767,23 @@ pub fn ggml_backend_free(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) v
 }
 
 /// Ports `ggml_backend_get_default_buffer_type` (src/ggml-backend.cpp:389 @1579b0254).
-pub fn ggml_backend_get_default_buffer_type(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_type_t {
+pub fn ggml_backend_get_default_buffer_type(backend: mod.backend.ggml_backend_t) callconv(.c) mod.backend.ggml_backend_buffer_type_t {
     mod.impl.assert(backend != null, "backend");
     return ggml_backend_dev_buffer_type(backend.*.device);
 }
 
 /// Ports `ggml_backend_alloc_buffer` (src/ggml-backend.cpp:394 @1579b0254).
-pub fn ggml_backend_alloc_buffer(backend: mod.impl.ggml_c.ggml_backend_t, size: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+pub fn ggml_backend_alloc_buffer(backend: mod.backend.ggml_backend_t, size: usize) callconv(.c) mod.backend.ggml_backend_buffer_t {
     return ggml_backend_buft_alloc_buffer(ggml_backend_get_default_buffer_type(backend), size);
 }
 
 /// Ports `ggml_backend_get_alignment` (src/ggml-backend.cpp:398 @1579b0254).
-pub fn ggml_backend_get_alignment(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) usize {
+pub fn ggml_backend_get_alignment(backend: mod.backend.ggml_backend_t) callconv(.c) usize {
     return ggml_backend_buft_get_alignment(ggml_backend_get_default_buffer_type(backend));
 }
 
 /// Ports `ggml_backend_get_max_size` (src/ggml-backend.cpp:402 @1579b0254).
-pub fn ggml_backend_get_max_size(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) usize {
+pub fn ggml_backend_get_max_size(backend: mod.backend.ggml_backend_t) callconv(.c) usize {
     return ggml_backend_buft_get_max_size(ggml_backend_get_default_buffer_type(backend));
 }
 
@@ -510,8 +792,8 @@ pub fn ggml_backend_get_max_size(backend: mod.impl.ggml_c.ggml_backend_t) callco
 /// Falls back to a synchronize plus a blocking set when the backend has no
 /// async path.
 pub fn ggml_backend_tensor_set_async(
-    backend: mod.impl.ggml_c.ggml_backend_t,
-    tensor: [*c]mod.impl.ggml_c.ggml_tensor,
+    backend: mod.backend.ggml_backend_t,
+    tensor: [*c]mod.types.ggml_tensor,
     data: ?*const anyopaque,
     offset: usize,
     size: usize,
@@ -531,8 +813,8 @@ pub fn ggml_backend_tensor_set_async(
 
 /// Ports `ggml_backend_tensor_get_async` (src/ggml-backend.cpp:476 @1579b0254).
 pub fn ggml_backend_tensor_get_async(
-    backend: mod.impl.ggml_c.ggml_backend_t,
-    tensor: [*c]const mod.impl.ggml_c.ggml_tensor,
+    backend: mod.backend.ggml_backend_t,
+    tensor: [*c]const mod.types.ggml_tensor,
     data: ?*anyopaque,
     offset: usize,
     size: usize,
@@ -556,8 +838,8 @@ pub fn ggml_backend_tensor_get_async(
 /// writes when the backend has no 2-D path or there is at most one copy —
 /// note the bounds assertion is only reached on the strided path, as in the C.
 pub fn ggml_backend_tensor_set_2d_async(
-    backend: mod.impl.ggml_c.ggml_backend_t,
-    tensor: [*c]mod.impl.ggml_c.ggml_tensor,
+    backend: mod.backend.ggml_backend_t,
+    tensor: [*c]mod.types.ggml_tensor,
     data: ?*const anyopaque,
     offset: usize,
     size: usize,
@@ -592,8 +874,8 @@ pub fn ggml_backend_tensor_set_2d_async(
 
 /// Ports `ggml_backend_tensor_get_2d_async` (src/ggml-backend.cpp:511 @1579b0254).
 pub fn ggml_backend_tensor_get_2d_async(
-    backend: mod.impl.ggml_c.ggml_backend_t,
-    tensor: [*c]const mod.impl.ggml_c.ggml_tensor,
+    backend: mod.backend.ggml_backend_t,
+    tensor: [*c]const mod.types.ggml_tensor,
     data: ?*anyopaque,
     offset: usize,
     size: usize,
@@ -630,7 +912,7 @@ pub fn ggml_backend_tensor_get_2d_async(
 ///
 /// Writes through the *view source's* buffer when the tensor is a view, which
 /// is the rule everywhere in this file.
-pub fn ggml_backend_tensor_set(tensor: [*c]mod.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
+pub fn ggml_backend_tensor_set(tensor: [*c]mod.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
     mod.impl.assert(tensor != null, "tensor");
     const buf = if (tensor.*.view_src != null) tensor.*.view_src.*.buffer else tensor.*.buffer;
     mod.impl.assert(buf != null, "tensor buffer not set");
@@ -646,7 +928,7 @@ pub fn ggml_backend_tensor_set(tensor: [*c]mod.impl.ggml_c.ggml_tensor, data: ?*
 }
 
 /// Ports `ggml_backend_tensor_get` (src/ggml-backend.cpp:547 @1579b0254).
-pub fn ggml_backend_tensor_get(tensor: [*c]const mod.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
+pub fn ggml_backend_tensor_get(tensor: [*c]const mod.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
     mod.impl.assert(tensor != null, "tensor");
     const buf = if (tensor.*.view_src != null) tensor.*.view_src.*.buffer else tensor.*.buffer;
     mod.impl.assert(buf != null, "tensor buffer not set");
@@ -663,7 +945,7 @@ pub fn ggml_backend_tensor_get(tensor: [*c]const mod.impl.ggml_c.ggml_tensor, da
 
 /// Ports `ggml_backend_tensor_set_2d` (src/ggml-backend.cpp:562 @1579b0254).
 pub fn ggml_backend_tensor_set_2d(
-    tensor: [*c]mod.impl.ggml_c.ggml_tensor,
+    tensor: [*c]mod.types.ggml_tensor,
     data: ?*const anyopaque,
     offset: usize,
     size: usize,
@@ -698,7 +980,7 @@ pub fn ggml_backend_tensor_set_2d(
 
 /// Ports `ggml_backend_tensor_get_2d` (src/ggml-backend.cpp:584 @1579b0254).
 pub fn ggml_backend_tensor_get_2d(
-    tensor: [*c]const mod.impl.ggml_c.ggml_tensor,
+    tensor: [*c]const mod.types.ggml_tensor,
     data: ?*anyopaque,
     offset: usize,
     size: usize,
@@ -743,8 +1025,8 @@ pub fn ggml_backend_tensor_get_2d(
 /// - `ctx`, `getBuffer`: the buffer of index `i` is `getBuffer(ctx, i)`.
 ///
 /// Return: the groups, owned by the caller; free with `freeBuftGroups`.
-fn tensorBuftGroups(n_tensors: usize, ctx: anytype, comptime getBuffer: fn (@TypeOf(ctx), usize) mod.impl.ggml_c.ggml_backend_buffer_t) []std.ArrayList(usize) {
-    var bufts: std.ArrayList(mod.impl.ggml_c.ggml_backend_buffer_type_t) = .empty;
+fn tensorBuftGroups(n_tensors: usize, ctx: anytype, comptime getBuffer: fn (@TypeOf(ctx), usize) mod.backend.ggml_backend_buffer_t) []std.ArrayList(usize) {
+    var bufts: std.ArrayList(mod.backend.ggml_backend_buffer_type_t) = .empty;
     defer bufts.deinit(std.heap.c_allocator);
     var groups: std.ArrayList(std.ArrayList(usize)) = .empty;
     for (0..n_tensors) |i| {
@@ -768,7 +1050,7 @@ fn freeBuftGroups(groups: []std.ArrayList(usize)) void {
 }
 
 /// The buffer a tensor's data lives in: its view source's for a view.
-fn tensorBuffer(tensor: [*c]const mod.impl.ggml_c.ggml_tensor) mod.impl.ggml_c.ggml_backend_buffer_t {
+fn tensorBuffer(tensor: [*c]const mod.types.ggml_tensor) mod.backend.ggml_backend_buffer_t {
     return if (tensor.*.view_src != null) tensor.*.view_src.*.buffer else tensor.*.buffer;
 }
 
@@ -778,7 +1060,7 @@ fn tensorBuffer(tensor: [*c]const mod.impl.ggml_c.ggml_tensor) mod.impl.ggml_c.g
 /// fixed stride on both sides with one size, which `set_2d`/`get_2d` can do
 /// in one call; the four outputs are then that call's arguments.
 fn tensorBatchIs2d(
-    tensors: [*c]const [*c]const mod.impl.ggml_c.ggml_tensor,
+    tensors: [*c]const [*c]const mod.types.ggml_tensor,
     offsets: [*c]const usize,
     sizes: [*c]const usize,
     data_offsets: [*c]const usize,
@@ -824,7 +1106,7 @@ fn tensorBatchIs2d(
 /// message. `is_set` picks the direction.
 fn tensorBatchIo(
     comptime is_set: bool,
-    tensors: [*c]const [*c]mod.impl.ggml_c.ggml_tensor,
+    tensors: [*c]const [*c]mod.types.ggml_tensor,
     data: ?*anyopaque,
     offsets: [*c]const usize,
     sizes: [*c]const usize,
@@ -841,7 +1123,7 @@ fn tensorBatchIo(
         data_ptrs[i] = @as([*]u8, @ptrCast(data.?)) + data_offsets[i];
     }
 
-    var buf: mod.impl.ggml_c.ggml_backend_buffer_t = null;
+    var buf: mod.backend.ggml_backend_buffer_t = null;
     var same_buft = true;
 
     for (0..n_tensors) |i| {
@@ -872,7 +1154,7 @@ fn tensorBatchIo(
 
     if (!same_buft) {
         const groups = tensorBuftGroups(n_tensors, tensors, struct {
-            fn get(ts: [*c]const [*c]mod.impl.ggml_c.ggml_tensor, i: usize) mod.impl.ggml_c.ggml_backend_buffer_t {
+            fn get(ts: [*c]const [*c]mod.types.ggml_tensor, i: usize) mod.backend.ggml_backend_buffer_t {
                 return tensorBuffer(ts[i]);
             }
         }.get);
@@ -880,7 +1162,7 @@ fn tensorBatchIo(
 
         for (groups) |group| {
             const n = group.items.len;
-            const g_tensors = std.heap.c_allocator.alloc([*c]mod.impl.ggml_c.ggml_tensor, n) catch mod.impl.abort("backend: out of memory");
+            const g_tensors = std.heap.c_allocator.alloc([*c]mod.types.ggml_tensor, n) catch mod.impl.abort("backend: out of memory");
             defer std.heap.c_allocator.free(g_tensors);
             const g_sizes = std.heap.c_allocator.alloc(usize, 3 * n) catch mod.impl.abort("backend: out of memory");
             defer std.heap.c_allocator.free(g_sizes);
@@ -930,7 +1212,7 @@ fn tensorBatchIo(
 /// type when they do not, as one `set_2d` when the batch is a fixed stride
 /// over one tensor, and one `set` at a time otherwise.
 pub fn ggml_backend_tensor_set_n(
-    tensors: [*c]const [*c]mod.impl.ggml_c.ggml_tensor,
+    tensors: [*c]const [*c]mod.types.ggml_tensor,
     data: ?*const anyopaque,
     offsets: [*c]const usize,
     sizes: [*c]const usize,
@@ -944,7 +1226,7 @@ pub fn ggml_backend_tensor_set_n(
 ///
 /// `ggml_backend_tensor_set_n` in the other direction.
 pub fn ggml_backend_tensor_get_n(
-    tensors: [*c]const [*c]const mod.impl.ggml_c.ggml_tensor,
+    tensors: [*c]const [*c]const mod.types.ggml_tensor,
     data: ?*anyopaque,
     offsets: [*c]const usize,
     sizes: [*c]const usize,
@@ -961,7 +1243,7 @@ pub fn ggml_backend_tensor_get_n(
 /// unallocated tensor is allowed. Reproduced as written. A buffer without
 /// `memset_tensor` is filled through `ggml_backend_tensor_set`, from a chunk
 /// of at most 1 MiB of `value`.
-pub fn ggml_backend_tensor_memset(tensor: [*c]mod.impl.ggml_c.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
+pub fn ggml_backend_tensor_memset(tensor: [*c]mod.types.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
     mod.impl.assert(tensor != null, "tensor");
     const buf = if (tensor.*.view_src != null) tensor.*.view_src.*.buffer else tensor.*.buffer;
 
@@ -991,28 +1273,28 @@ pub fn ggml_backend_tensor_memset(tensor: [*c]mod.impl.ggml_c.ggml_tensor, value
 }
 
 /// Ports `ggml_backend_synchronize` (src/ggml-backend.cpp:780 @1579b0254).
-pub fn ggml_backend_synchronize(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void {
+pub fn ggml_backend_synchronize(backend: mod.backend.ggml_backend_t) callconv(.c) void {
     mod.impl.assert(backend != null, "backend");
     const f = backend.*.iface.synchronize orelse return;
     f(backend);
 }
 
 /// Ports `ggml_backend_graph_plan_create` (src/ggml-backend.cpp:789 @1579b0254).
-pub fn ggml_backend_graph_plan_create(backend: mod.impl.ggml_c.ggml_backend_t, cgraph: *mod.impl.CGraph) callconv(.c) mod.impl.ggml_c.ggml_backend_graph_plan_t {
+pub fn ggml_backend_graph_plan_create(backend: mod.backend.ggml_backend_t, cgraph: *mod.impl.CGraph) callconv(.c) mod.backend.ggml_backend_graph_plan_t {
     mod.impl.assert(backend != null, "backend");
     mod.impl.assert(backend.*.iface.graph_plan_create != null, "backend->iface.graph_plan_create != NULL");
     return backend.*.iface.graph_plan_create.?(backend, @ptrCast(cgraph));
 }
 
 /// Ports `ggml_backend_graph_plan_free` (src/ggml-backend.cpp:796 @1579b0254).
-pub fn ggml_backend_graph_plan_free(backend: mod.impl.ggml_c.ggml_backend_t, plan: mod.impl.ggml_c.ggml_backend_graph_plan_t) callconv(.c) void {
+pub fn ggml_backend_graph_plan_free(backend: mod.backend.ggml_backend_t, plan: mod.backend.ggml_backend_graph_plan_t) callconv(.c) void {
     mod.impl.assert(backend != null, "backend");
     mod.impl.assert(backend.*.iface.graph_plan_free != null, "backend->iface.graph_plan_free != NULL");
     backend.*.iface.graph_plan_free.?(backend, plan);
 }
 
 /// Ports `ggml_backend_graph_plan_compute` (src/ggml-backend.cpp:803 @1579b0254).
-pub fn ggml_backend_graph_plan_compute(backend: mod.impl.ggml_c.ggml_backend_t, plan: mod.impl.ggml_c.ggml_backend_graph_plan_t) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+pub fn ggml_backend_graph_plan_compute(backend: mod.backend.ggml_backend_t, plan: mod.backend.ggml_backend_graph_plan_t) callconv(.c) mod.types.ggml_status {
     mod.impl.assert(backend != null, "backend");
     mod.impl.assert(backend.*.iface.graph_plan_compute != null, "backend->iface.graph_plan_compute != NULL");
     return backend.*.iface.graph_plan_compute.?(backend, plan);
@@ -1022,38 +1304,38 @@ pub fn ggml_backend_graph_plan_compute(backend: mod.impl.ggml_c.ggml_backend_t, 
 ///
 /// Return: the compute status. Synchronizes before returning, and returns the
 /// status from *before* the synchronize, as the C does.
-pub fn ggml_backend_graph_compute(backend: mod.impl.ggml_c.ggml_backend_t, cgraph: *mod.impl.CGraph) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+pub fn ggml_backend_graph_compute(backend: mod.backend.ggml_backend_t, cgraph: *mod.impl.CGraph) callconv(.c) mod.types.ggml_status {
     const err = ggml_backend_graph_compute_async(backend, cgraph);
     ggml_backend_synchronize(backend);
     return err;
 }
 
 /// Ports `ggml_backend_graph_compute_async` (src/ggml-backend.cpp:816 @1579b0254).
-pub fn ggml_backend_graph_compute_async(backend: mod.impl.ggml_c.ggml_backend_t, cgraph: *mod.impl.CGraph) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+pub fn ggml_backend_graph_compute_async(backend: mod.backend.ggml_backend_t, cgraph: *mod.impl.CGraph) callconv(.c) mod.types.ggml_status {
     mod.impl.assert(backend != null, "backend");
     return backend.*.iface.graph_compute.?(backend, @ptrCast(cgraph));
 }
 
 /// Ports `ggml_backend_supports_op` (src/ggml-backend.cpp:821 @1579b0254).
-pub fn ggml_backend_supports_op(backend: mod.impl.ggml_c.ggml_backend_t, op: [*c]const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+pub fn ggml_backend_supports_op(backend: mod.backend.ggml_backend_t, op: [*c]const mod.types.ggml_tensor) callconv(.c) bool {
     mod.impl.assert(backend != null, "backend");
     return ggml_backend_dev_supports_op(backend.*.device, op);
 }
 
 /// Ports `ggml_backend_supports_buft` (src/ggml-backend.cpp:826 @1579b0254).
-pub fn ggml_backend_supports_buft(backend: mod.impl.ggml_c.ggml_backend_t, buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
+pub fn ggml_backend_supports_buft(backend: mod.backend.ggml_backend_t, buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) bool {
     mod.impl.assert(backend != null, "backend");
     return ggml_backend_dev_supports_buft(backend.*.device, buft);
 }
 
 /// Ports `ggml_backend_offload_op` (src/ggml-backend.cpp:831 @1579b0254).
-pub fn ggml_backend_offload_op(backend: mod.impl.ggml_c.ggml_backend_t, op: [*c]const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+pub fn ggml_backend_offload_op(backend: mod.backend.ggml_backend_t, op: [*c]const mod.types.ggml_tensor) callconv(.c) bool {
     mod.impl.assert(backend != null, "backend");
     return ggml_backend_dev_offload_op(backend.*.device, op);
 }
 
 /// Ports `ggml_backend_get_device` (src/ggml-backend.cpp:836 @1579b0254).
-pub fn ggml_backend_get_device(backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) mod.impl.ggml_c.ggml_backend_dev_t {
+pub fn ggml_backend_get_device(backend: mod.backend.ggml_backend_t) callconv(.c) mod.backend.ggml_backend_dev_t {
     mod.impl.assert(backend != null, "backend");
     return backend.*.device;
 }
@@ -1067,7 +1349,7 @@ pub fn ggml_backend_get_device(backend: mod.impl.ggml_c.ggml_backend_t) callconv
 /// destination writes directly, and otherwise the destination buffer is asked
 /// to do it. The last resort is a malloc'd bounce buffer, which the C logs as
 /// a slow copy under `NDEBUG`.
-pub fn ggml_backend_tensor_copy(src: [*c]const mod.impl.ggml_c.ggml_tensor, dst: [*c]mod.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_backend_tensor_copy(src: [*c]const mod.types.ggml_tensor, dst: [*c]mod.types.ggml_tensor) callconv(.c) void {
     mod.impl.assert(mod.impl.areSameLayout(&src.*, &dst.*), "cannot copy tensors with different layouts");
 
     if (src == dst) {
@@ -1101,8 +1383,8 @@ pub fn ggml_backend_tensor_copy(src: [*c]const mod.impl.ggml_c.ggml_tensor, dst:
 /// by destination buffer type when they do not, and one copy at a time
 /// otherwise.
 pub fn ggml_backend_tensor_copy_n(
-    srcs: [*c]const [*c]const mod.impl.ggml_c.ggml_tensor,
-    dsts: [*c]const [*c]mod.impl.ggml_c.ggml_tensor,
+    srcs: [*c]const [*c]const mod.types.ggml_tensor,
+    dsts: [*c]const [*c]mod.types.ggml_tensor,
     n_tensors: usize,
 ) callconv(.c) void {
     if (n_tensors == 0) {
@@ -1132,7 +1414,7 @@ pub fn ggml_backend_tensor_copy_n(
 
     if (!same_buft) {
         const groups = tensorBuftGroups(n_tensors, dsts, struct {
-            fn get(ds: [*c]const [*c]mod.impl.ggml_c.ggml_tensor, i: usize) mod.impl.ggml_c.ggml_backend_buffer_t {
+            fn get(ds: [*c]const [*c]mod.types.ggml_tensor, i: usize) mod.backend.ggml_backend_buffer_t {
                 return tensorBuffer(ds[i]);
             }
         }.get);
@@ -1140,9 +1422,9 @@ pub fn ggml_backend_tensor_copy_n(
 
         for (groups) |group| {
             const n = group.items.len;
-            const g_srcs = std.heap.c_allocator.alloc([*c]const mod.impl.ggml_c.ggml_tensor, n) catch mod.impl.abort("backend: out of memory");
+            const g_srcs = std.heap.c_allocator.alloc([*c]const mod.types.ggml_tensor, n) catch mod.impl.abort("backend: out of memory");
             defer std.heap.c_allocator.free(g_srcs);
-            const g_dsts = std.heap.c_allocator.alloc([*c]mod.impl.ggml_c.ggml_tensor, n) catch mod.impl.abort("backend: out of memory");
+            const g_dsts = std.heap.c_allocator.alloc([*c]mod.types.ggml_tensor, n) catch mod.impl.abort("backend: out of memory");
             defer std.heap.c_allocator.free(g_dsts);
 
             for (group.items, 0..) |i, k| {
@@ -1170,10 +1452,10 @@ const debug_off = @import("builtin").mode != .debug;
 /// The fallback synchronizes *both* backends before a blocking copy, because
 /// an async copy would otherwise have to wait for work already queued on each.
 pub fn ggml_backend_tensor_copy_async(
-    backend_src: mod.impl.ggml_c.ggml_backend_t,
-    backend_dst: mod.impl.ggml_c.ggml_backend_t,
-    src: [*c]const mod.impl.ggml_c.ggml_tensor,
-    dst: [*c]mod.impl.ggml_c.ggml_tensor,
+    backend_src: mod.backend.ggml_backend_t,
+    backend_dst: mod.backend.ggml_backend_t,
+    src: [*c]const mod.types.ggml_tensor,
+    dst: [*c]mod.types.ggml_tensor,
 ) callconv(.c) void {
     mod.impl.assert(mod.impl.areSameLayout(&src.*, &dst.*), "cannot copy tensors with different layouts");
 
@@ -1204,7 +1486,7 @@ pub fn ggml_backend_tensor_copy_async(
 /// Return: a new event, or null when the device is null or has no events —
 /// the C notes a null device is allowed during the transition to the device
 /// interface.
-pub fn ggml_backend_event_new(device: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod.impl.ggml_c.ggml_backend_event_t {
+pub fn ggml_backend_event_new(device: mod.backend.ggml_backend_dev_t) callconv(.c) mod.backend.ggml_backend_event_t {
     // null device is allowed for the transition period to the device interface
     if (device == null or device.*.iface.event_new == null) {
         return null;
@@ -1213,7 +1495,7 @@ pub fn ggml_backend_event_new(device: mod.impl.ggml_c.ggml_backend_dev_t) callco
 }
 
 /// Ports `ggml_backend_event_free` (src/ggml-backend.cpp:950 @1579b0254).
-pub fn ggml_backend_event_free(event: mod.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
+pub fn ggml_backend_event_free(event: mod.backend.ggml_backend_event_t) callconv(.c) void {
     if (event == null) {
         return;
     }
@@ -1221,21 +1503,21 @@ pub fn ggml_backend_event_free(event: mod.impl.ggml_c.ggml_backend_event_t) call
 }
 
 /// Ports `ggml_backend_event_record` (src/ggml-backend.cpp:957 @1579b0254).
-pub fn ggml_backend_event_record(event: mod.impl.ggml_c.ggml_backend_event_t, backend: mod.impl.ggml_c.ggml_backend_t) callconv(.c) void {
+pub fn ggml_backend_event_record(event: mod.backend.ggml_backend_event_t, backend: mod.backend.ggml_backend_t) callconv(.c) void {
     mod.impl.assert(backend != null, "backend");
     mod.impl.assert(backend.*.iface.event_record != null, "backend->iface.event_record != NULL");
     backend.*.iface.event_record.?(backend, event);
 }
 
 /// Ports `ggml_backend_event_synchronize` (src/ggml-backend.cpp:964 @1579b0254).
-pub fn ggml_backend_event_synchronize(event: mod.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
+pub fn ggml_backend_event_synchronize(event: mod.backend.ggml_backend_event_t) callconv(.c) void {
     mod.impl.assert(event != null, "event");
     mod.impl.assert(event.*.device.*.iface.event_synchronize != null, "event->device->iface.event_synchronize");
     event.*.device.*.iface.event_synchronize.?(event.*.device, event);
 }
 
 /// Ports `ggml_backend_event_wait` (src/ggml-backend.cpp:971 @1579b0254).
-pub fn ggml_backend_event_wait(backend: mod.impl.ggml_c.ggml_backend_t, event: mod.impl.ggml_c.ggml_backend_event_t) callconv(.c) void {
+pub fn ggml_backend_event_wait(backend: mod.backend.ggml_backend_t, event: mod.backend.ggml_backend_event_t) callconv(.c) void {
     mod.impl.assert(backend != null, "backend");
     mod.impl.assert(backend.*.iface.event_wait != null, "backend->iface.event_wait != NULL");
     backend.*.iface.event_wait.?(backend, event);
@@ -1247,7 +1529,7 @@ pub fn ggml_backend_event_wait(backend: mod.impl.ggml_c.ggml_backend_t, event: m
 /// here rather than exported: `backend_sched.zig` is the one caller.
 /// `params` carries the scheduler's `add_alloc_dep` callback, through which a
 /// backend that runs nodes out of order keeps tensors alive longer.
-pub fn graphOptimize(backend: mod.impl.ggml_c.ggml_backend_t, cgraph: *mod.impl.CGraph, params: *mod.impl.ggml_c.struct_ggml_backend_graph_optimize_params) void {
+pub fn graphOptimize(backend: mod.backend.ggml_backend_t, cgraph: *mod.impl.CGraph, params: *mod.backend.ggml_backend_graph_optimize_params) void {
     mod.impl.assert(backend != null, "backend");
     if (backend.*.iface.graph_optimize) |f| {
         f(backend, @ptrCast(cgraph), params);
@@ -1258,25 +1540,25 @@ pub fn graphOptimize(backend: mod.impl.ggml_c.ggml_backend_t, cgraph: *mod.impl.
 // Backend device
 
 /// Ports `ggml_backend_dev_name` (src/ggml-backend.cpp:987 @1579b0254).
-pub fn ggml_backend_dev_name(device: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
+pub fn ggml_backend_dev_name(device: mod.backend.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     mod.impl.assert(device != null, "device");
     return device.*.iface.get_name.?(device);
 }
 
 /// Ports `ggml_backend_dev_description` (src/ggml-backend.cpp:992 @1579b0254).
-pub fn ggml_backend_dev_description(device: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
+pub fn ggml_backend_dev_description(device: mod.backend.ggml_backend_dev_t) callconv(.c) [*c]const u8 {
     mod.impl.assert(device != null, "device");
     return device.*.iface.get_description.?(device);
 }
 
 /// Ports `ggml_backend_dev_memory` (src/ggml-backend.cpp:997 @1579b0254).
-pub fn ggml_backend_dev_memory(device: mod.impl.ggml_c.ggml_backend_dev_t, free: [*c]usize, total: [*c]usize) callconv(.c) void {
+pub fn ggml_backend_dev_memory(device: mod.backend.ggml_backend_dev_t, free: [*c]usize, total: [*c]usize) callconv(.c) void {
     mod.impl.assert(device != null, "device");
     device.*.iface.get_memory.?(device, free, total);
 }
 
 /// Ports `ggml_backend_dev_type` (src/ggml-backend.cpp:1002 @1579b0254).
-pub fn ggml_backend_dev_type(device: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod.impl.ggml_c.enum_ggml_backend_dev_type {
+pub fn ggml_backend_dev_type(device: mod.backend.ggml_backend_dev_t) callconv(.c) mod.backend.enum_ggml_backend_dev_type {
     mod.impl.assert(device != null, "device");
     return device.*.iface.get_type.?(device);
 }
@@ -1285,26 +1567,26 @@ pub fn ggml_backend_dev_type(device: mod.impl.ggml_c.ggml_backend_dev_t) callcon
 ///
 /// Zeroes `props` first, so a device that fills only some fields leaves the
 /// rest defined.
-pub fn ggml_backend_dev_get_props(device: mod.impl.ggml_c.ggml_backend_dev_t, props: [*c]mod.impl.ggml_c.struct_ggml_backend_dev_props) callconv(.c) void {
+pub fn ggml_backend_dev_get_props(device: mod.backend.ggml_backend_dev_t, props: [*c]mod.backend.ggml_backend_dev_props) callconv(.c) void {
     mod.impl.assert(device != null, "device");
-    props.* = std.mem.zeroes(mod.impl.ggml_c.struct_ggml_backend_dev_props);
+    props.* = std.mem.zeroes(mod.backend.ggml_backend_dev_props);
     device.*.iface.get_props.?(device, props);
 }
 
 /// Ports `ggml_backend_dev_backend_reg` (src/ggml-backend.cpp:1013 @1579b0254).
-pub fn ggml_backend_dev_backend_reg(device: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod.impl.ggml_c.ggml_backend_reg_t {
+pub fn ggml_backend_dev_backend_reg(device: mod.backend.ggml_backend_dev_t) callconv(.c) mod.backend.ggml_backend_reg_t {
     mod.impl.assert(device != null, "device");
     return device.*.reg;
 }
 
 /// Ports `ggml_backend_dev_init` (src/ggml-backend.cpp:1018 @1579b0254).
-pub fn ggml_backend_dev_init(device: mod.impl.ggml_c.ggml_backend_dev_t, params: [*c]const u8) callconv(.c) mod.impl.ggml_c.ggml_backend_t {
+pub fn ggml_backend_dev_init(device: mod.backend.ggml_backend_dev_t, params: [*c]const u8) callconv(.c) mod.backend.ggml_backend_t {
     mod.impl.assert(device != null, "device");
     return device.*.iface.init_backend.?(device, params);
 }
 
 /// Ports `ggml_backend_dev_buffer_type` (src/ggml-backend.cpp:1023 @1579b0254).
-pub fn ggml_backend_dev_buffer_type(device: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_type_t {
+pub fn ggml_backend_dev_buffer_type(device: mod.backend.ggml_backend_dev_t) callconv(.c) mod.backend.ggml_backend_buffer_type_t {
     mod.impl.assert(device != null, "device");
     return device.*.iface.get_buffer_type.?(device);
 }
@@ -1312,7 +1594,7 @@ pub fn ggml_backend_dev_buffer_type(device: mod.impl.ggml_c.ggml_backend_dev_t) 
 /// Ports `ggml_backend_dev_host_buffer_type` (src/ggml-backend.cpp:1028 @1579b0254).
 ///
 /// Return: the device's pinned-host buffer type, or null when it has none.
-pub fn ggml_backend_dev_host_buffer_type(device: mod.impl.ggml_c.ggml_backend_dev_t) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_type_t {
+pub fn ggml_backend_dev_host_buffer_type(device: mod.backend.ggml_backend_dev_t) callconv(.c) mod.backend.ggml_backend_buffer_type_t {
     mod.impl.assert(device != null, "device");
     const f = device.*.iface.get_host_buffer_type orelse return null;
     return f(device);
@@ -1320,23 +1602,23 @@ pub fn ggml_backend_dev_host_buffer_type(device: mod.impl.ggml_c.ggml_backend_de
 
 /// Ports `ggml_backend_dev_buffer_from_host_ptr` (src/ggml-backend.cpp:1037 @1579b0254).
 pub fn ggml_backend_dev_buffer_from_host_ptr(
-    device: mod.impl.ggml_c.ggml_backend_dev_t,
+    device: mod.backend.ggml_backend_dev_t,
     ptr: ?*anyopaque,
     size: usize,
     max_tensor_size: usize,
-) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+) callconv(.c) mod.backend.ggml_backend_buffer_t {
     mod.impl.assert(device != null, "device");
     return device.*.iface.buffer_from_host_ptr.?(device, ptr, size, max_tensor_size);
 }
 
 /// Ports `ggml_backend_dev_supports_op` (src/ggml-backend.cpp:1042 @1579b0254).
-pub fn ggml_backend_dev_supports_op(device: mod.impl.ggml_c.ggml_backend_dev_t, op: [*c]const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+pub fn ggml_backend_dev_supports_op(device: mod.backend.ggml_backend_dev_t, op: [*c]const mod.types.ggml_tensor) callconv(.c) bool {
     mod.impl.assert(device != null, "device");
     return device.*.iface.supports_op.?(device, op);
 }
 
 /// Ports `ggml_backend_dev_supports_buft` (src/ggml-backend.cpp:1047 @1579b0254).
-pub fn ggml_backend_dev_supports_buft(device: mod.impl.ggml_c.ggml_backend_dev_t, buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
+pub fn ggml_backend_dev_supports_buft(device: mod.backend.ggml_backend_dev_t, buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) bool {
     mod.impl.assert(device != null, "device");
     return device.*.iface.supports_buft.?(device, buft);
 }
@@ -1345,7 +1627,7 @@ pub fn ggml_backend_dev_supports_buft(device: mod.impl.ggml_c.ggml_backend_dev_t
 ///
 /// Return: whether a higher-priority device wants to take this op off the CPU.
 /// Optional; false when the device does not implement it.
-pub fn ggml_backend_dev_offload_op(device: mod.impl.ggml_c.ggml_backend_dev_t, op: [*c]const mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+pub fn ggml_backend_dev_offload_op(device: mod.backend.ggml_backend_dev_t, op: [*c]const mod.types.ggml_tensor) callconv(.c) bool {
     mod.impl.assert(device != null, "device");
     if (device.*.iface.offload_op) |f| {
         return f(device, op);
@@ -1357,19 +1639,19 @@ pub fn ggml_backend_dev_offload_op(device: mod.impl.ggml_c.ggml_backend_dev_t, o
 // Backend registry
 
 /// Ports `ggml_backend_reg_name` (src/ggml-backend.cpp:1063 @1579b0254).
-pub fn ggml_backend_reg_name(reg: mod.impl.ggml_c.ggml_backend_reg_t) callconv(.c) [*c]const u8 {
+pub fn ggml_backend_reg_name(reg: mod.backend.ggml_backend_reg_t) callconv(.c) [*c]const u8 {
     mod.impl.assert(reg != null, "reg");
     return reg.*.iface.get_name.?(reg);
 }
 
 /// Ports `ggml_backend_reg_dev_count` (src/ggml-backend.cpp:1068 @1579b0254).
-pub fn ggml_backend_reg_dev_count(reg: mod.impl.ggml_c.ggml_backend_reg_t) callconv(.c) usize {
+pub fn ggml_backend_reg_dev_count(reg: mod.backend.ggml_backend_reg_t) callconv(.c) usize {
     mod.impl.assert(reg != null, "reg");
     return reg.*.iface.get_device_count.?(reg);
 }
 
 /// Ports `ggml_backend_reg_dev_get` (src/ggml-backend.cpp:1073 @1579b0254).
-pub fn ggml_backend_reg_dev_get(reg: mod.impl.ggml_c.ggml_backend_reg_t, index: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_dev_t {
+pub fn ggml_backend_reg_dev_get(reg: mod.backend.ggml_backend_reg_t, index: usize) callconv(.c) mod.backend.ggml_backend_dev_t {
     mod.impl.assert(reg != null, "reg");
     return reg.*.iface.get_device.?(reg, index);
 }
@@ -1378,7 +1660,7 @@ pub fn ggml_backend_reg_dev_get(reg: mod.impl.ggml_c.ggml_backend_reg_t, index: 
 ///
 /// Return: the named extension entry point, or null when the registry has no
 /// `get_proc_address` or does not know the name.
-pub fn ggml_backend_reg_get_proc_address(reg: mod.impl.ggml_c.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
+pub fn ggml_backend_reg_get_proc_address(reg: mod.backend.ggml_backend_reg_t, name: [*c]const u8) callconv(.c) ?*anyopaque {
     mod.impl.assert(reg != null, "reg");
     const f = reg.*.iface.get_proc_address orelse return null;
     return f(reg, name);
@@ -1393,7 +1675,7 @@ pub fn ggml_backend_reg_get_proc_address(reg: mod.impl.ggml_c.ggml_backend_reg_t
 
 /// Ports `struct ggml_backend_multi_buffer_context` (src/ggml-backend.cpp:1088 @1579b0254).
 const MultiBufferContext = extern struct {
-    buffers: [*c]mod.impl.ggml_c.ggml_backend_buffer_t,
+    buffers: [*c]mod.backend.ggml_backend_buffer_t,
     n_buffers: usize,
 };
 
@@ -1401,7 +1683,7 @@ const MultiBufferContext = extern struct {
 ///
 /// Its address is also the tag `ggml_backend_buffer_is_multi_buffer` compares
 /// against, so this function must stay a distinct symbol.
-fn multiBufferFreeBuffer(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
+fn multiBufferFreeBuffer(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) void {
     mod.impl.assert(buffer != null, "buffer");
     const ctx: *MultiBufferContext = @ptrCast(@alignCast(buffer.*.context.?));
     for (0..ctx.n_buffers) |i| {
@@ -1412,7 +1694,7 @@ fn multiBufferFreeBuffer(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv
 }
 
 /// Ports `ggml_backend_multi_buffer_clear` (src/ggml-backend.cpp:1104 @1579b0254).
-fn multiBufferClear(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, value: u8) callconv(.c) void {
+fn multiBufferClear(buffer: mod.backend.ggml_backend_buffer_t, value: u8) callconv(.c) void {
     mod.impl.assert(buffer != null, "buffer");
     const ctx: *MultiBufferContext = @ptrCast(@alignCast(buffer.*.context.?));
     for (0..ctx.n_buffers) |i| {
@@ -1421,7 +1703,7 @@ fn multiBufferClear(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, value: u8) ca
 }
 
 /// Ports `ggml_backend_multi_buffer_i` (src/ggml-backend.cpp:1112 @1579b0254).
-const multi_buffer_i: mod.impl.ggml_c.ggml_backend_buffer_i = .{
+const multi_buffer_i: mod.backend.ggml_backend_buffer_i = .{
     .free_buffer = multiBufferFreeBuffer,
     .get_base = null,
     .init_tensor = null,
@@ -1446,10 +1728,10 @@ const multi_buffer_i: mod.impl.ggml_c.ggml_backend_buffer_i = .{
 ///
 /// Return: a buffer whose size is the sum of theirs, and whose type is taken
 /// from the first.
-pub fn ggml_backend_multi_buffer_alloc_buffer(buffers: [*c]mod.impl.ggml_c.ggml_backend_buffer_t, n_buffers: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+pub fn ggml_backend_multi_buffer_alloc_buffer(buffers: [*c]mod.backend.ggml_backend_buffer_t, n_buffers: usize) callconv(.c) mod.backend.ggml_backend_buffer_t {
     const ctx: *MultiBufferContext = @ptrCast(@alignCast(std.c.malloc(@sizeOf(MultiBufferContext)).?));
     ctx.n_buffers = n_buffers;
-    ctx.buffers = @ptrCast(@alignCast(std.c.malloc(n_buffers * @sizeOf(mod.impl.ggml_c.ggml_backend_buffer_t))));
+    ctx.buffers = @ptrCast(@alignCast(std.c.malloc(n_buffers * @sizeOf(mod.backend.ggml_backend_buffer_t))));
 
     mod.impl.assert(ctx.buffers != null, "ctx->buffers != NULL");
 
@@ -1466,13 +1748,13 @@ pub fn ggml_backend_multi_buffer_alloc_buffer(buffers: [*c]mod.impl.ggml_c.ggml_
 ///
 /// Identified by the address of its `free_buffer`, which is how the C tells
 /// them apart — there is no tag field.
-pub fn ggml_backend_buffer_is_multi_buffer(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) bool {
+pub fn ggml_backend_buffer_is_multi_buffer(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) bool {
     mod.impl.assert(buffer != null, "buffer");
-    return buffer.*.iface.free_buffer == @as(?*const fn (mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void, multiBufferFreeBuffer);
+    return buffer.*.iface.free_buffer == @as(?*const fn (mod.backend.ggml_backend_buffer_t) callconv(.c) void, multiBufferFreeBuffer);
 }
 
 /// Ports `ggml_backend_multi_buffer_set_usage` (src/ggml-backend.cpp:1150 @1579b0254).
-pub fn ggml_backend_multi_buffer_set_usage(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, usage: mod.impl.ggml_c.enum_ggml_backend_buffer_usage) callconv(.c) void {
+pub fn ggml_backend_multi_buffer_set_usage(buffer: mod.backend.ggml_backend_buffer_t, usage: mod.backend.ggml_backend_buffer_usage) callconv(.c) void {
     mod.impl.assert(buffer != null, "buffer");
     mod.impl.assert(ggml_backend_buffer_is_multi_buffer(buffer), "ggml_backend_buffer_is_multi_buffer(buffer)");
     const ctx: *MultiBufferContext = @ptrCast(@alignCast(buffer.*.context.?));
@@ -1494,10 +1776,10 @@ pub fn ggml_backend_multi_buffer_set_usage(buffer: mod.impl.ggml_c.ggml_backend_
 /// `op_params`, `flags` and first three `src` pointers. Outputs stayed right,
 /// which is why nothing caught it until `testing/scripts/node-diff --gpu` printed the
 /// copies' ops. `p[0].arr[i]`, or a `*T`, indexes correctly.
-pub fn dupTensorLayout(ctx: *mod.context.Context, tensor: [*c]const mod.impl.ggml_c.ggml_tensor) [*c]mod.impl.ggml_c.ggml_tensor {
-    const dup = mod.impl.one(mod.impl.ggml_c.ggml_tensor, mod.context.ggml_dup_tensor(ctx, tensor));
-    const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, @constCast(tensor));
-    for (0..mod.impl.ggml_c.GGML_MAX_DIMS) |i| {
+pub fn dupTensorLayout(ctx: *mod.context.Context, tensor: [*c]const mod.types.ggml_tensor) [*c]mod.types.ggml_tensor {
+    const dup = mod.impl.one(mod.types.ggml_tensor, mod.context.ggml_dup_tensor(ctx, tensor));
+    const src = mod.impl.one(mod.types.ggml_tensor, @constCast(tensor));
+    for (0..mod.types.GGML_MAX_DIMS) |i| {
         dup.nb[i] = src.nb[i];
     }
     return dup;
@@ -1507,8 +1789,8 @@ pub fn dupTensorLayout(ctx: *mod.context.Context, tensor: [*c]const mod.impl.ggm
 ///
 /// The four ops that produce a view rather than compute anything; the
 /// scheduler skips them everywhere it walks a graph.
-pub fn isViewOp(op: mod.impl.ggml_c.enum_ggml_op) bool {
-    return op == mod.impl.ggml_c.GGML_OP_VIEW or op == mod.impl.ggml_c.GGML_OP_RESHAPE or op == mod.impl.ggml_c.GGML_OP_PERMUTE or op == mod.impl.ggml_c.GGML_OP_TRANSPOSE;
+pub fn isViewOp(op: mod.types.ggml_op) bool {
+    return op == mod.types.GGML_OP_VIEW or op == mod.types.GGML_OP_RESHAPE or op == mod.types.GGML_OP_PERMUTE or op == mod.types.GGML_OP_TRANSPOSE;
 }
 
 // -----------------------------------------------------------------------------
@@ -1520,16 +1802,16 @@ pub fn isViewOp(op: mod.impl.ggml_c.enum_ggml_op) bool {
 /// `ggml_nbytes`, for scratch it keeps beside the result
 /// ([TAG_ALLOC_SIZE_EXPAND]). `ggml_backend_buft_get_alloc_size` asserts
 /// every other op stays within it.
-pub fn ggml_op_alloc_size_may_expand(op: mod.impl.ggml_c.enum_ggml_op) callconv(.c) bool {
+pub fn ggml_op_alloc_size_may_expand(op: mod.types.ggml_op) callconv(.c) bool {
     return switch (op) {
-        mod.impl.ggml_c.GGML_OP_FLASH_ATTN_EXT,
-        mod.impl.ggml_c.GGML_OP_MUL_MAT,
-        mod.impl.ggml_c.GGML_OP_MUL_MAT_ID,
-        mod.impl.ggml_c.GGML_OP_CUMSUM,
-        mod.impl.ggml_c.GGML_OP_ARGSORT,
-        mod.impl.ggml_c.GGML_OP_TOP_K,
-        mod.impl.ggml_c.GGML_OP_ARGMAX,
-        mod.impl.ggml_c.GGML_OP_CONV_2D,
+        mod.types.GGML_OP_FLASH_ATTN_EXT,
+        mod.types.GGML_OP_MUL_MAT,
+        mod.types.GGML_OP_MUL_MAT_ID,
+        mod.types.GGML_OP_CUMSUM,
+        mod.types.GGML_OP_ARGSORT,
+        mod.types.GGML_OP_TOP_K,
+        mod.types.GGML_OP_ARGMAX,
+        mod.types.GGML_OP_CONV_2D,
         => true,
         else => false,
     };
@@ -1539,7 +1821,7 @@ pub fn ggml_op_alloc_size_may_expand(op: mod.impl.ggml_c.enum_ggml_op) callconv(
 ///
 /// Points a view at its source's buffer and offset, then lets the buffer
 /// initialise it. Asserts the view is not already attached.
-pub fn ggml_backend_view_init(tensor: [*c]mod.impl.ggml_c.ggml_tensor) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+pub fn ggml_backend_view_init(tensor: [*c]mod.types.ggml_tensor) callconv(.c) mod.types.ggml_status {
     mod.impl.assert(tensor != null, "tensor");
     mod.impl.assert(tensor.*.buffer == null, "tensor->buffer == NULL");
     mod.impl.assert(tensor.*.view_src != null, "tensor->view_src != NULL");
@@ -1558,7 +1840,7 @@ pub fn ggml_backend_view_init(tensor: [*c]mod.impl.ggml_c.ggml_tensor) callconv(
 /// - `tensor`: must be unattached and not a view.
 /// - `addr`: where inside `buffer` it goes; bounds-checked unless the buffer
 ///   is a meta buffer, which has no real storage to overrun.
-pub fn ggml_backend_tensor_alloc(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]mod.impl.ggml_c.ggml_tensor, addr: ?*anyopaque) callconv(.c) mod.impl.ggml_c.enum_ggml_status {
+pub fn ggml_backend_tensor_alloc(buffer: mod.backend.ggml_backend_buffer_t, tensor: [*c]mod.types.ggml_tensor, addr: ?*anyopaque) callconv(.c) mod.types.ggml_status {
     mod.impl.assert(tensor != null, "tensor");
     mod.impl.assert(tensor.*.buffer == null, "tensor->buffer == NULL");
     mod.impl.assert(tensor.*.data == null, "tensor->data == NULL");
@@ -1588,25 +1870,25 @@ pub fn ggml_backend_tensor_alloc(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, 
 /// does not matter — but it is the C's shape and is kept.
 fn graphCopyDupTensor(
     hash_set: mod.impl.HashSet,
-    node_copies: [*c][*c]mod.impl.ggml_c.ggml_tensor,
+    node_copies: [*c][*c]mod.types.ggml_tensor,
     ctx_allocated: *mod.context.Context,
     ctx_unallocated: *mod.context.Context,
-    src: *mod.impl.ggml_c.ggml_tensor,
-) *mod.impl.ggml_c.ggml_tensor {
+    src: *mod.types.ggml_tensor,
+) *mod.types.ggml_tensor {
     mod.impl.assert(src.data != null, "graph must be allocated");
 
     var hs = hash_set;
     const id = mod.impl.hashInsert(&hs, src);
     if (id == mod.impl.hashset_already_exists) {
-        return mod.impl.one(mod.impl.ggml_c.ggml_tensor, node_copies[mod.impl.hashFind(&hs, src)]);
+        return mod.impl.one(mod.types.ggml_tensor, node_copies[mod.impl.hashFind(&hs, src)]);
     }
 
-    const dst = mod.impl.one(mod.impl.ggml_c.ggml_tensor, dupTensorLayout(
+    const dst = mod.impl.one(mod.types.ggml_tensor, dupTensorLayout(
         if (src.data != null and src.view_src == null) ctx_allocated else ctx_unallocated,
         src,
     ));
     if (src.view_src != null) {
-        dst.view_src = graphCopyDupTensor(hs, node_copies, ctx_allocated, ctx_unallocated, mod.impl.one(mod.impl.ggml_c.ggml_tensor, src.view_src));
+        dst.view_src = graphCopyDupTensor(hs, node_copies, ctx_allocated, ctx_unallocated, mod.impl.one(mod.types.ggml_tensor, src.view_src));
         dst.view_offs = src.view_offs;
     }
     dst.op = src.op;
@@ -1615,12 +1897,12 @@ fn graphCopyDupTensor(
     _ = mod.context.ggml_set_name(dst, @ptrCast(&src.name));
 
     // copy src
-    for (0..mod.impl.ggml_c.GGML_MAX_SRC) |i| {
+    for (0..mod.types.GGML_MAX_SRC) |i| {
         const s = src.src[i];
         if (s == null) {
             continue;
         }
-        dst.src[i] = graphCopyDupTensor(hs, node_copies, ctx_allocated, ctx_unallocated, mod.impl.one(mod.impl.ggml_c.ggml_tensor, s));
+        dst.src[i] = graphCopyDupTensor(hs, node_copies, ctx_allocated, ctx_unallocated, mod.impl.one(mod.types.ggml_tensor, s));
     }
 
     node_copies[id] = dst;
@@ -1633,9 +1915,9 @@ fn graphCopyDupTensor(
 /// wired to their source and everything else has its data copied across.
 fn graphCopyInitTensor(
     hash_set: [*c]mod.impl.HashSet,
-    node_copies: [*c][*c]mod.impl.ggml_c.ggml_tensor,
+    node_copies: [*c][*c]mod.types.ggml_tensor,
     node_init: [*c]bool,
-    src: *mod.impl.ggml_c.ggml_tensor,
+    src: *mod.types.ggml_tensor,
 ) void {
     const id = mod.impl.hashFind(hash_set, src);
     if (node_init[id]) {
@@ -1643,22 +1925,22 @@ fn graphCopyInitTensor(
     }
     node_init[id] = true;
 
-    const dst = mod.impl.one(mod.impl.ggml_c.ggml_tensor, node_copies[id]);
+    const dst = mod.impl.one(mod.types.ggml_tensor, node_copies[id]);
     if (dst.view_src != null) {
-        graphCopyInitTensor(hash_set, node_copies, node_init, mod.impl.one(mod.impl.ggml_c.ggml_tensor, src.view_src));
+        graphCopyInitTensor(hash_set, node_copies, node_init, mod.impl.one(mod.types.ggml_tensor, src.view_src));
         const status = ggml_backend_view_init(dst);
-        mod.impl.assert(status == mod.impl.ggml_c.GGML_STATUS_SUCCESS, "status == GGML_STATUS_SUCCESS");
+        mod.impl.assert(status == mod.types.GGML_STATUS_SUCCESS, "status == GGML_STATUS_SUCCESS");
     } else {
         ggml_backend_tensor_copy(src, dst);
     }
 
     // init src
-    for (0..mod.impl.ggml_c.GGML_MAX_SRC) |i| {
+    for (0..mod.types.GGML_MAX_SRC) |i| {
         const s = src.src[i];
         if (s == null) {
             continue;
         }
-        graphCopyInitTensor(hash_set, node_copies, node_init, mod.impl.one(mod.impl.ggml_c.ggml_tensor, s));
+        graphCopyInitTensor(hash_set, node_copies, node_init, mod.impl.one(mod.types.ggml_tensor, s));
     }
 }
 
@@ -1670,14 +1952,14 @@ fn graphCopyInitTensor(
 ///
 /// Return: the copy, with an all-null struct on failure. Released with
 /// `ggml_backend_graph_copy_free`.
-pub fn ggml_backend_graph_copy(backend: mod.impl.ggml_c.ggml_backend_t, graph: *mod.impl.CGraph) callconv(.c) mod.impl.ggml_c.struct_ggml_backend_graph_copy {
+pub fn ggml_backend_graph_copy(backend: mod.backend.ggml_backend_t, graph: *mod.impl.CGraph) callconv(.c) mod.backend.struct_ggml_backend_graph_copy {
     // The C asserts `graph` is non-null; `*impl.CGraph` says the same thing
     // in the signature.
     var hash_set = mod.graph.ggml_hash_set_new(graph.*.visited_hash_set.size);
-    const node_copies: [*c][*c]mod.impl.ggml_c.ggml_tensor = @ptrCast(@alignCast(std.c.calloc(hash_set.size, @sizeOf([*c]mod.impl.ggml_c.ggml_tensor))));
+    const node_copies: [*c][*c]mod.types.ggml_tensor = @ptrCast(@alignCast(std.c.calloc(hash_set.size, @sizeOf([*c]mod.types.ggml_tensor))));
     const node_init: [*c]bool = @ptrCast(std.c.calloc(hash_set.size, @sizeOf(bool)));
 
-    const params: mod.impl.ggml_c.ggml_init_params = .{
+    const params: mod.types.ggml_init_params = .{
         .mem_size = mod.types.ggml_tensor_overhead() * hash_set.size + mod.graph.ggml_graph_overhead_custom(@intCast(graph.*.size), false),
         .mem_buffer = null,
         .no_alloc = true,
@@ -1686,7 +1968,7 @@ pub fn ggml_backend_graph_copy(backend: mod.impl.ggml_c.ggml_backend_t, graph: *
     const ctx_allocated = mod.context.ggml_init(params);
     const ctx_unallocated = mod.context.ggml_init(params);
 
-    const failed: mod.impl.ggml_c.struct_ggml_backend_graph_copy = .{
+    const failed: mod.backend.struct_ggml_backend_graph_copy = .{
         .buffer = null,
         .ctx_allocated = null,
         .ctx_unallocated = null,
@@ -1748,7 +2030,7 @@ pub fn ggml_backend_graph_copy(backend: mod.impl.ggml_c.ggml_backend_t, graph: *
 }
 
 /// Ports `ggml_backend_graph_copy_free` (src/ggml-backend.cpp:2843 @1579b0254).
-pub fn ggml_backend_graph_copy_free(copy: mod.impl.ggml_c.struct_ggml_backend_graph_copy) callconv(.c) void {
+pub fn ggml_backend_graph_copy_free(copy: mod.backend.struct_ggml_backend_graph_copy) callconv(.c) void {
     ggml_backend_buffer_free(copy.buffer);
     mod.context.ggml_free(@ptrCast(@alignCast(copy.ctx_allocated)));
     mod.context.ggml_free(@ptrCast(@alignCast(copy.ctx_unallocated)));
@@ -1763,12 +2045,12 @@ pub fn ggml_backend_graph_copy_free(copy: mod.impl.ggml_c.struct_ggml_backend_gr
 ///
 /// Return: false if the graph copy could not be allocated.
 pub fn ggml_backend_compare_graph_backend(
-    backend1: mod.impl.ggml_c.ggml_backend_t,
-    backend2: mod.impl.ggml_c.ggml_backend_t,
+    backend1: mod.backend.ggml_backend_t,
+    backend2: mod.backend.ggml_backend_t,
     graph: *mod.impl.CGraph,
-    callback: mod.impl.ggml_c.ggml_backend_eval_callback,
+    callback: mod.backend.ggml_backend_eval_callback,
     user_data: ?*anyopaque,
-    test_nodes: [*c]const [*c]const mod.impl.ggml_c.ggml_tensor,
+    test_nodes: [*c]const [*c]const mod.types.ggml_tensor,
     num_test_nodes: usize,
 ) callconv(.c) bool {
     const copy = ggml_backend_graph_copy(backend2, graph);
@@ -1804,8 +2086,8 @@ pub fn ggml_backend_compare_graph_backend(
 
             mod.impl.assert(t1.*.op == t2.*.op and mod.impl.areSameLayout(&t1.*, &t2.*), "t1->op == t2->op && ggml_are_same_layout(t1, t2)");
 
-            var g1v = graphView(g1, @intCast(i), @intCast(i + 1));
-            var g2v = graphView(g2, @intCast(i), @intCast(i + 1));
+            var g1v = mod.graph.ggml_graph_view(g1, @intCast(i), @intCast(i + 1));
+            var g2v = mod.graph.ggml_graph_view(g2, @intCast(i), @intCast(i + 1));
 
             _ = ggml_backend_graph_compute(backend1, &g1v);
             _ = ggml_backend_graph_compute(backend2, &g2v);
@@ -1835,7 +2117,7 @@ pub fn ggml_backend_compare_graph_backend(
 ///
 /// The context *is* the allocation, rounded up to `TENSOR_ALIGNMENT`. A
 /// from-pointer buffer is already aligned and the rounding is a no-op.
-fn cpuBufferGetBase(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
+fn cpuBufferGetBase(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) ?*anyopaque {
     mod.impl.assert(buffer != null, "buffer");
     var data = @intFromPtr(buffer.*.context);
 
@@ -1848,20 +2130,20 @@ fn cpuBufferGetBase(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) 
 }
 
 /// Ports `ggml_backend_cpu_buffer_free_buffer` (src/ggml-backend.cpp:2918 @1579b0254).
-fn cpuBufferFreeBuffer(buffer: mod.impl.ggml_c.ggml_backend_buffer_t) callconv(.c) void {
+fn cpuBufferFreeBuffer(buffer: mod.backend.ggml_backend_buffer_t) callconv(.c) void {
     mod.impl.assert(buffer != null, "buffer");
     mod.runtime.ggml_aligned_free(buffer.*.context, buffer.*.size);
 }
 
 /// Ports `ggml_backend_cpu_buffer_memset_tensor` (src/ggml-backend.cpp:2923 @1579b0254).
-fn cpuBufferMemsetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]mod.impl.ggml_c.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
+fn cpuBufferMemsetTensor(buffer: mod.backend.ggml_backend_buffer_t, tensor: [*c]mod.types.ggml_tensor, value: u8, offset: usize, size: usize) callconv(.c) void {
     _ = buffer;
     mod.impl.assert(tensor != null, "tensor");
     @memset((@as([*]u8, @ptrCast(tensor.*.data)) + offset)[0..size], value);
 }
 
 /// Ports `ggml_backend_cpu_buffer_set_tensor` (src/ggml-backend.cpp:2930 @1579b0254).
-fn cpuBufferSetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]mod.impl.ggml_c.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
+fn cpuBufferSetTensor(buffer: mod.backend.ggml_backend_buffer_t, tensor: [*c]mod.types.ggml_tensor, data: ?*const anyopaque, offset: usize, size: usize) callconv(.c) void {
     _ = buffer;
     mod.impl.assert(tensor != null, "tensor");
     @memcpy(
@@ -1871,7 +2153,7 @@ fn cpuBufferSetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c
 }
 
 /// Ports `ggml_backend_cpu_buffer_get_tensor` (src/ggml-backend.cpp:2937 @1579b0254).
-fn cpuBufferGetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c]const mod.impl.ggml_c.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
+fn cpuBufferGetTensor(buffer: mod.backend.ggml_backend_buffer_t, tensor: [*c]const mod.types.ggml_tensor, data: ?*anyopaque, offset: usize, size: usize) callconv(.c) void {
     _ = buffer;
     mod.impl.assert(tensor != null, "tensor");
     @memcpy(
@@ -1884,7 +2166,7 @@ fn cpuBufferGetTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, tensor: [*c
 ///
 /// Return: true only when the source is host memory, which is the one case a
 /// plain `memcpy` can serve.
-fn cpuBufferCpyTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, src: [*c]const mod.impl.ggml_c.ggml_tensor, dst: [*c]mod.impl.ggml_c.ggml_tensor) callconv(.c) bool {
+fn cpuBufferCpyTensor(buffer: mod.backend.ggml_backend_buffer_t, src: [*c]const mod.types.ggml_tensor, dst: [*c]mod.types.ggml_tensor) callconv(.c) bool {
     _ = buffer;
     mod.impl.assert(src != null, "src");
     if (ggml_backend_buffer_is_host(src.*.buffer)) {
@@ -1899,13 +2181,13 @@ fn cpuBufferCpyTensor(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, src: [*c]co
 ///
 /// Clears from the *context*, not from `get_base`, so the alignment padding
 /// is cleared too. That is what the C does.
-fn cpuBufferClear(buffer: mod.impl.ggml_c.ggml_backend_buffer_t, value: u8) callconv(.c) void {
+fn cpuBufferClear(buffer: mod.backend.ggml_backend_buffer_t, value: u8) callconv(.c) void {
     mod.impl.assert(buffer != null, "buffer");
     @memset(@as([*]u8, @ptrCast(buffer.*.context))[0..buffer.*.size], value);
 }
 
 /// Ports `ggml_backend_cpu_buffer_i` (src/ggml-backend.cpp:2960 @1579b0254).
-const cpu_buffer_i: mod.impl.ggml_c.ggml_backend_buffer_i = .{
+const cpu_buffer_i: mod.backend.ggml_backend_buffer_i = .{
     .free_buffer = cpuBufferFreeBuffer,
     .get_base = cpuBufferGetBase,
     .init_tensor = null, // no initialization required
@@ -1926,7 +2208,7 @@ const cpu_buffer_i: mod.impl.ggml_c.ggml_backend_buffer_i = .{
 ///
 /// Identical to `cpu_buffer_i` but for `free_buffer`: the pointer is the
 /// caller's and must not be freed.
-const cpu_buffer_from_ptr_i: mod.impl.ggml_c.ggml_backend_buffer_i = .{
+const cpu_buffer_from_ptr_i: mod.backend.ggml_backend_buffer_i = .{
     .free_buffer = null, // ptr is not owned by the buffer, so it does not need to be freed
     .get_base = cpuBufferGetBase,
     .init_tensor = null, // no initialization required
@@ -1947,13 +2229,13 @@ const cpu_buffer_from_ptr_i: mod.impl.ggml_c.ggml_backend_buffer_i = .{
 // CPU backend buffer type
 
 /// Ports `ggml_backend_cpu_buffer_type_get_name` (src/ggml-backend.cpp:2998 @1579b0254).
-fn cpuBufferTypeGetName(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
+fn cpuBufferTypeGetName(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
     _ = buft;
     return "CPU";
 }
 
 /// Ports `ggml_backend_cpu_buffer_type_alloc_buffer` (src/ggml-backend.cpp:3004 @1579b0254).
-fn cpuBufferTypeAllocBuffer(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, size: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+fn cpuBufferTypeAllocBuffer(buft: mod.backend.ggml_backend_buffer_type_t, size: usize) callconv(.c) mod.backend.ggml_backend_buffer_t {
     const data = mod.runtime.ggml_aligned_malloc(size);
 
     if (data == null) {
@@ -1965,13 +2247,13 @@ fn cpuBufferTypeAllocBuffer(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t, si
 }
 
 /// Ports `ggml_backend_cpu_buffer_type_get_alignment` (src/ggml-backend.cpp:3015 @1579b0254).
-fn cpuBufferTypeGetAlignment(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) usize {
+fn cpuBufferTypeGetAlignment(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) usize {
     _ = buft;
     return mod.impl.tensor_alignment;
 }
 
 /// Ports `ggml_backend_cpu_buffer_type_is_host` (src/ggml-backend.cpp:3021 @1579b0254).
-fn cpuBufferTypeIsHost(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) bool {
+fn cpuBufferTypeIsHost(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) bool {
     _ = buft;
     return true;
 }
@@ -1982,7 +2264,7 @@ fn cpuBufferTypeIsHost(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callcon
 /// and it is shared by every caller; a file-scope `var` is the same thing.
 /// `device` is null, with a `FIXME` in the C noting it should be the CPU
 /// registry's device.
-var cpu_buffer_type_storage: mod.impl.ggml_c.ggml_backend_buffer_type = .{
+var cpu_buffer_type_storage: mod.backend.ggml_backend_buffer_type = .{
     .iface = .{
         .get_name = cpuBufferTypeGetName,
         .alloc_buffer = cpuBufferTypeAllocBuffer,
@@ -2000,12 +2282,12 @@ var cpu_buffer_type_storage: mod.impl.ggml_c.ggml_backend_buffer_type = .{
 /// Ports `ggml_backend_cpu_buffer_type` (src/ggml-backend.cpp:3027 @1579b0254).
 ///
 /// Return: the shared CPU buffer type. Not owned by the caller.
-pub fn ggml_backend_cpu_buffer_type() callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_type_t {
+pub fn ggml_backend_cpu_buffer_type() callconv(.c) mod.backend.ggml_backend_buffer_type_t {
     return &cpu_buffer_type_storage;
 }
 
 /// Ports `ggml_backend_cpu_buffer_from_ptr_type_get_name` (src/ggml-backend.cpp:3046 @1579b0254).
-fn cpuBufferFromPtrTypeGetName(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
+fn cpuBufferFromPtrTypeGetName(buft: mod.backend.ggml_backend_buffer_type_t) callconv(.c) [*c]const u8 {
     _ = buft;
     return "CPU_Mapped";
 }
@@ -2015,7 +2297,7 @@ fn cpuBufferFromPtrTypeGetName(buft: mod.impl.ggml_c.ggml_backend_buffer_type_t)
 /// A second, distinct object from `cpu_buffer_type_storage`: the two differ
 /// only in `get_name`, but `ggml_backend_sched` compares buffer types by
 /// address, so they must not be merged.
-var cpu_buffer_from_ptr_type_storage: mod.impl.ggml_c.ggml_backend_buffer_type = .{
+var cpu_buffer_from_ptr_type_storage: mod.backend.ggml_backend_buffer_type = .{
     .iface = .{
         .get_name = cpuBufferFromPtrTypeGetName,
         .alloc_buffer = cpuBufferTypeAllocBuffer,
@@ -2034,28 +2316,16 @@ var cpu_buffer_from_ptr_type_storage: mod.impl.ggml_c.ggml_backend_buffer_type =
 ///
 /// File-private in the C++, and only `ggml_backend_cpu_buffer_from_ptr` calls
 /// it.
-fn cpuBufferFromPtrType() mod.impl.ggml_c.ggml_backend_buffer_type_t {
+fn cpuBufferFromPtrType() mod.backend.ggml_backend_buffer_type_t {
     return &cpu_buffer_from_ptr_type_storage;
 }
 
 /// Ports `ggml_backend_cpu_buffer_from_ptr` (src/ggml-backend.cpp:3071 @1579b0254).
 ///
 /// Wraps memory the caller owns. The buffer never frees it.
-pub fn ggml_backend_cpu_buffer_from_ptr(ptr: ?*anyopaque, size: usize) callconv(.c) mod.impl.ggml_c.ggml_backend_buffer_t {
+pub fn ggml_backend_cpu_buffer_from_ptr(ptr: ?*anyopaque, size: usize) callconv(.c) mod.backend.ggml_backend_buffer_t {
     mod.impl.assert(@intFromPtr(ptr) % mod.impl.tensor_alignment == 0, "buffer pointer must be aligned");
     return ggml_backend_buffer_init(cpuBufferFromPtrType(), cpu_buffer_from_ptr_i, ptr, size);
-}
-
-// -----------------------------------------------------------------------------
-// Imported from the sibling ported files
-//
-// `ggml-impl.h` declares these but cannot be imported, so they are redeclared
-// here exactly as `context.zig` does. `ggml_graph_view` is `graph.zig`'s,
-// taking and returning `impl.CGraph` rather than the opaque import type.
-
-/// Calls `graph.zig`'s `ggml_graph_view` under its C name.
-inline fn graphView(cgraph0: *mod.impl.CGraph, first: c_int, last: c_int) mod.impl.CGraph {
-    return @call(.auto, @extern(*const fn (*mod.impl.CGraph, c_int, c_int) callconv(.c) mod.impl.CGraph, .{ .name = "ggml_graph_view" }), .{ cgraph0, first, last });
 }
 
 // -----------------------------------------------------------------------------
@@ -2087,10 +2357,10 @@ test "a CPU buffer round-trips a tensor through set and get" {
 
     const gctx = mod.context.ggml_init(.{ .mem_size = 1024 * 1024, .mem_buffer = null, .no_alloc = true }).?;
     defer mod.context.ggml_free(gctx);
-    const t = mod.context.ggml_new_tensor_1d(gctx, mod.impl.ggml_c.GGML_TYPE_F32, 8);
+    const t = mod.context.ggml_new_tensor_1d(gctx, mod.types.GGML_TYPE_F32, 8);
 
     const status = ggml_backend_tensor_alloc(buffer, t, ggml_backend_buffer_get_base(buffer));
-    try std.testing.expectEqual(@as(mod.impl.ggml_c.enum_ggml_status, mod.impl.ggml_c.GGML_STATUS_SUCCESS), status);
+    try std.testing.expectEqual(@as(mod.types.ggml_status, mod.types.GGML_STATUS_SUCCESS), status);
 
     const want = [_]f32{ 1.0, -2.0, 3.5, 0.25, 0.0, 7.0, -0.5, 100.0 };
     ggml_backend_tensor_set(t, &want, 0, @sizeOf(@TypeOf(want)));
@@ -2120,7 +2390,7 @@ test "a zero-sized allocation yields a dummy buffer rather than reaching the bac
 
 test "a multi-buffer is recognised by its free_buffer and fans usage out" {
     const buft = ggml_backend_cpu_buffer_type();
-    var parts = [_]mod.impl.ggml_c.ggml_backend_buffer_t{
+    var parts = [_]mod.backend.ggml_backend_buffer_t{
         ggml_backend_buft_alloc_buffer(buft, 256),
         ggml_backend_buft_alloc_buffer(buft, 512),
     };
@@ -2138,10 +2408,10 @@ test "a multi-buffer is recognised by its free_buffer and fans usage out" {
     try std.testing.expect(!ggml_backend_buffer_is_multi_buffer(plain));
 
     // Setting usage on the parent reaches every child.
-    ggml_backend_buffer_set_usage(multi, mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+    ggml_backend_buffer_set_usage(multi, mod.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
     for (parts) |p| {
         try std.testing.expectEqual(
-            @as(mod.impl.ggml_c.enum_ggml_backend_buffer_usage, mod.impl.ggml_c.GGML_BACKEND_BUFFER_USAGE_WEIGHTS),
+            @as(mod.backend.ggml_backend_buffer_usage, mod.backend.GGML_BACKEND_BUFFER_USAGE_WEIGHTS),
             ggml_backend_buffer_get_usage(p),
         );
     }
@@ -2164,28 +2434,28 @@ test "a from-ptr buffer wraps caller memory and never frees it" {
 }
 
 test "isViewOp names exactly the four view ops" {
-    try std.testing.expect(isViewOp(mod.impl.ggml_c.GGML_OP_VIEW));
-    try std.testing.expect(isViewOp(mod.impl.ggml_c.GGML_OP_RESHAPE));
-    try std.testing.expect(isViewOp(mod.impl.ggml_c.GGML_OP_PERMUTE));
-    try std.testing.expect(isViewOp(mod.impl.ggml_c.GGML_OP_TRANSPOSE));
-    try std.testing.expect(!isViewOp(mod.impl.ggml_c.GGML_OP_ADD));
-    try std.testing.expect(!isViewOp(mod.impl.ggml_c.GGML_OP_MUL_MAT));
-    try std.testing.expect(!isViewOp(mod.impl.ggml_c.GGML_OP_CPY));
+    try std.testing.expect(isViewOp(mod.types.GGML_OP_VIEW));
+    try std.testing.expect(isViewOp(mod.types.GGML_OP_RESHAPE));
+    try std.testing.expect(isViewOp(mod.types.GGML_OP_PERMUTE));
+    try std.testing.expect(isViewOp(mod.types.GGML_OP_TRANSPOSE));
+    try std.testing.expect(!isViewOp(mod.types.GGML_OP_ADD));
+    try std.testing.expect(!isViewOp(mod.types.GGML_OP_MUL_MAT));
+    try std.testing.expect(!isViewOp(mod.types.GGML_OP_CPY));
 }
 
 test "dupTensorLayout keeps the source's strides, not contiguous ones" {
     const gctx = mod.context.ggml_init(.{ .mem_size = 1024 * 1024, .mem_buffer = null, .no_alloc = true }).?;
     defer mod.context.ggml_free(gctx);
 
-    const base = mod.context.ggml_new_tensor_2d(gctx, mod.impl.ggml_c.GGML_TYPE_F32, 4, 8);
+    const base = mod.context.ggml_new_tensor_2d(gctx, mod.types.GGML_TYPE_F32, 4, 8);
     // A transpose has non-contiguous strides, which `ggml_dup_tensor` alone
     // would discard -- that is the whole reason this helper exists.
-    const t = mod.impl.one(mod.impl.ggml_c.ggml_tensor, mod.ops.ggml_transpose(gctx, base));
-    const dup = mod.impl.one(mod.impl.ggml_c.ggml_tensor, dupTensorLayout(gctx, t));
+    const t = mod.impl.one(mod.types.ggml_tensor, mod.ops.ggml_transpose(gctx, base));
+    const dup = mod.impl.one(mod.types.ggml_tensor, dupTensorLayout(gctx, t));
 
     // Through single-item pointers: `t.*.nb[i]` on a `[*c]` is the whole
     // array, and this test used to pass by comparing two wrong reads.
-    for (0..mod.impl.ggml_c.GGML_MAX_DIMS) |i| {
+    for (0..mod.types.GGML_MAX_DIMS) |i| {
         try std.testing.expectEqual(t.nb[i], dup.nb[i]);
         try std.testing.expectEqual(t.ne[i], dup.ne[i]);
     }
@@ -2196,16 +2466,16 @@ test "dupTensorLayout touches nothing past the strides" {
     const gctx = mod.context.ggml_init(.{ .mem_size = 1024 * 1024, .mem_buffer = null, .no_alloc = true }).?;
     defer mod.context.ggml_free(gctx);
 
-    const a = mod.context.ggml_new_tensor_2d(gctx, mod.impl.ggml_c.GGML_TYPE_F32, 4, 8);
-    const b = mod.context.ggml_new_tensor_2d(gctx, mod.impl.ggml_c.GGML_TYPE_F32, 4, 8);
-    const src = mod.impl.one(mod.impl.ggml_c.ggml_tensor, mod.ops.ggml_add(gctx, a, b));
+    const a = mod.context.ggml_new_tensor_2d(gctx, mod.types.GGML_TYPE_F32, 4, 8);
+    const b = mod.context.ggml_new_tensor_2d(gctx, mod.types.GGML_TYPE_F32, 4, 8);
+    const src = mod.impl.one(mod.types.ggml_tensor, mod.ops.ggml_add(gctx, a, b));
     _ = mod.ops.ggml_set_output(src);
 
-    const dup = mod.impl.one(mod.impl.ggml_c.ggml_tensor, dupTensorLayout(gctx, src));
+    const dup = mod.impl.one(mod.types.ggml_tensor, dupTensorLayout(gctx, src));
 
     // A fresh tensor: no op, no sources, no flags. The C pointer-indexing bug
     // above copied all three from `src`.
-    try std.testing.expectEqual(@as(mod.impl.ggml_c.enum_ggml_op, mod.impl.ggml_c.GGML_OP_NONE), dup.op);
+    try std.testing.expectEqual(@as(mod.types.ggml_op, mod.types.GGML_OP_NONE), dup.op);
     try std.testing.expectEqual(@as(i32, 0), dup.flags);
     try std.testing.expect(dup.src[0] == null and dup.src[1] == null);
 }

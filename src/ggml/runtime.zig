@@ -27,8 +27,8 @@ const builtin = @import("builtin");
 // -----------------------------------------------------------------------------
 // libc and Mach declarations
 //
-// Declared rather than imported: these come from headers `@cImport` does not
-// see, and the variadic signatures need the by-value `va_list` noted above.
+// Declared here: the variadic signatures need the by-value `va_list` noted
+// above.
 
 /// `_WIN32`, and with this target's toolchain also `__MINGW32__`: the C
 /// tests one or the other, and they coincide here.
@@ -70,7 +70,7 @@ pub fn ggml_graph_next_uid() callconv(.c) u64 {
 
 /// Ports `g_abort_callback` (ggml.c:246 @1579b0254), the storage behind
 /// `ggml_set_abort_callback`.
-var abort_callback: mod.impl.ggml_c.ggml_abort_callback_t = null;
+var abort_callback: mod.types.ggml_abort_callback_t = null;
 
 /// Ports `ggml_print_backtrace_symbols` (ggml.c:149 @1579b0254) -- the `__APPLE__`
 /// variant, the `__linux__ && __GLIBC__` one at ggml.c:139, which is the
@@ -164,11 +164,16 @@ fn printBacktraceLinux() void {
 ///
 /// Return: the previous callback, so a caller can chain or restore it. Passing
 /// null restores the default of printing a message and a backtrace.
-pub fn ggml_set_abort_callback(callback: mod.impl.ggml_c.ggml_abort_callback_t) callconv(.c) mod.impl.ggml_c.ggml_abort_callback_t {
+pub fn ggml_set_abort_callback(callback: mod.types.ggml_abort_callback_t) callconv(.c) mod.types.ggml_abort_callback_t {
     const previous = abort_callback;
     abort_callback = callback;
     return previous;
 }
+
+/// `ggml_abort` (ggml.h:183 @1579b0254), as callers reach it: `ggmlAbort`
+/// where Zig can define a variadic function (`impl.zig_varargs`), otherwise
+/// `src/ggml/varargs.c`'s, by its C name.
+pub const ggml_abort = if (mod.impl.zig_varargs) ggmlAbort else @extern(*const fn ([*c]const u8, c_int, [*c]const u8, ...) callconv(.c) noreturn, .{ .name = "ggml_abort" });
 
 /// Ports `ggml_abort` (ggml.c:255 @1579b0254).
 ///
@@ -213,7 +218,7 @@ pub fn abortWith(message: [*:0]const u8) callconv(.c) noreturn {
 
 /// Ports `struct ggml_logger_state` (ggml.c:283 @1579b0254).
 const LoggerState = struct {
-    log_callback: mod.impl.ggml_c.ggml_log_callback,
+    log_callback: mod.types.ggml_log_callback,
     log_callback_user_data: ?*anyopaque,
 };
 
@@ -227,7 +232,7 @@ var logger_state: LoggerState = .{
 /// Formats into a small stack buffer first and only allocates when the message
 /// does not fit, which is why the argument list has to be copied before the
 /// first attempt consumes it.
-fn logInternalV(level: mod.impl.ggml_c.enum_ggml_log_level, format: ?[*:0]const u8, ap: std.lang.VaList) void {
+fn logInternalV(level: mod.types.ggml_log_level, format: ?[*:0]const u8, ap: std.lang.VaList) void {
     const fmt = format orelse return;
 
     var ap_first = ap;
@@ -249,8 +254,19 @@ fn logInternalV(level: mod.impl.ggml_c.enum_ggml_log_level, format: ?[*:0]const 
     logger_state.log_callback.?(level, @ptrCast(buffer2), logger_state.log_callback_user_data);
 }
 
+// `varargs.c`'s callbacks, where it defines the variadics: they are part of
+// the shim, not the C API, so they go wherever ggml's Zig is compiled --
+// `libggml.a`, and the private copy in `libllama.a` and every executable
+// that compiles the module. Weak, so an app linking both libraries links.
+comptime {
+    if (!mod.impl.zig_varargs) {
+        @export(&abortWith, .{ .name = "ggml_zig_abort_message", .linkage = .weak });
+        @export(&logEmit, .{ .name = "ggml_zig_log_emit", .linkage = .weak });
+    }
+}
+
 /// Ports `ggml_log_internal` (ggml.c:309 @1579b0254).
-pub fn ggmlLogInternal(level: mod.impl.ggml_c.enum_ggml_log_level, format: ?[*:0]const u8, ...) callconv(.c) void {
+pub fn ggmlLogInternal(level: mod.types.ggml_log_level, format: ?[*:0]const u8, ...) callconv(.c) void {
     var ap = @cVaStart();
     defer @cVaEnd(&ap);
     logInternalV(level, format, ap);
@@ -259,13 +275,13 @@ pub fn ggmlLogInternal(level: mod.impl.ggml_c.enum_ggml_log_level, format: ?[*:0
 /// Hands a message `varargs.c` has formatted to the current callback: the last
 /// line of `ggml_log_internal_v` (ggml.c:289 @1579b0254). Exported as
 /// `ggml_zig_log_emit` where that file defines `ggml_log_internal`.
-pub fn logEmit(level: mod.impl.ggml_c.enum_ggml_log_level, text: [*:0]const u8) callconv(.c) void {
+pub fn logEmit(level: mod.types.ggml_log_level, text: [*:0]const u8) callconv(.c) void {
     logger_state.log_callback.?(level, text, logger_state.log_callback_user_data);
 }
 
 /// Ports `ggml_log_callback_default` (ggml.c:316 @1579b0254).
 pub fn ggml_log_callback_default(
-    level: mod.impl.ggml_c.enum_ggml_log_level,
+    level: mod.types.ggml_log_level,
     text: [*c]const u8,
     user_data: ?*anyopaque,
 ) callconv(.c) void {
@@ -276,7 +292,7 @@ pub fn ggml_log_callback_default(
 }
 
 /// Ports `ggml_log_get` (ggml.c:8402 @1579b0254).
-pub fn ggml_log_get(log_callback: *mod.impl.ggml_c.ggml_log_callback, user_data: *?*anyopaque) callconv(.c) void {
+pub fn ggml_log_get(log_callback: *mod.types.ggml_log_callback, user_data: *?*anyopaque) callconv(.c) void {
     log_callback.* = logger_state.log_callback;
     user_data.* = logger_state.log_callback_user_data;
 }
@@ -285,7 +301,7 @@ pub fn ggml_log_get(log_callback: *mod.impl.ggml_c.ggml_log_callback, user_data:
 ///
 /// A null callback restores the default rather than disabling logging, so
 /// there is always something to call.
-pub fn ggml_log_set(log_callback: mod.impl.ggml_c.ggml_log_callback, user_data: ?*anyopaque) callconv(.c) void {
+pub fn ggml_log_set(log_callback: mod.types.ggml_log_callback, user_data: ?*anyopaque) callconv(.c) void {
     logger_state.log_callback = log_callback orelse ggml_log_callback_default;
     logger_state.log_callback_user_data = user_data;
 }
@@ -384,12 +400,12 @@ pub fn ggml_aligned_free(ptr: ?*anyopaque, size: usize) callconv(.c) void {
 // Status and version
 
 /// Ports `ggml_status_to_string` (ggml.c:452 @1579b0254).
-pub fn ggml_status_to_string(status: mod.impl.ggml_c.enum_ggml_status) callconv(.c) [*:0]const u8 {
+pub fn ggml_status_to_string(status: mod.types.ggml_status) callconv(.c) [*:0]const u8 {
     return switch (status) {
-        mod.impl.ggml_c.GGML_STATUS_ALLOC_FAILED => "GGML status: error (failed to allocate memory)",
-        mod.impl.ggml_c.GGML_STATUS_FAILED => "GGML status: error (operation failed)",
-        mod.impl.ggml_c.GGML_STATUS_SUCCESS => "GGML status: success",
-        mod.impl.ggml_c.GGML_STATUS_ABORTED => "GGML status: warning (operation aborted)",
+        mod.types.GGML_STATUS_ALLOC_FAILED => "GGML status: error (failed to allocate memory)",
+        mod.types.GGML_STATUS_FAILED => "GGML status: error (operation failed)",
+        mod.types.GGML_STATUS_SUCCESS => "GGML status: success",
+        mod.types.GGML_STATUS_ABORTED => "GGML status: warning (operation aborted)",
         else => "GGML status: unknown",
     };
 }
@@ -413,7 +429,7 @@ const build_version: [*:0]const u8 = "1.2.0";
 const build_commit: [*:0]const u8 = "1579b0254";
 
 /// Ports `ggml_guid_matches` (ggml.c:523 @1579b0254).
-pub fn ggml_guid_matches(guid_a: mod.impl.ggml_c.ggml_guid_t, guid_b: mod.impl.ggml_c.ggml_guid_t) callconv(.c) bool {
+pub fn ggml_guid_matches(guid_a: mod.types.ggml_guid_t, guid_b: mod.types.ggml_guid_t) callconv(.c) bool {
     const a: [*]const u8 = @ptrCast(guid_a);
     const b: [*]const u8 = @ptrCast(guid_b);
     return std.mem.eql(u8, a[0..16], b[0..16]);
@@ -427,12 +443,12 @@ pub fn ggml_guid_matches(guid_a: mod.impl.ggml_c.ggml_guid_t, guid_b: mod.impl.g
 // points at, so they are on the hot path for every dequantized tensor.
 
 /// Ports `ggml_fp16_to_fp32` (ggml.c:464 @1579b0254).
-pub fn ggml_fp16_to_fp32(x: mod.impl.ggml_c.ggml_fp16_t) callconv(.c) f32 {
+pub fn ggml_fp16_to_fp32(x: mod.types.ggml_fp16_t) callconv(.c) f32 {
     return mod.impl.fp16ToFp32(x);
 }
 
 /// Ports `ggml_fp32_to_fp16` (ggml.c:469 @1579b0254).
-pub fn ggml_fp32_to_fp16(x: f32) callconv(.c) mod.impl.ggml_c.ggml_fp16_t {
+pub fn ggml_fp32_to_fp16(x: f32) callconv(.c) mod.types.ggml_fp16_t {
     return mod.impl.fp32ToFp16(x);
 }
 
@@ -452,27 +468,27 @@ pub fn ggml_bf16_to_fp32(x: u16) callconv(.c) f32 {
 }
 
 /// Ports `ggml_fp32_to_bf16` (ggml.c:479 @1579b0254).
-pub fn ggml_fp32_to_bf16(x: f32) callconv(.c) mod.impl.ggml_c.ggml_bf16_t {
+pub fn ggml_fp32_to_bf16(x: f32) callconv(.c) mod.types.ggml_bf16_t {
     return .{ .bits = mod.impl.fp32ToBf16(x) };
 }
 
 /// Ports `ggml_fp16_to_fp32_row` (ggml.c:483 @1579b0254).
-pub fn ggml_fp16_to_fp32_row(x: [*]const mod.impl.ggml_c.ggml_fp16_t, y: [*]f32, n: i64) callconv(.c) void {
+pub fn ggml_fp16_to_fp32_row(x: [*]const mod.types.ggml_fp16_t, y: [*]f32, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = mod.impl.fp16ToFp32(x[i]);
 }
 
 /// Ports `ggml_fp32_to_fp16_row` (ggml.c:489 @1579b0254).
-pub fn ggml_fp32_to_fp16_row(x: [*]const f32, y: [*]mod.impl.ggml_c.ggml_fp16_t, n: i64) callconv(.c) void {
+pub fn ggml_fp32_to_fp16_row(x: [*]const f32, y: [*]mod.types.ggml_fp16_t, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = mod.impl.fp32ToFp16(x[i]);
 }
 
 /// Ports `ggml_bf16_to_fp32_row` (ggml.c:495 @1579b0254).
-pub fn ggml_bf16_to_fp32_row(x: [*]const mod.impl.ggml_c.ggml_bf16_t, y: [*]f32, n: i64) callconv(.c) void {
+pub fn ggml_bf16_to_fp32_row(x: [*]const mod.types.ggml_bf16_t, y: [*]f32, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = mod.impl.bf16ToFp32(x[i].bits);
 }
 
 /// Ports `ggml_fp32_to_bf16_row_ref` (ggml.c:501 @1579b0254).
-pub fn ggml_fp32_to_bf16_row_ref(x: [*]const f32, y: [*]mod.impl.ggml_c.ggml_bf16_t, n: i64) callconv(.c) void {
+pub fn ggml_fp32_to_bf16_row_ref(x: [*]const f32, y: [*]mod.types.ggml_bf16_t, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = .{ .bits = mod.impl.fp32ToBf16(x[i]) };
 }
 
@@ -480,7 +496,7 @@ pub fn ggml_fp32_to_bf16_row_ref(x: [*]const f32, y: [*]mod.impl.ggml_c.ggml_bf1
 ///
 /// The C has an AVX512-BF16 fast path here; on ARM it falls through to the
 /// same scalar loop as the reference version.
-pub fn ggml_fp32_to_bf16_row(x: [*]const f32, y: [*]mod.impl.ggml_c.ggml_bf16_t, n: i64) callconv(.c) void {
+pub fn ggml_fp32_to_bf16_row(x: [*]const f32, y: [*]mod.types.ggml_bf16_t, n: i64) callconv(.c) void {
     for (0..@intCast(n)) |i| y[i] = .{ .bits = mod.impl.fp32ToBf16(x[i]) };
 }
 
@@ -556,7 +572,7 @@ pub fn ggml_cycles_per_ms() callconv(.c) i64 {
 // Threadpool parameters
 
 /// Ports `ggml_threadpool_params_init` (ggml.c:8412 @1579b0254).
-pub fn ggml_threadpool_params_init(p: *mod.impl.ggml_c.struct_ggml_threadpool_params, n_threads: c_int) callconv(.c) void {
+pub fn ggml_threadpool_params_init(p: *mod.types.ggml_threadpool_params, n_threads: c_int) callconv(.c) void {
     p.n_threads = n_threads;
     p.prio = 0; // normal, or inherited
     p.poll = 50; // hybrid polling
@@ -567,16 +583,16 @@ pub fn ggml_threadpool_params_init(p: *mod.impl.ggml_c.struct_ggml_threadpool_pa
 }
 
 /// Ports `ggml_threadpool_params_default` (ggml.c:8421 @1579b0254).
-pub fn ggml_threadpool_params_default(n_threads: c_int) callconv(.c) mod.impl.ggml_c.struct_ggml_threadpool_params {
-    var p: mod.impl.ggml_c.struct_ggml_threadpool_params = undefined;
+pub fn ggml_threadpool_params_default(n_threads: c_int) callconv(.c) mod.types.ggml_threadpool_params {
+    var p: mod.types.ggml_threadpool_params = undefined;
     ggml_threadpool_params_init(&p, n_threads);
     return p;
 }
 
 /// Ports `ggml_threadpool_params_match` (ggml.c:8427 @1579b0254).
 pub fn ggml_threadpool_params_match(
-    p0: *const mod.impl.ggml_c.struct_ggml_threadpool_params,
-    p1: *const mod.impl.ggml_c.struct_ggml_threadpool_params,
+    p0: *const mod.types.ggml_threadpool_params,
+    p1: *const mod.types.ggml_threadpool_params,
 ) callconv(.c) bool {
     if (p0.n_threads != p1.n_threads) return false;
     if (p0.prio != p1.prio) return false;
@@ -596,7 +612,7 @@ test "graph uids are unique and monotonic" {
 }
 
 test "status strings cover every status" {
-    try std.testing.expectEqualStrings("GGML status: success", std.mem.span(ggml_status_to_string(mod.impl.ggml_c.GGML_STATUS_SUCCESS)));
+    try std.testing.expectEqualStrings("GGML status: success", std.mem.span(ggml_status_to_string(mod.types.GGML_STATUS_SUCCESS)));
     try std.testing.expectEqualStrings("GGML status: unknown", std.mem.span(ggml_status_to_string(@intCast(999))));
 }
 

@@ -14,6 +14,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 const src = "models/tiny-voca.cpp";
 
@@ -89,11 +90,11 @@ pub fn loadArchTensors(self: *llama.model.Model, _: *llama.loader.Loader, exc: *
 /// mix.
 pub const InpConv = struct {
     /// I32 `[d_conv * n_tokens]`.
-    idx: ?*llama.impl.llama_c.ggml_tensor = null,
+    idx: ?*ggml.types.ggml_tensor = null,
     d_conv: c_int,
 
     /// A token's sequence and position, the key of `row_of`.
-    const SeqPos = struct { seq: llama.impl.llama_c.llama_seq_id, pos: llama.impl.llama_c.llama_pos };
+    const SeqPos = struct { seq: llama.api.types.llama_seq_id, pos: llama.api.types.llama_pos };
 
     /// Ports `llm_graph_input_tiny_voca_conv`'s `set_input` (src/models/tiny-voca.cpp:60 @1579b0254).
     ///
@@ -131,7 +132,7 @@ pub const InpConv = struct {
                 rows[@intCast(i * d_conv + k)] = it orelse @intCast(n_tokens);
             }
         }
-        llama.impl.llama_c.ggml_backend_tensor_set(self.idx, rows.ptr, 0, llama.impl.llama_c.ggml_nbytes(self.idx));
+        ggml.backend.ggml_backend_tensor_set(self.idx, rows.ptr, 0, ggml.types.ggml_nbytes(self.idx.?));
     }
 };
 
@@ -151,7 +152,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     const n_embd_head: i64 = hp.nEmbdHeadV(0);
 
     llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), src, 89, "n_embd_head == hparams.n_embd_head_k()");
-    var cur: *llama.impl.llama_c.ggml_tensor = undefined;
+    var cur: *ggml.types.ggml_tensor = undefined;
     var inpL = b.buildInpEmbd(model.tok_embd.?);
 
     const inp_pos = b.buildInpPos();
@@ -163,8 +164,8 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
     const d_conv: c_int = @intCast(model.layers[0].ssm_conv1d.?.ne[0]);
     const inp_conv = std.heap.c_allocator.create(InpConv) catch oom();
     inp_conv.* = .{ .d_conv = d_conv };
-    inp_conv.idx = llama.impl.llama_c.ggml_new_tensor_1d(ctx, llama.impl.llama_c.GGML_TYPE_I32, @as(i64, d_conv) * n_tokens);
-    llama.impl.llama_c.ggml_set_input(inp_conv.idx);
+    inp_conv.idx = ggml.context.ggml_new_tensor_1d(ctx, ggml.types.GGML_TYPE_I32, @as(i64, d_conv) * n_tokens);
+    ggml.ops.ggml_set_input(inp_conv.idx.?);
     const conv_idx = inp_conv.idx;
     _ = b.res.addInput(InpConv, inp_conv);
 
@@ -192,7 +193,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
             b.cb(cur, "kqv_out", il);
         }
 
-        const ffn_inp: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        const ffn_inp: *ggml.types.ggml_tensor = ggml.ops.ggml_add(ctx, cur, inpL);
         b.cb(ffn_inp, "ffn_inp", il);
 
         cur = b.buildNorm(ffn_inp, layer.ffn_norm, layer.ffn_norm_b, .norm, il);
@@ -201,27 +202,27 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         // The same-length depthwise conv over the positions of each
         // sequence: gather the taps, weight them, sum.
         {
-            var x: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_pad(ctx, cur, 0, 1, 0, 0); // [n_embd, n_tokens + 1], last row 0
-            x = llama.impl.llama_c.ggml_get_rows(ctx, x, conv_idx); // [n_embd, d_conv * n_tokens]
-            x = llama.impl.llama_c.ggml_reshape_3d(ctx, x, n_embd, d_conv, n_tokens);
-            const w = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_transpose(ctx, layer.ssm_conv1d)); // [n_embd, d_conv]
-            x = llama.impl.llama_c.ggml_mul(ctx, x, llama.impl.llama_c.ggml_reshape_3d(ctx, w, n_embd, d_conv, 1));
-            x = llama.impl.llama_c.ggml_sum_rows(ctx, llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_permute(ctx, x, 1, 0, 2, 3))); // [1, n_embd, n_tokens]
-            cur = llama.impl.llama_c.ggml_add(ctx, llama.impl.llama_c.ggml_reshape_2d(ctx, x, n_embd, n_tokens), layer.ssm_conv1d_b);
+            var x: *ggml.types.ggml_tensor = ggml.ops.ggml_pad(ctx, cur, 0, 1, 0, 0); // [n_embd, n_tokens + 1], last row 0
+            x = ggml.ops.ggml_get_rows(ctx, x, conv_idx.?); // [n_embd, d_conv * n_tokens]
+            x = ggml.ops.ggml_reshape_3d(ctx, x, n_embd, d_conv, n_tokens);
+            const w = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_transpose(ctx, layer.ssm_conv1d.?)); // [n_embd, d_conv]
+            x = ggml.ops.ggml_mul(ctx, x, ggml.ops.ggml_reshape_3d(ctx, w, n_embd, d_conv, 1));
+            x = ggml.ops.ggml_sum_rows(ctx, ggml.ops.ggml_cont(ctx, ggml.ops.ggml_permute(ctx, x, 1, 0, 2, 3))); // [1, n_embd, n_tokens]
+            cur = ggml.ops.ggml_add(ctx, ggml.ops.ggml_reshape_2d(ctx, x, n_embd, n_tokens), layer.ssm_conv1d_b.?);
             b.cb(cur, "dwconv", il);
         }
 
         cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, layer.ffn_down, layer.ffn_down_b, null, .gelu_erf, .seq, il);
         b.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
 
         inpL = cur;
     }
 
     cur = b.buildNorm(inpL, model.output_norm, model.output_norm_b, .norm, -1);
 
-    cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+    cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
 
     b.cb(cur, "result_embd", -1);
     b.res.t_embd = cur;

@@ -338,9 +338,8 @@ pub const Tokens = struct {
     /// - `vocab`: the model's vocabulary, borrowed for the call.
     ///
     /// Return: the table, freed with `destroy`.
-    pub fn fromVocab(gpa: std.mem.Allocator, vocab: ?*const @import("llama").impl.llama_c.struct_llama_vocab) mod.errors.Error!*Tokens {
+    pub fn fromVocab(gpa: std.mem.Allocator, vocab: ?*const @import("llama").api.types.llama_vocab) mod.errors.Error!*Tokens {
         const api = @import("llama").api;
-        const c = @import("llama").impl.llama_c;
         const self = try initEmpty(gpa);
         errdefer self.destroy();
         const a = self.mem.allocator();
@@ -348,7 +347,7 @@ pub const Tokens = struct {
         var id: i32 = 0;
         while (id < n_tokens) : (id += 1) {
             const attr: c_int = @intCast(api.vocab.llama_vocab_get_attr(vocab, id));
-            if (attr & (@as(c_int, c.LLAMA_TOKEN_ATTR_CONTROL) | @as(c_int, c.LLAMA_TOKEN_ATTR_USER_DEFINED)) != 0) {
+            if (attr & (@as(c_int, @import("llama").api.types.LLAMA_TOKEN_ATTR_CONTROL) | @as(c_int, @import("llama").api.types.LLAMA_TOKEN_ATTR_USER_DEFINED)) != 0) {
                 const text = try a.dupe(u8, std.mem.span(@as([*:0]const u8, @ptrCast(api.vocab.llama_vocab_get_text(vocab, id)))));
                 const by_text = try self.ids.getOrPut(gpa, text);
                 if (!by_text.found_existing) by_text.value_ptr.* = id;

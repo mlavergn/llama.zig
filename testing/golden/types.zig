@@ -36,7 +36,7 @@ fn mixStr(h_in: u64, s: ?[*:0]const u8) u64 {
 test "traits table matches the C checksum" {
     var h: u64 = 0;
     var t: usize = 0;
-    while (t < ggml.impl.ggml_c.GGML_TYPE_COUNT) : (t += 1) {
+    while (t < ggml.types.GGML_TYPE_COUNT) : (t += 1) {
         const tr = &ggml.types.type_traits[t];
         h = mixStr(h, @ptrCast(tr.type_name));
         h = mod.impl.mix(h, @bitCast(tr.blck_size));
@@ -67,8 +67,8 @@ test "op name tables match the C checksums" {
     try std.testing.expectEqual(golden_glu_name, hg);
 
     // The tables must also be exactly as long as the enums they index.
-    try std.testing.expectEqual(@as(usize, ggml.impl.ggml_c.GGML_OP_COUNT), ggml.types.op_name.len);
-    try std.testing.expectEqual(@as(usize, ggml.impl.ggml_c.GGML_OP_COUNT), ggml.types.op_symbol.len);
-    try std.testing.expectEqual(@as(usize, ggml.impl.ggml_c.GGML_UNARY_OP_COUNT), ggml.types.unary_op_name.len);
-    try std.testing.expectEqual(@as(usize, ggml.impl.ggml_c.GGML_GLU_OP_COUNT), ggml.types.glu_op_name.len);
+    try std.testing.expectEqual(@as(usize, ggml.types.GGML_OP_COUNT), ggml.types.op_name.len);
+    try std.testing.expectEqual(@as(usize, ggml.types.GGML_OP_COUNT), ggml.types.op_symbol.len);
+    try std.testing.expectEqual(@as(usize, ggml.types.GGML_UNARY_OP_COUNT), ggml.types.unary_op_name.len);
+    try std.testing.expectEqual(@as(usize, ggml.types.GGML_GLU_OP_COUNT), ggml.types.glu_op_name.len);
 }

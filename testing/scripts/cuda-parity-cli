@@ -5,7 +5,7 @@
 # `testing/scripts/parity-cli` is the Mac's: its reference side is the Apple-clang
 # CMake build with Metal. Here the reference side is
 # `testing/harness/raw_completion.c` -- the same driver -- linked against upstream's
-# libllama (`libllama-ref.a`, every translation unit compiled unmodified) and
+# libllama (`llama-ref.o`, every translation unit compiled unmodified) and
 # upstream's CUDA host layer (`zig-out/cuda-upstream`, `-Dcuda-port=false`).
 # The ggml core under both is the Zig port, gated on its own by every
 # Mac-side gate; what this compares is our CUDA host layer, our libllama and
@@ -14,8 +14,8 @@
 #
 # Usage: testing/scripts/cuda-parity-cli <model.gguf> [n_predict]
 # Requires:
-#   zig build cli --release=fast
-#   zig build reference -Dcuda-port=false --release=fast --prefix zig-out/cuda-upstream
+#   testing/scripts/sync-build cli --release=fast
+#   testing/scripts/sync-build reference -Dcuda-port=false --release=fast --prefix zig-out/cuda-upstream
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,12 +26,11 @@ NPRED="${2:-32}"
 
 CLI=zig-out/bin/llama-cli
 REF=zig-out/cuda-upstream/lib
-[ -x "$CLI" ] || { echo "missing $CLI -- run 'zig build cli --release=fast'" >&2; exit 2; }
-for lib in "$REF/libllama-ref.a" "$REF/libggml.a"; do
-    [ -f "$lib" ] || { echo "missing $lib -- see the Requires lines in $0" >&2; exit 2; }
-done
-nm -A "$REF/libggml.a" 2>/dev/null | grep -q '/ggml-cuda\.o:' \
-    || { echo "FAIL: $REF/libggml.a has no upstream ggml-cuda.o -- build it with -Dcuda-port=false" >&2; exit 1; }
+[ -x "$CLI" ] || { echo "missing $CLI -- run 'testing/scripts/sync-build cli --release=fast'" >&2; exit 2; }
+[ -f "$REF/llama-ref.o" ] || { echo "missing $REF/llama-ref.o -- see the Requires lines in $0" >&2; exit 2; }
+. testing/scripts/platform-libs
+[ "$(prefix_backend "$REF" cuda)" = upstream ] \
+    || { echo "FAIL: $REF does not build upstream's CUDA host layer -- build it with -Dcuda-port=false" >&2; exit 1; }
 if nm -C "$CLI" | grep -qE 'ggml_cuda_op_|ggml_cuda_mul_mat_id\('; then
     echo "FAIL: $CLI links upstream's CUDA host code -- it was built with -Dcuda-port=false" >&2; exit 1
 fi
@@ -40,13 +39,14 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 CUDA=/usr/local/cuda
-# `libllama-ref.a` is `zig c++` output and wants Zig's libc++; the nvcc
-# objects want the system libstdc++. Link through `zig c++` with both, as
-# `cuda-ops-diff` does.
+# `llama-ref.o` is `zig c++` output and wants Zig's libc++; the nvcc
+# objects want the system libstdc++: link with both, as `cuda-ops-diff`
+# does. The reference's ggml is that build's, compiled into the driver from
+# source (`port_exe`).
 zig cc -c testing/harness/raw_completion.c -o "$tmp/ref.o" -std=c11 -O2 -w -I llama.cpp/include -I llama.cpp/ggml/include \
     || { echo "FAIL: could not compile the reference driver" >&2; exit 1; }
-zig c++ "$tmp/ref.o" -o "$tmp/ref" "$REF/libllama-ref.a" "$REF/libggml.a" \
-    -L"$CUDA/lib64" -Wl,-rpath,"$CUDA/lib64" -lcudart -lcublas -lcublasLt -lcuda \
+GATE_LIBDIR="$REF" port_exe "$tmp/ref" ggml -OReleaseFast "$tmp/ref.o" "$REF/llama-ref.o" \
+    -L"$CUDA/lib64" -rpath "$CUDA/lib64" -lcudart -lcublas -lcublasLt -lcuda \
     "$(g++ -print-file-name=libstdc++.so)" -lgcc_s -lm -lpthread 2>"$tmp/ref-link.log" \
     || { echo "FAIL: could not link the reference driver" >&2; grep -m5 error "$tmp/ref-link.log" >&2; exit 1; }
 

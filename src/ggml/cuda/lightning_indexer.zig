@@ -13,18 +13,18 @@
 const ggml = @import("../module.zig");
 /// The `LIGHTNING_INDEXER_CASE` instantiation for one kernel family, shape
 /// and K type.
-fn kernel(comptime family: []const u8, comptime warps_per_block: c_int, comptime k_vecs_per_block: c_int, comptime n_head: i64, comptime type_k: ggml.impl.ggml_c.enum_ggml_type) ggml.cuda.kernels.Kernel {
+fn kernel(comptime family: []const u8, comptime warps_per_block: c_int, comptime k_vecs_per_block: c_int, comptime n_head: i64, comptime type_k: ggml.types.ggml_type) ggml.cuda.kernels.Kernel {
     return ggml.cuda.kernels.get("lightning-indexer", ggml.cuda.kernels.tmpl("lightning_indexer_kernel_" ++ family, &.{
         ggml.cuda.kernels.int(warps_per_block), ggml.cuda.kernels.int(k_vecs_per_block), ggml.cuda.kernels.long(128), ggml.cuda.kernels.long(n_head), ggml.cuda.kernels.ggmlType(type_k),
     }));
 }
 
-const mma_types = [_]ggml.impl.ggml_c.enum_ggml_type{ ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_Q4_0, ggml.impl.ggml_c.GGML_TYPE_Q4_1, ggml.impl.ggml_c.GGML_TYPE_Q5_0, ggml.impl.ggml_c.GGML_TYPE_Q5_1, ggml.impl.ggml_c.GGML_TYPE_Q8_0 };
-const vec_types = mma_types ++ [_]ggml.impl.ggml_c.enum_ggml_type{ ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_F32 };
+const mma_types = [_]ggml.types.ggml_type{ ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_Q4_0, ggml.types.GGML_TYPE_Q4_1, ggml.types.GGML_TYPE_Q5_0, ggml.types.GGML_TYPE_Q5_1, ggml.types.GGML_TYPE_Q8_0 };
+const vec_types = mma_types ++ [_]ggml.types.ggml_type{ ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_F32 };
 
 /// One `if (K->type == type_K) … else` chain of `LIGHTNING_INDEXER_CASE`s
 /// ending in `GGML_ABORT`.
-fn launchCase(comptime family: []const u8, comptime warps_per_block: c_int, comptime k_vecs_per_block: c_int, comptime n_head: i64, comptime types: []const ggml.impl.ggml_c.enum_ggml_type, k_type: ggml.impl.ggml_c.enum_ggml_type, p: ggml.cuda.kernels.LaunchParams, args: anytype) void {
+fn launchCase(comptime family: []const u8, comptime warps_per_block: c_int, comptime k_vecs_per_block: c_int, comptime n_head: i64, comptime types: []const ggml.types.ggml_type, k_type: ggml.types.ggml_type, p: ggml.cuda.kernels.LaunchParams, args: anytype) void {
     inline for (types) |t| {
         if (k_type == t) {
             ggml.cuda.kernels.launch(kernel(family, warps_per_block, k_vecs_per_block, n_head, t), p, args);
@@ -37,7 +37,7 @@ fn launchCase(comptime family: []const u8, comptime warps_per_block: c_int, comp
 /// `n_head == 4` has no mma instantiation (upstream's four-head arm names
 /// only the tile and vec kernels), so its mma branch must not be analysed.
 /// The mma kernel runs four warps of the device's warp size.
-fn shapeCase(comptime n_head: i64, use_mma: bool, k_type: ggml.impl.ggml_c.enum_ggml_type, n_kv: c_int, n_batch: c_int, n_stream: c_int, warp_size: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t, args: anytype) void {
+fn shapeCase(comptime n_head: i64, use_mma: bool, k_type: ggml.types.ggml_type, n_kv: c_int, n_batch: c_int, n_stream: c_int, warp_size: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t, args: anytype) void {
     if (n_head != 4 and use_mma) {
         const k_vecs_per_block = 32;
         const warps_per_block = 4;
@@ -70,16 +70,16 @@ const tile_tokens = 8;
 /// Ports `ggml_cuda_lightning_indexer` (lightning-indexer.cu:504 @1579b0254).
 /// It asks `turing_mma_available` alone on NVIDIA (the AMD MFMA and WMMA
 /// arms join it on HIP).
-pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
-    const w = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[2]); // weights
-    const m = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[3]); // mask
+pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
+    const w = ggml.impl.one(ggml.types.ggml_tensor, dst.src[2]); // weights
+    const m = ggml.impl.one(ggml.types.ggml_tensor, dst.src[3]); // mask
 
-    ggml.impl.assert(dst.type == ggml.impl.ggml_c.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
-    ggml.impl.assert(q.type == ggml.impl.ggml_c.GGML_TYPE_F32, "  q->type == GGML_TYPE_F32");
-    ggml.impl.assert(w.type == ggml.impl.ggml_c.GGML_TYPE_F32, "  w->type == GGML_TYPE_F32");
-    ggml.impl.assert(m.type == ggml.impl.ggml_c.GGML_TYPE_F16, "  m->type == GGML_TYPE_F16");
+    ggml.impl.assert(dst.type == ggml.types.GGML_TYPE_F32, "dst->type == GGML_TYPE_F32");
+    ggml.impl.assert(q.type == ggml.types.GGML_TYPE_F32, "  q->type == GGML_TYPE_F32");
+    ggml.impl.assert(w.type == ggml.types.GGML_TYPE_F32, "  w->type == GGML_TYPE_F32");
+    ggml.impl.assert(m.type == ggml.types.GGML_TYPE_F16, "  m->type == GGML_TYPE_F16");
 
     // input tensor rows must be contiguous
     ggml.impl.assert(q.nb[0] == ggml.types.ggml_type_size(q.type), "nbq0 == ggml_type_size(q->type)");
@@ -117,7 +117,7 @@ pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c
         m.nb[1],            m.nb[2],           m.nb[3],        m.ne[3],
     };
 
-    const use_mma = ggml.cuda.common.turingMmaAvailable(x) and k.type != ggml.impl.ggml_c.GGML_TYPE_F32 and k.type != ggml.impl.ggml_c.GGML_TYPE_BF16;
+    const use_mma = ggml.cuda.common.turingMmaAvailable(x) and k.type != ggml.types.GGML_TYPE_F32 and k.type != ggml.types.GGML_TYPE_BF16;
     const warp_size = ggml.cuda.common.info().devices[@intCast(device)].warp_size;
     const stream = ctx.stream();
 
@@ -149,25 +149,25 @@ pub fn opLightningIndexer(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c
 }
 
 /// Ports `ggml_cuda_lightning_indexer_supported` (lightning-indexer.cu:704 @1579b0254).
-pub fn supported(device: c_int, dst: *const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn supported(device: c_int, dst: *const ggml.types.ggml_tensor) bool {
     _ = device;
-    const q = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const k = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+    const q = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const k = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     if (q.ne[0] != 128) return false;
 
     if (q.ne[1] != 64 and q.ne[1] != 32 and q.ne[1] != 16 and q.ne[1] != 4) return false;
 
     // alignment checks
-    for ([_]*const ggml.impl.ggml_c.ggml_tensor{ q, k }) |t| {
+    for ([_]*const ggml.types.ggml_tensor{ q, k }) |t| {
         if (ggml.types.ggml_is_quantized(t.type)) continue;
-        for (1..ggml.impl.ggml_c.GGML_MAX_DIMS) |i| {
+        for (1..ggml.types.GGML_MAX_DIMS) |i| {
             if (t.nb[i] % 16 != 0) return false;
         }
     }
 
     return switch (k.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32, ggml.impl.ggml_c.GGML_TYPE_BF16, ggml.impl.ggml_c.GGML_TYPE_F16, ggml.impl.ggml_c.GGML_TYPE_Q8_0, ggml.impl.ggml_c.GGML_TYPE_Q5_1, ggml.impl.ggml_c.GGML_TYPE_Q5_0, ggml.impl.ggml_c.GGML_TYPE_Q4_1, ggml.impl.ggml_c.GGML_TYPE_Q4_0 => true,
+        ggml.types.GGML_TYPE_F32, ggml.types.GGML_TYPE_BF16, ggml.types.GGML_TYPE_F16, ggml.types.GGML_TYPE_Q8_0, ggml.types.GGML_TYPE_Q5_1, ggml.types.GGML_TYPE_Q5_0, ggml.types.GGML_TYPE_Q4_1, ggml.types.GGML_TYPE_Q4_0 => true,
         else => false,
     };
 }

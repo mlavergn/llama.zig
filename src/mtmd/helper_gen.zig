@@ -17,7 +17,7 @@ const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
 
-const token_null: llama.impl.llama_c.llama_token = -1; // LLAMA_TOKEN_NULL
+const token_null: llama.api.types.llama_token = -1; // LLAMA_TOKEN_NULL
 
 // -----------------------------------------------------------------------------
 // mtmd-helper.h
@@ -42,7 +42,7 @@ pub const OutMode = enum(c_int) {
 /// Ports `mtmd_helper_gen_audio_inp` (mtmd-helper.h:301 @1579b0254).
 pub const Inp = extern struct {
     stream: bool, // if true, output() must be called after each step_gen()
-    seq_id: llama.impl.llama_c.llama_seq_id,
+    seq_id: llama.api.types.llama_seq_id,
 
     // the text to speak; for a model with a "tts" chat template (e.g. LFM3-Audio), the prompt rendered from it
     prompt: ?[*]const u8,
@@ -98,9 +98,9 @@ fn ttsResolveLang(lang: []const u8) []const u8 {
 
 /// Ports `find_special_token` (mtmd-helper-gen.cpp:46 @1579b0254): the
 /// first token whose text is `piece`.
-fn findSpecialToken(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, piece: []const u8) llama.impl.llama_c.llama_token {
+fn findSpecialToken(vocab: ?*const llama.api.types.llama_vocab, piece: []const u8) llama.api.types.llama_token {
     const n = llama.api.vocab.llama_vocab_n_tokens(vocab);
-    var t: llama.impl.llama_c.llama_token = 0;
+    var t: llama.api.types.llama_token = 0;
     while (t < n) : (t += 1) {
         const text = llama.api.vocab.llama_vocab_get_text(vocab, t);
         if (std.mem.eql(u8, piece, std.mem.span(@as([*:0]const u8, @ptrCast(text))))) return t;
@@ -116,13 +116,13 @@ fn putBytes(b: *std.ArrayList(u8), bytes: []const u8) void {
 /// Ports `batch_set_tokens` (mtmd-helper-gen.cpp:56 @1579b0254): `batch`
 /// cleared, then `n` tokens at positions `pos_0, pos_0 + 1, ...` of
 /// `seq_id`; false (logged) when a token cannot be added.
-fn batchSetTokens(batch: ?*llama.impl.llama_c.struct_llama_batch_ext, tokens: [*]const llama.impl.llama_c.llama_token, n: i32, pos_0: llama.impl.llama_c.llama_pos, seq_id: llama.impl.llama_c.llama_seq_id) bool {
+fn batchSetTokens(batch: ?*llama.api.types.llama_batch_ext, tokens: [*]const llama.api.types.llama_token, n: i32, pos_0: llama.api.types.llama_pos, seq_id: llama.api.types.llama_seq_id) bool {
     llama.api.batch.llama_batch_ext_clear(batch);
     var i: i32 = 0;
     while (i < n) : (i += 1) {
         const tok = tokens[@intCast(i)];
         const idx = llama.api.batch.llama_batch_ext_add_token(batch, seq_id, tok);
-        const pos: llama.impl.llama_c.llama_pos = pos_0 + i;
+        const pos: llama.api.types.llama_pos = pos_0 + i;
         if (idx < 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: failed to add token %d to batch (error %d)\n", .{ tok, idx });
             return false;
@@ -192,16 +192,16 @@ const StreamOut = struct {
 /// Ports `mtmd_gen_audio_pipeline` (mtmd-helper-gen.cpp:106 @1579b0254): what
 /// every pipeline holds.
 const Base = struct {
-    lctx: ?*llama.impl.llama_c.struct_llama_context,
+    lctx: ?*llama.api.types.llama_context,
     mctx: *mod.mtmd.Context,
-    model: ?*const llama.impl.llama_c.struct_llama_model,
-    vocab: ?*const llama.impl.llama_c.struct_llama_vocab,
+    model: ?*const llama.api.types.llama_model,
+    vocab: ?*const llama.api.types.llama_vocab,
     n_embd: c_int,
     info: mod.mtmd.GenAudioInfo,
     gen_state: ?*mod.mtmd.GenState = null,
-    logit_bias: std.ArrayList(llama.impl.llama_c.llama_logit_bias) = .empty, // see mtmd_helper_gen_audio_get_logit_bias()
+    logit_bias: std.ArrayList(llama.api.types.llama_logit_bias) = .empty, // see mtmd_helper_gen_audio_get_logit_bias()
 
-    fn init(lctx: ?*llama.impl.llama_c.struct_llama_context, mctx: *mod.mtmd.Context) Base {
+    fn init(lctx: ?*llama.api.types.llama_context, mctx: *mod.mtmd.Context) Base {
         const model = llama.api.context.llama_get_model(lctx);
         return .{
             .lctx = lctx,
@@ -303,7 +303,7 @@ const Base = struct {
         const is_last_batch = (st.prompt_pos + n_tokens_batch) == st.n_prompt;
         if (is_last_batch) st.prompt_batch.?.logits.items[@intCast(st.prompt_pos + n_tokens_batch - 1)] = 1;
 
-        if (llama.api.context.llama_process(self.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, st.prompt_batch.?.render(self.lctx, st.prompt_pos, n_tokens_batch)) != 0) {
+        if (llama.api.context.llama_process(self.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, st.prompt_batch.?.render(self.lctx, st.prompt_pos, n_tokens_batch)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: prompt decode failed\n", .{});
             return -1;
         }
@@ -415,23 +415,23 @@ const Qwen3tts = struct {
 
     // vocab specials fixed across the whole session, looked up once
     specials_ok: bool = false,
-    codec_0: llama.impl.llama_c.llama_token = token_null,
-    codec_bos: llama.impl.llama_c.llama_token = token_null,
-    codec_eos: llama.impl.llama_c.llama_token = token_null,
-    codec_pad: llama.impl.llama_c.llama_token = token_null,
-    c_think: llama.impl.llama_c.llama_token = token_null,
-    c_think_b: llama.impl.llama_c.llama_token = token_null,
-    c_think_e: llama.impl.llama_c.llama_token = token_null,
-    tts_pad: llama.impl.llama_c.llama_token = token_null,
-    tts_bos: llama.impl.llama_c.llama_token = token_null,
-    tts_eos: llama.impl.llama_c.llama_token = token_null,
+    codec_0: llama.api.types.llama_token = token_null,
+    codec_bos: llama.api.types.llama_token = token_null,
+    codec_eos: llama.api.types.llama_token = token_null,
+    codec_pad: llama.api.types.llama_token = token_null,
+    c_think: llama.api.types.llama_token = token_null,
+    c_think_b: llama.api.types.llama_token = token_null,
+    c_think_e: llama.api.types.llama_token = token_null,
+    tts_pad: llama.api.types.llama_token = token_null,
+    tts_bos: llama.api.types.llama_token = token_null,
+    tts_eos: llama.api.types.llama_token = token_null,
     tok_embd: std.ArrayList(f32) = .empty, // whole token embedding matrix, n_vocab * n_embd
 
     // must match hparams.wav_tfm_swa hardcoded in mtmd-model.cpp
     window_frames: usize = 72,
 
     // per-generation state, cleared by reset()
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
+    seq_id: llama.api.types.llama_seq_id = 0,
     mrope: bool = false,
     pos: c_int = 0,
     prompt: PromptState = .{},
@@ -472,7 +472,7 @@ const Qwen3tts = struct {
         self.so.reset();
     }
 
-    fn row(self: *const Qwen3tts, t: llama.impl.llama_c.llama_token) []const f32 {
+    fn row(self: *const Qwen3tts, t: llama.api.types.llama_token) []const f32 {
         const n_e = self.base.nE();
         const k: usize = @intCast(t);
         return self.tok_embd.items[k * n_e .. (k + 1) * n_e];
@@ -480,7 +480,7 @@ const Qwen3tts = struct {
 
     /// `sum_row` and `sum_vec` (mtmd-helper-gen.cpp:258, 263 @1579b0254),
     /// appended to `dst`.
-    fn pushSum(self: *const Qwen3tts, dst: *std.ArrayList(f32), a: llama.impl.llama_c.llama_token, vb: []const f32) void {
+    fn pushSum(self: *const Qwen3tts, dst: *std.ArrayList(f32), a: llama.api.types.llama_token, vb: []const f32) void {
         const va = self.row(a);
         dst.ensureUnusedCapacity(std.heap.c_allocator, va.len) catch oom();
         for (va, 0..) |x, i| dst.appendAssumeCapacity(x + vb[i]);
@@ -489,8 +489,8 @@ const Qwen3tts = struct {
     /// The `tokenize` lambda (mtmd-helper-gen.cpp:272 @1579b0254) of
     /// `set_input`: the tokens of `text`, specials parsed, none on failure.
     /// The caller frees the slice.
-    fn tokenize(self: *const Qwen3tts, text: []const u8) []llama.impl.llama_c.llama_token {
-        const tokens = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, text.len + 16) catch oom();
+    fn tokenize(self: *const Qwen3tts, text: []const u8) []llama.api.types.llama_token {
+        const tokens = std.heap.c_allocator.alloc(llama.api.types.llama_token, text.len + 16) catch oom();
         @memset(tokens, 0);
         const n = llama.api.vocab.llama_tokenize(self.base.vocab, text.ptr, @truncate(@as(isize, @intCast(text.len))), tokens.ptr, @truncate(@as(isize, @intCast(tokens.len))), false, true);
         return std.heap.c_allocator.realloc(tokens, if (n < 0) 0 else @intCast(n)) catch oom();
@@ -545,9 +545,9 @@ const Qwen3tts = struct {
         }
 
         // the reference transcript goes before the text, with the same chat wrap minus the next turn: slices [3:-2]
-        var ref_all: []llama.impl.llama_c.llama_token = &.{};
+        var ref_all: []llama.api.types.llama_token = &.{};
         defer std.heap.c_allocator.free(ref_all);
-        var ref_ids: []const llama.impl.llama_c.llama_token = &.{};
+        var ref_ids: []const llama.api.types.llama_token = &.{};
         if (icl) {
             const ref_text = std.mem.concat(std.heap.c_allocator, u8, &.{ "<|im_start|>assistant\n", std.mem.span(inp.speaker_ref_text.?), "<|im_end|>\n" }) catch oom();
             defer std.heap.c_allocator.free(ref_text);
@@ -567,7 +567,7 @@ const Qwen3tts = struct {
             buf.appendSlice(std.heap.c_allocator, self.row(ids[i])) catch oom();
             n_rows += 1;
         }
-        for ([_]llama.impl.llama_c.llama_token{ self.c_think, self.c_think_b, c_lang, self.c_think_e }) |t| {
+        for ([_]llama.api.types.llama_token{ self.c_think, self.c_think_b, c_lang, self.c_think_e }) |t| {
             self.pushSum(buf, self.tts_pad, self.row(t));
             n_rows += 1;
         }
@@ -602,7 +602,7 @@ const Qwen3tts = struct {
 
         // the talker uses the qwen3vl interleaved mrope, all sections are equal for a text/codec stream
         const rope = llama.api.model.llama_model_rope_type(self.base.model);
-        self.mrope = rope == llama.impl.llama_c.LLAMA_ROPE_TYPE_MROPE or rope == llama.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE;
+        self.mrope = rope == llama.api.types.LLAMA_ROPE_TYPE_MROPE or rope == llama.api.types.LLAMA_ROPE_TYPE_IMROPE;
         const n_pos_per_embd: c_int = if (self.mrope) 4 else 1;
 
         self.prompt.dropBatch();
@@ -631,7 +631,7 @@ const Qwen3tts = struct {
     }
 
     /// `step_gen` (mtmd-helper-gen.cpp:388 @1579b0254).
-    fn stepGen(self: *Qwen3tts, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
+    fn stepGen(self: *Qwen3tts, sampled: llama.api.types.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         if (sampled == token_null) {
             mod.helper.logErr("mtmd_helper_gen_audio: qwen3tts requires a token sampled from the backbone\n", .{});
             return 1;
@@ -674,7 +674,7 @@ const Qwen3tts = struct {
         batch_embd.logits.items[0] = 1;
         self.pos += 1;
 
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch_embd.render(self.base.lctx, 0, 1)) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch_embd.render(self.base.lctx, 0, 1)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return 1;
         }
@@ -710,7 +710,7 @@ const Qwen3tts = struct {
         self.tts_pad = findSpecialToken(v, "<tts_pad>");
         self.tts_bos = findSpecialToken(v, "<tts_text_bos>");
         self.tts_eos = findSpecialToken(v, "<tts_text_eod>");
-        for ([_]llama.impl.llama_c.llama_token{ self.codec_0, self.codec_bos, self.codec_eos, self.codec_pad, self.c_think, self.c_think_b, self.c_think_e, self.tts_pad, self.tts_bos, self.tts_eos }) |t| {
+        for ([_]llama.api.types.llama_token{ self.codec_0, self.codec_bos, self.codec_eos, self.codec_pad, self.c_think, self.c_think_b, self.c_think_e, self.tts_pad, self.tts_bos, self.tts_eos }) |t| {
             if (t == token_null) {
                 mod.helper.logErr("mtmd_helper_gen_audio: missing a required special token in vocab\n", .{});
                 return false;
@@ -766,7 +766,7 @@ fn pocketttsPack(variant: ?[*:0]const u8) PackSettings {
     return .{};
 }
 
-const TokenList = std.ArrayList(llama.impl.llama_c.llama_token);
+const TokenList = std.ArrayList(llama.api.types.llama_token);
 
 fn freeLists(lists: *std.ArrayList(TokenList)) void {
     for (lists.items) |*l| l.deinit(std.heap.c_allocator);
@@ -782,11 +782,11 @@ const Pockettts = struct {
     pack: PackSettings = .{},
     temp: f32 = -1.0, // the caller's flow noise scale, < 0 for the model default
     specials_ok: bool = false,
-    bos_before_voice: llama.impl.llama_c.llama_token = token_null,
-    audio_bos: llama.impl.llama_c.llama_token = token_null,
+    bos_before_voice: llama.api.types.llama_token = token_null,
+    audio_bos: llama.api.types.llama_token = token_null,
     tok_embd: std.ArrayList(f32) = .empty,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
+    seq_id: llama.api.types.llama_seq_id = 0,
     pos: c_int = 0,
     prompt: PromptState = .{},
     seed: u32 = std.math.maxInt(u32),
@@ -950,7 +950,7 @@ const Pockettts = struct {
         batch_embd.logits.items[0] = 1;
         self.pos += 1;
 
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch_embd.render(self.base.lctx, 0, 1)) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch_embd.render(self.base.lctx, 0, 1)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return 1;
         }
@@ -991,7 +991,7 @@ const Pockettts = struct {
 
     /// `push_embd_row` (mtmd-helper-gen.cpp:886 @1579b0254): the table can
     /// be shorter than the vocab, so the row lookup is bounded.
-    fn pushEmbdRow(self: *const Pockettts, dst: *std.ArrayList(f32), t: llama.impl.llama_c.llama_token) void {
+    fn pushEmbdRow(self: *const Pockettts, dst: *std.ArrayList(f32), t: llama.api.types.llama_token) void {
         const n_e = self.base.nE();
         const n_rows = self.tok_embd.items.len / n_e;
         mod.impl.ggmlAssert(t >= 0 and @as(usize, @intCast(t)) < n_rows, "mtmd-helper-gen.cpp", 888, "t >= 0 && (size_t) t < n_rows");
@@ -1002,7 +1002,7 @@ const Pockettts = struct {
     /// `punct_ids` (mtmd-helper-gen.cpp:896 @1579b0254): the token ids of
     /// the pieces the reference splits on, without the dummy prefix.
     fn punctIds(self: *const Pockettts, s: [:0]const u8) TokenList {
-        var ids: [16]llama.impl.llama_c.llama_token = @splat(0);
+        var ids: [16]llama.api.types.llama_token = @splat(0);
         const n = llama.api.vocab.llama_tokenize(self.base.vocab, s.ptr, @intCast(s.len), &ids, ids.len, false, false);
         var out: TokenList = .empty;
         if (n <= 1) return out;
@@ -1012,12 +1012,12 @@ const Pockettts = struct {
 
     /// `split_on` (mtmd-helper-gen.cpp:906 @1579b0254): cut after runs of
     /// boundary tokens, so punctuation stays with the sentence it ends.
-    fn splitOn(ids: []const llama.impl.llama_c.llama_token, boundary: []const llama.impl.llama_c.llama_token) std.ArrayList(TokenList) {
+    fn splitOn(ids: []const llama.api.types.llama_token, boundary: []const llama.api.types.llama_token) std.ArrayList(TokenList) {
         var out: std.ArrayList(TokenList) = .empty;
         var start: usize = 0;
         var prev_was_boundary = false;
         for (ids, 0..) |id, i| {
-            const is_boundary = std.mem.indexOfScalar(llama.impl.llama_c.llama_token, boundary, id) != null;
+            const is_boundary = std.mem.indexOfScalar(llama.api.types.llama_token, boundary, id) != null;
             if (!is_boundary and prev_was_boundary) {
                 var seg: TokenList = .empty;
                 seg.appendSlice(std.heap.c_allocator, ids[start..i]) catch oom();
@@ -1033,7 +1033,7 @@ const Pockettts = struct {
     }
 
     /// `split_chunks` (mtmd-helper-gen.cpp:923 @1579b0254).
-    fn splitChunks(self: *const Pockettts, ids: []const llama.impl.llama_c.llama_token) std.ArrayList(TokenList) {
+    fn splitChunks(self: *const Pockettts, ids: []const llama.api.types.llama_token) std.ArrayList(TokenList) {
         var out: std.ArrayList(TokenList) = .empty;
         if (@as(c_int, @intCast(ids.len)) <= max_chunk_tokens) {
             var one: TokenList = .empty;
@@ -1133,7 +1133,7 @@ const Pockettts = struct {
         defer batch.destroy();
         batch.setPositionNormal(self.pos, self.seq_id);
         batch.logits.items[@intCast(n_rows - 1)] = 1;
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, 0, n_rows)) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, 0, n_rows)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: chunk prompt decode failed\n", .{});
             return 1;
         }
@@ -1218,10 +1218,10 @@ const Pockettts = struct {
 const Soprano = struct {
     base: Base,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    pos: llama.impl.llama_c.llama_pos = 0,
+    seq_id: llama.api.types.llama_seq_id = 0,
+    pos: llama.api.types.llama_pos = 0,
     prompt_pos: c_int = 0,
-    prompt: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    prompt: std.ArrayList(llama.api.types.llama_token) = .empty,
     features: std.ArrayList(f32) = .empty,
     h_next: std.ArrayList(f32) = .empty,
     audio: std.ArrayList(f32) = .empty,
@@ -1306,7 +1306,7 @@ const Soprano = struct {
     }
 
     /// `step_gen` (mtmd-helper-gen.cpp:1797 @1579b0254).
-    fn stepGen(self: *Soprano, sampled_in: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
+    fn stepGen(self: *Soprano, sampled_in: llama.api.types.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         const lctx = self.base.lctx;
         const vocab = self.base.vocab;
         const n_e = self.base.nE();
@@ -1379,14 +1379,14 @@ const Soprano = struct {
     }
 
     /// `decode` (mtmd-helper-gen.cpp:1876 @1579b0254).
-    fn decode(self: *Soprano, tokens: [*]const llama.impl.llama_c.llama_token, n: c_int) bool {
+    fn decode(self: *Soprano, tokens: [*]const llama.api.types.llama_token, n: c_int) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
         if (!batchSetTokens(batch, tokens, n, self.pos, self.seq_id)) {
             return false;
         }
         _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, n - 1, true);
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: soprano backbone decode failed\n", .{});
             return false;
         }
@@ -1411,10 +1411,10 @@ fn nthLargest(sorted: []f32, k: usize) f32 {
 const Lfm3a = struct {
     base: Base,
 
-    tok_audio_start: llama.impl.llama_c.llama_token = token_null,
-    tok_mixed_start: llama.impl.llama_c.llama_token = token_null,
-    tok_text_end: llama.impl.llama_c.llama_token = token_null,
-    tok_im_end: llama.impl.llama_c.llama_token = token_null,
+    tok_audio_start: llama.api.types.llama_token = token_null,
+    tok_mixed_start: llama.api.types.llama_token = token_null,
+    tok_text_end: llama.api.types.llama_token = token_null,
+    tok_im_end: llama.api.types.llama_token = token_null,
 
     continuing: bool = false, // the prompt continues a sequence, the response follows the model's switching
     mode: GenMode = .audio,
@@ -1422,9 +1422,9 @@ const Lfm3a = struct {
     speaking: bool = false, // interleaving: the current block is audio
     text_done: bool = false, // interleaving: <|text_end|> was emitted, audio until the end-of-audio frame
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
+    seq_id: llama.api.types.llama_seq_id = 0,
     pos: c_int = 0,
-    prompt_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    prompt_tokens: std.ArrayList(llama.api.types.llama_token) = .empty,
     prompt_pos: c_int = 0,
 
     temp: f32 = 0.0,
@@ -1563,7 +1563,7 @@ const Lfm3a = struct {
         if (self.prompt_pos + n == n_prompt) {
             _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, n - 1, true);
         }
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: prompt decode failed\n", .{});
             return -1;
         }
@@ -1585,7 +1585,7 @@ const Lfm3a = struct {
 
     /// `step_gen` (mtmd-helper-gen.cpp:2020 @1579b0254): one generate() step, a text
     /// token from the caller or an audio frame from the hidden state.
-    fn stepGen(self: *Lfm3a, sampled_in: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
+    fn stepGen(self: *Lfm3a, sampled_in: llama.api.types.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         var sampled = sampled_in;
         const interleaving = self.mode == .mixed;
         if (self.nextIsText()) {
@@ -1633,7 +1633,7 @@ const Lfm3a = struct {
             defer batch_embd.destroy();
             batch_embd.setPositionNormal(self.pos, self.seq_id);
             batch_embd.logits.items[0] = 1;
-            if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch_embd.render(self.base.lctx, 0, 1)) != 0) {
+            if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch_embd.render(self.base.lctx, 0, 1)) != 0) {
                 mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
                 return 1;
             }
@@ -1820,14 +1820,14 @@ const Lfm3a = struct {
     }
 
     /// `decode` (mtmd-helper-gen.cpp:2286 @1579b0254): one token at `pos`.
-    fn decodeToken(self: *Lfm3a, token: *llama.impl.llama_c.llama_token) bool {
+    fn decodeToken(self: *Lfm3a, token: *llama.api.types.llama_token) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
         if (!batchSetTokens(batch, @ptrCast(token), 1, self.pos, self.seq_id)) {
             return false;
         }
         _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, 0, true);
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return false;
         }
@@ -1852,12 +1852,12 @@ const Chatterbox = struct {
     mtl: bool = false,
     text_pos: std.ArrayList(f32) = .empty,
     speech_pos: std.ArrayList(f32) = .empty,
-    speech_base: llama.impl.llama_c.llama_token = token_null,
+    speech_base: llama.api.types.llama_token = token_null,
 
     // per-generation state, cleared by reset()
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    seq_uncond: llama.impl.llama_c.llama_seq_id = 0,
-    pos: llama.impl.llama_c.llama_pos = 0,
+    seq_id: llama.api.types.llama_seq_id = 0,
+    seq_uncond: llama.api.types.llama_seq_id = 0,
+    pos: llama.api.types.llama_pos = 0,
     ar_idx: c_int = 0,
     prompt_embd_buf: std.ArrayList(f32) = .empty,
     uncond_embd_buf: std.ArrayList(f32) = .empty,
@@ -1874,9 +1874,9 @@ const Chatterbox = struct {
 
     /// `text_start` (mtmd-helper-gen.cpp:2709 @1579b0254): start_text_token
     /// of the reference, only the multilingual prompt uses it.
-    const text_start: llama.impl.llama_c.llama_token = 255;
+    const text_start: llama.api.types.llama_token = 255;
     /// `text_stop` (mtmd-helper-gen.cpp:2710 @1579b0254).
-    const text_stop: llama.impl.llama_c.llama_token = 0;
+    const text_stop: llama.api.types.llama_token = 0;
 
     fn deinit(self: *Chatterbox) void {
         self.base.deinit();
@@ -1973,7 +1973,7 @@ const Chatterbox = struct {
             txt.append(std.heap.c_allocator, ']') catch oom();
         }
         if (inp.prompt_len != 0) txt.appendSlice(std.heap.c_allocator, inp.prompt.?[0..inp.prompt_len]) catch oom();
-        var ids: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var ids: std.ArrayList(llama.api.types.llama_token) = .empty;
         defer ids.deinit(std.heap.c_allocator);
         ids.resize(std.heap.c_allocator, txt.items.len + 16) catch oom();
         txt.append(std.heap.c_allocator, 0) catch oom(); // c_str()
@@ -2036,7 +2036,7 @@ const Chatterbox = struct {
         defer batch.destroy();
         batch.setPositionNormal(0, if (uncond) self.seq_uncond else self.seq_id);
         if (last) batch.logits.items[@intCast(self.n_prompt - 1)] = 1;
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, p0, n_tokens_batch)) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, p0, n_tokens_batch)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: prompt decode failed\n", .{});
             return -1;
         }
@@ -2056,7 +2056,7 @@ const Chatterbox = struct {
     }
 
     /// `step_gen` (mtmd-helper-gen.cpp:2516 @1579b0254).
-    fn stepGen(self: *Chatterbox, sampled: llama.impl.llama_c.llama_token, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
+    fn stepGen(self: *Chatterbox, sampled: llama.api.types.llama_token, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         const vocab = self.base.vocab;
         const n_e = self.base.nE();
         if (sampled < 0 or sampled >= llama.api.vocab.llama_vocab_n_tokens(vocab)) {
@@ -2112,12 +2112,12 @@ const Chatterbox = struct {
     }
 
     /// `decode_one` (mtmd-helper-gen.cpp:2618 @1579b0254).
-    fn decodeOne(self: *Chatterbox, e: [*]const f32, seq: llama.impl.llama_c.llama_seq_id) bool {
+    fn decodeOne(self: *Chatterbox, e: [*]const f32, seq: llama.api.types.llama_seq_id) bool {
         const batch = mod.helper.EmbdBatch.create(e, 1, 1, self.base.n_embd);
         defer batch.destroy();
         batch.setPositionNormal(self.pos, seq);
         batch.logits.items[0] = 1;
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, 0, 1)) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, 0, 1)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: step decode failed\n", .{});
             return false;
         }
@@ -2215,12 +2215,12 @@ const Drama3 = struct {
     /// `fish_s2_max_rows`, `fishS2SampleMain`)
     fish: bool = false,
 
-    sem_begin: llama.impl.llama_c.llama_token = token_null,
-    eos: llama.impl.llama_c.llama_token = token_null,
+    sem_begin: llama.api.types.llama_token = token_null,
+    eos: llama.api.types.llama_token = token_null,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    pos: llama.impl.llama_c.llama_pos = 0,
-    prompt_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // one per prompt row, LLAMA_TOKEN_NULL for a reference frame
+    seq_id: llama.api.types.llama_seq_id = 0,
+    pos: llama.api.types.llama_pos = 0,
+    prompt_tokens: std.ArrayList(llama.api.types.llama_token) = .empty, // one per prompt row, LLAMA_TOKEN_NULL for a reference frame
     ref_codes: std.ArrayList(i32) = .empty, // codes of the reference frames, n_cb per frame
     ref_embd: std.ArrayList(f32) = .empty, // backbone rows of the reference frames
     ref_begin: c_int = 0, // prompt row of the first reference frame
@@ -2229,7 +2229,7 @@ const Drama3 = struct {
     rng: stdlib.libcxx.Mt19937 = undefined,
     main_logits: std.ArrayList(f32) = .empty, // see save_main_logits()
     frame: std.ArrayList(i32) = .empty, // codes of the last frame, input of the next tower row
-    hist: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // last main tokens, for repetition-aware sampling
+    hist: std.ArrayList(llama.api.types.llama_token) = .empty, // last main tokens, for repetition-aware sampling
     codes_buf: std.ArrayList(i32) = .empty, // frame-major
     n_decoded: usize = 0, // frames already through the codec
 
@@ -2373,7 +2373,7 @@ const Drama3 = struct {
             }
             i = 0;
             while (i < n) : (i += 1) _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, i, true);
-            ret = llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch);
+            ret = llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch);
         }
         if (ret != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: prompt decode failed\n", .{});
@@ -2439,9 +2439,9 @@ const Drama3 = struct {
 
     /// Ports `tokenize_segments` (mtmd-helper-gen.cpp:2946 @1579b0254):
     /// each segment tokenized alone, as the reference does, appended to `out`.
-    fn tokenizeSegments(self: *const Drama3, segments: []const []const u8, out: *std.ArrayList(llama.impl.llama_c.llama_token)) bool {
+    fn tokenizeSegments(self: *const Drama3, segments: []const []const u8, out: *std.ArrayList(llama.api.types.llama_token)) bool {
         for (segments) |seg| {
-            const ids = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, seg.len + 16) catch oom();
+            const ids = std.heap.c_allocator.alloc(llama.api.types.llama_token, seg.len + 16) catch oom();
             defer std.heap.c_allocator.free(ids);
             const n = llama.api.vocab.llama_tokenize(self.base.vocab, seg.ptr, @intCast(seg.len), ids.ptr, @intCast(ids.len), false, true);
             if (n < 0) {
@@ -2491,12 +2491,12 @@ const Drama3 = struct {
     /// stream, so all mrope sections use the same position.
     fn decodeEmbdRows(self: *Drama3, embd: [*]const f32, n: c_int) i32 {
         const rope = llama.api.model.llama_model_rope_type(self.base.model);
-        const mrope = rope == llama.impl.llama_c.LLAMA_ROPE_TYPE_MROPE or rope == llama.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE;
+        const mrope = rope == llama.api.types.LLAMA_ROPE_TYPE_MROPE or rope == llama.api.types.LLAMA_ROPE_TYPE_IMROPE;
         const batch = mod.helper.EmbdBatch.create(embd, n, if (mrope) 4 else 1, self.base.n_embd);
         defer batch.destroy();
         if (mrope) batch.setPositionMrope1d(self.pos, self.seq_id) else batch.setPositionNormal(self.pos, self.seq_id);
         for (0..@intCast(n)) |i| batch.logits.items[i] = 1;
-        return llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, 0, n));
+        return llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(self.base.lctx, 0, n));
     }
 
     /// Ports `is_speech_row` (mtmd-helper-gen.cpp:3005 @1579b0254).
@@ -2540,9 +2540,9 @@ const Drama3 = struct {
 
         const ref_seg = std.mem.concat(std.heap.c_allocator, u8, &.{ "\n\n[Reference 1]\nText: ", ref_text.items, "\nSpeech: " }) catch oom();
         defer std.heap.c_allocator.free(ref_seg);
-        var head: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var head: std.ArrayList(llama.api.types.llama_token) = .empty;
         defer head.deinit(std.heap.c_allocator);
-        var tail: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var tail: std.ArrayList(llama.api.types.llama_token) = .empty;
         defer tail.deinit(std.heap.c_allocator);
         if (!self.tokenizeSegments(&.{ "<|im_start|>system\n", "convert the provided text to speech reference to the following:", ref_seg }, &head) or
             !self.tokenizeSegments(&.{ "<|im_end|>\n", "<|im_start|>user\n", text.items, "<|im_end|>\n", "<|im_start|>assistant\n<|voice|>" }, &tail))
@@ -2644,19 +2644,19 @@ const Drama3 = struct {
     /// `sample_main` (mtmd-helper-gen.cpp:3125 @1579b0254): candidates are
     /// eos, then semantic codes 1.. (the reference never samples code 0);
     /// `logits` as `save_main_logits()` saved them.
-    fn sampleMain(self: *Drama3, logits: [*]const f32) llama.impl.llama_c.llama_token {
+    fn sampleMain(self: *Drama3, logits: [*]const f32) llama.api.types.llama_token {
         if (self.fish) return fishS2SampleMain(self, logits);
         var cand: [n_cb_vocab]f32 = undefined;
         cand[0] = logits[0];
         for (1..n_cb_vocab) |i| cand[i] = logits[1 + i];
         const first = self.toToken(self.draw(&cand, 1.0, 0, 0.9));
-        if (first != self.eos and std.mem.indexOfScalar(llama.impl.llama_c.llama_token, self.hist.items, first) != null) {
+        if (first != self.eos and std.mem.indexOfScalar(llama.api.types.llama_token, self.hist.items, first) != null) {
             return self.toToken(self.draw(&cand, 1.0, 30, 0.95));
         }
         return first;
     }
 
-    fn toToken(self: *const Drama3, i: c_int) llama.impl.llama_c.llama_token {
+    fn toToken(self: *const Drama3, i: c_int) llama.api.types.llama_token {
         return if (i == 0) self.eos else self.sem_begin + i;
     }
 
@@ -2732,7 +2732,7 @@ fn fishDacDecode(@"type": mod.mtmd.GenAudioType, n_frames: usize, n_decoded: *us
 /// Ports `segment` (mtmd-helper-gen.cpp:3705 @1579b0254), a member of
 /// `zonos3_gen_audio_pipeline`: either tokens or embedding rows.
 const Zonos3Segment = struct {
-    tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    tokens: std.ArrayList(llama.api.types.llama_token) = .empty,
     embd: std.ArrayList(f32) = .empty,
 
     /// Ports `n_rows` (mtmd-helper-gen.cpp:3708 @1579b0254), a member of `segment`.
@@ -2772,8 +2772,8 @@ const Zonos3 = struct {
     rep_win: i32 = 96,
     rng: stdlib.libcxx.Mt19937 = undefined,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    pos: llama.impl.llama_c.llama_pos = 0,
+    seq_id: llama.api.types.llama_seq_id = 0,
+    pos: llama.api.types.llama_pos = 0,
     out_type: OutType = .wav,
 
     h_state_buf: std.ArrayList(f32) = .empty,
@@ -2934,7 +2934,7 @@ const Zonos3 = struct {
         }
         const prompt: []const u8 = if (inp.prompt_len == 0) "" else inp.prompt.?[0..inp.prompt_len];
         // `prompt.c_str()` with its size: an embedded NUL is tokenized as the C++ passes it
-        const ids = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, prompt.len + 16) catch oom();
+        const ids = std.heap.c_allocator.alloc(llama.api.types.llama_token, prompt.len + 16) catch oom();
         defer std.heap.c_allocator.free(ids);
         const n_ids = llama.api.vocab.llama_tokenize(vocab, prompt.ptr, @intCast(prompt.len), ids.ptr, @intCast(ids.len), true, false);
         if (n_ids <= 2) {
@@ -2997,13 +2997,13 @@ const Zonos3 = struct {
             if (last) {
                 _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, n - 1, true);
             }
-            ret = llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch);
+            ret = llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch);
         } else {
             const batch = mod.helper.EmbdBatch.create(seg.embd.items.ptr + @as(usize, @intCast(self.seg_pos)) * @as(usize, @intCast(n_embd)), n, 1, n_embd);
             defer batch.destroy();
             batch.setPositionNormal(self.pos, self.seq_id);
             batch.logits.items[@intCast(n - 1)] = @intFromBool(last);
-            ret = llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, n));
+            ret = llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, n));
         }
         if (ret != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: prompt decode failed\n", .{});
@@ -3084,7 +3084,7 @@ const Zonos3 = struct {
         defer batch.destroy();
         batch.setPositionNormal(self.pos, self.seq_id);
         batch.logits.items[0] = 1;
-        if (llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, 1)) != 0) {
+        if (llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, 1)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return 1;
         }
@@ -3315,7 +3315,7 @@ const Zonos3 = struct {
 /// `fish_s2_gen_audio_pipeline`: token ids, or backbone input rows of
 /// `n_embd` floats.
 const FishS2Part = struct {
-    tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    tokens: std.ArrayList(llama.api.types.llama_token) = .empty,
     rows: std.ArrayList(f32) = .empty,
 
     /// Ports `size` (mtmd-helper-gen.cpp:3326 @1579b0254), a member of `prompt_part`.
@@ -3453,12 +3453,12 @@ const FishS2 = struct {
             if (last) {
                 _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, n - 1, true);
             }
-            ret = llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch);
+            ret = llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch);
         } else {
             const batch = mod.helper.EmbdBatch.create(part.rows.items.ptr + @as(usize, @intCast(self.part_pos)) * @as(usize, @intCast(n_embd)), n, 1, n_embd);
             defer batch.destroy();
             batch.setPositionNormal(d.pos, d.seq_id);
-            ret = llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, n));
+            ret = llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, n));
         }
         if (ret != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: prompt decode failed\n", .{});
@@ -3497,7 +3497,7 @@ fn fishS2PromptSegments(prompt: []const u8, text: *std.ArrayList(u8)) [4][]const
 /// context limits the length.
 const fish_s2_max_rows: usize = std.math.maxInt(usize);
 
-const FishCand = struct { f32, llama.impl.llama_c.llama_token };
+const FishCand = struct { f32, llama.api.types.llama_token };
 
 fn fishCandGreater(_: void, a: FishCand, b: FishCand) bool {
     return a[0] > b[0];
@@ -3509,7 +3509,7 @@ fn fishCandGreater(_: void, a: FishCand, b: FishCand) bool {
 /// on the untempered logits (the crossing token is dropped), then the
 /// temperature; a repeat within the last 4 main tokens switches to the RAS
 /// settings. `logits` as `save_main_logits()` saved them.
-fn fishS2SampleMain(d: *Drama3, logits: [*]const f32) llama.impl.llama_c.llama_token {
+fn fishS2SampleMain(d: *Drama3, logits: [*]const f32) llama.api.types.llama_token {
     const top_k: usize = 30;
     const rep_penalty: f32 = 1.1;
     const n_vocab: usize = Drama3.n_cb_vocab;
@@ -3517,17 +3517,17 @@ fn fishS2SampleMain(d: *Drama3, logits: [*]const f32) llama.impl.llama_c.llama_t
     const cand = std.heap.c_allocator.alloc(FishCand, n_vocab + 1) catch oom();
     defer std.heap.c_allocator.free(cand);
     cand[0] = .{ logits[0], d.eos };
-    for (0..n_vocab) |i| cand[1 + i] = .{ logits[1 + i], d.sem_begin + @as(llama.impl.llama_c.llama_token, @intCast(i)) };
+    for (0..n_vocab) |i| cand[1 + i] = .{ logits[1 + i], d.sem_begin + @as(llama.api.types.llama_token, @intCast(i)) };
     for (cand) |*c| {
-        if (std.mem.indexOfScalar(llama.impl.llama_c.llama_token, d.hist.items, c[1]) != null) {
+        if (std.mem.indexOfScalar(llama.api.types.llama_token, d.hist.items, c[1]) != null) {
             c[0] = if (c[0] < 0.0) c[0] * rep_penalty else c[0] / rep_penalty;
         }
     }
 
     var ras = false;
     if (d.hist.items.len >= 4) {
-        var last4: [4]llama.impl.llama_c.llama_token = d.hist.items[d.hist.items.len - 4 ..][0..4].*;
-        std.mem.sort(llama.impl.llama_c.llama_token, &last4, {}, std.sort.asc(llama.impl.llama_c.llama_token));
+        var last4: [4]llama.api.types.llama_token = d.hist.items[d.hist.items.len - 4 ..][0..4].*;
+        std.mem.sort(llama.api.types.llama_token, &last4, {}, std.sort.asc(llama.api.types.llama_token));
         for (0..3) |i| {
             if (last4[i] == last4[i + 1]) ras = true;
         }
@@ -3574,7 +3574,7 @@ fn fishS2SampleMain(d: *Drama3, logits: [*]const f32) llama.impl.llama_c.llama_t
 // the mmproj turns its states into the whole utterance
 
 /// `strstr(chars, text)` on a token's text: the token is one of `chars`.
-fn tokenIsAny(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, id: llama.impl.llama_c.llama_token, chars: []const u8) bool {
+fn tokenIsAny(vocab: ?*const llama.api.types.llama_vocab, id: llama.api.types.llama_token, chars: []const u8) bool {
     const text = std.mem.span(@as([*:0]const u8, @ptrCast(llama.api.vocab.llama_vocab_get_text(vocab, id))));
     return text.len != 0 and std.mem.indexOf(u8, chars, text) != null;
 }
@@ -3640,7 +3640,7 @@ fn readVoiceTable(mctx: *mod.mtmd.Context, name: [*:0]const u8, table: *std.Arra
 /// One segment of the non-autoregressive pipelines: its tokens, and its
 /// backbone input rows (tiny-voca) and conditioning features.
 const PhonemeSegment = struct {
-    tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    tokens: std.ArrayList(llama.api.types.llama_token) = .empty,
     embd: std.ArrayList(f32) = .empty, // encoder input rows (tiny-voca)
     feats: std.ArrayList(f32) = .empty, // the voice row, then the backbone state of each token
 
@@ -3663,8 +3663,8 @@ fn freeSegments(segments: *std.ArrayList(PhonemeSegment)) void {
 const Kokoro = struct {
     base: Base,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    token_of: std.StringHashMapUnmanaged(llama.impl.llama_c.llama_token) = .empty, // keys borrowed from the vocab
+    seq_id: llama.api.types.llama_seq_id = 0,
+    token_of: std.StringHashMapUnmanaged(llama.api.types.llama_token) = .empty, // keys borrowed from the vocab
     segments: std.ArrayList(PhonemeSegment) = .empty,
     n_encoded: usize = 0,
     speed: f32 = 1.0,
@@ -3724,15 +3724,15 @@ const Kokoro = struct {
 
         // one token per phoneme character, unknown characters are dropped like in the reference
         if (self.token_of.count() == 0) {
-            var id: llama.impl.llama_c.llama_token = 0;
+            var id: llama.api.types.llama_token = 0;
             while (id < llama.api.vocab.llama_vocab_n_tokens(vocab)) : (id += 1) {
-                if (llama.api.vocab.llama_vocab_get_attr(vocab, id) & llama.impl.llama_c.LLAMA_TOKEN_ATTR_NORMAL != 0) {
+                if (llama.api.vocab.llama_vocab_get_attr(vocab, id) & llama.api.types.LLAMA_TOKEN_ATTR_NORMAL != 0) {
                     const text = std.mem.span(@as([*:0]const u8, @ptrCast(llama.api.vocab.llama_vocab_get_text(vocab, id))));
                     self.token_of.put(std.heap.c_allocator, text, id) catch oom();
                 }
             }
         }
-        var phonemes: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var phonemes: std.ArrayList(llama.api.types.llama_token) = .empty;
         defer phonemes.deinit(std.heap.c_allocator);
         const prompt = inp.prompt.?[0..inp.prompt_len];
         var i: usize = 0;
@@ -3804,7 +3804,7 @@ const Kokoro = struct {
         if (!batchSetTokens(batch, seg.tokens.items.ptr, n, 0, self.seq_id)) return -1;
         var i: i32 = 0;
         while (i < n) : (i += 1) _ = llama.api.batch.llama_batch_ext_set_output_embd(batch, i, true);
-        if (llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: kokoro backbone failed\n", .{});
             return -1;
         }
@@ -3838,7 +3838,7 @@ const Kokoro = struct {
     /// `split_len` (mtmd-helper-gen.cpp:1310 @1579b0254): the length of the
     /// segment that starts at `pos`; a long text is cut at the last sentence
     /// end that fits, else at a weaker break.
-    fn splitLen(self: *const Kokoro, phonemes: []const llama.impl.llama_c.llama_token, pos: usize, n_max: usize) usize {
+    fn splitLen(self: *const Kokoro, phonemes: []const llama.api.types.llama_token, pos: usize, n_max: usize) usize {
         if (phonemes.len - pos <= n_max) return phonemes.len - pos;
         for ([_][]const u8{ "!.?\xe2\x80\xa6", ":;", ",\xe2\x80\x94", " " }) |breaks| {
             var len = n_max;
@@ -3868,13 +3868,13 @@ const Kokoro = struct {
 const TinyVoca = struct {
     base: Base,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    token_of: std.StringHashMapUnmanaged(llama.impl.llama_c.llama_token) = .empty, // keys borrowed from the vocab
-    tok_bos: llama.impl.llama_c.llama_token = token_null,
-    tok_eos: llama.impl.llama_c.llama_token = token_null,
-    tok_sp: llama.impl.llama_c.llama_token = token_null,
-    tok_unk: llama.impl.llama_c.llama_token = token_null,
-    tok_dot: llama.impl.llama_c.llama_token = token_null,
+    seq_id: llama.api.types.llama_seq_id = 0,
+    token_of: std.StringHashMapUnmanaged(llama.api.types.llama_token) = .empty, // keys borrowed from the vocab
+    tok_bos: llama.api.types.llama_token = token_null,
+    tok_eos: llama.api.types.llama_token = token_null,
+    tok_sp: llama.api.types.llama_token = token_null,
+    tok_unk: llama.api.types.llama_token = token_null,
+    tok_dot: llama.api.types.llama_token = token_null,
     explicit_ends: bool = false, // the prompt marks the end of each sentence with <eos>
     tok_emb: std.ArrayList(f32) = .empty, // [n_vocab, n_embd]
     str_emb: std.ArrayList(f32) = .empty, // [3, n_embd]
@@ -3888,7 +3888,7 @@ const TinyVoca = struct {
     decoded: bool = false,
     sent: bool = false,
 
-    const Phone = struct { tok: llama.impl.llama_c.llama_token, stress: i32 };
+    const Phone = struct { tok: llama.api.types.llama_token, stress: i32 };
 
     fn deinit(self: *TinyVoca) void {
         self.base.deinit();
@@ -4023,7 +4023,7 @@ const TinyVoca = struct {
         defer batch.destroy();
         batch.setPositionNormal(0, self.seq_id);
         @memset(batch.logits.items, 1);
-        if (llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, n)) != 0) {
+        if (llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, n)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: tiny-voca encoder failed\n", .{});
             return -1;
         }
@@ -4061,7 +4061,7 @@ const TinyVoca = struct {
         if (self.token_of.count() != 0) return true;
         const vocab = self.base.vocab;
         const n_vocab = llama.api.vocab.llama_vocab_n_tokens(vocab);
-        var id: llama.impl.llama_c.llama_token = 0;
+        var id: llama.api.types.llama_token = 0;
         while (id < n_vocab) : (id += 1) {
             const text = std.mem.span(@as([*:0]const u8, @ptrCast(llama.api.vocab.llama_vocab_get_text(vocab, id))));
             self.token_of.put(std.heap.c_allocator, text, id) catch oom();
@@ -4190,24 +4190,24 @@ const Voxcpm2 = struct {
 
     /// Ports `prompt_row` (mtmd-helper-gen.cpp:5285 @1579b0254).
     const PromptRow = struct {
-        tok: llama.impl.llama_c.llama_token, // text row
+        tok: llama.api.types.llama_token, // text row
         voice: c_int, // row of the voice reference, -1 for a text row
     };
 
     base: Base,
 
-    tok_audio_start: llama.impl.llama_c.llama_token = token_null,
-    tok_ref_start: llama.impl.llama_c.llama_token = token_null,
-    tok_ref_end: llama.impl.llama_c.llama_token = token_null,
-    split_cjk: std.AutoHashMapUnmanaged(llama.impl.llama_c.llama_token, []llama.impl.llama_c.llama_token) = .empty,
+    tok_audio_start: llama.api.types.llama_token = token_null,
+    tok_ref_start: llama.api.types.llama_token = token_null,
+    tok_ref_end: llama.api.types.llama_token = token_null,
+    split_cjk: std.AutoHashMapUnmanaged(llama.api.types.llama_token, []llama.api.types.llama_token) = .empty,
     cache_ready: bool = false,
 
     temp: f32 = -1.0,
     cfg_scale: f32 = 0.0,
     flow_steps: i32 = 0,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    pos: llama.impl.llama_c.llama_pos = 0,
+    seq_id: llama.api.types.llama_seq_id = 0,
+    pos: llama.api.types.llama_pos = 0,
     rows: std.ArrayList(PromptRow) = .empty,
     voice: std.ArrayList(f32) = .empty, // backbone rows of the voice reference
     prompt_pos: c_int = 0,
@@ -4374,12 +4374,12 @@ const Voxcpm2 = struct {
             defer batch.destroy();
             batch.setPositionNormal(self.pos, self.seq_id);
             @memset(batch.logits.items, 1);
-            if (llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, n)) != 0) {
+            if (llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, n)) != 0) {
                 mod.helper.logErr("mtmd_helper_gen_audio: prompt decode failed\n", .{});
                 return -1;
             }
         } else {
-            const toks = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, nu) catch oom();
+            const toks = std.heap.c_allocator.alloc(llama.api.types.llama_token, nu) catch oom();
             defer std.heap.c_allocator.free(toks);
             for (toks, 0..) |*t, i| t.* = rows[pp + i].tok;
             const batch = llama.api.batch.llama_batch_ext_init(lctx);
@@ -4389,7 +4389,7 @@ const Voxcpm2 = struct {
             }
             var i: i32 = 0;
             while (i < n) : (i += 1) _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, i, true);
-            if (llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+            if (llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
                 mod.helper.logErr("mtmd_helper_gen_audio: prompt decode failed\n", .{});
                 return -1;
             }
@@ -4422,7 +4422,7 @@ const Voxcpm2 = struct {
     /// `step_gen` (mtmd-helper-gen.cpp:5190 @1579b0254): the hidden state of
     /// the caller is not read, the server may decode other sequences in
     /// between.
-    fn stepGen(self: *Voxcpm2, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
+    fn stepGen(self: *Voxcpm2, sampled: llama.api.types.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         _ = sampled;
         _ = h_state_in;
         const lctx = self.base.lctx;
@@ -4454,7 +4454,7 @@ const Voxcpm2 = struct {
         defer batch.destroy();
         batch.setPositionNormal(self.pos, self.seq_id);
         batch.logits.items[0] = 1;
-        if (llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, 1)) != 0) {
+        if (llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.render(lctx, 0, 1)) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return 1;
         }
@@ -4500,9 +4500,9 @@ const Voxcpm2 = struct {
         // a token is split when its text without the SPM space (U+2581) is a CJK token of the vocab, each char maps to its plain token
         const spm_space = "\xe2\x96\x81";
         const n_vocab = llama.api.vocab.llama_vocab_n_tokens(vocab);
-        var pieces: std.StringHashMapUnmanaged(llama.impl.llama_c.llama_token) = .empty;
+        var pieces: std.StringHashMapUnmanaged(llama.api.types.llama_token) = .empty;
         defer pieces.deinit(std.heap.c_allocator);
-        var id: llama.impl.llama_c.llama_token = 0;
+        var id: llama.api.types.llama_token = 0;
         while (id < n_vocab) : (id += 1) {
             const gop = pieces.getOrPut(std.heap.c_allocator, std.mem.span(llama.api.vocab.llama_vocab_get_text(vocab, id))) catch oom();
             if (!gop.found_existing) gop.value_ptr.* = id; // emplace keeps the first
@@ -4519,7 +4519,7 @@ const Voxcpm2 = struct {
             if (clean.items.len < 6 or !isCjk(clean.items) or !pieces.contains(clean.items)) {
                 continue;
             }
-            var ids: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+            var ids: std.ArrayList(llama.api.types.llama_token) = .empty;
             var i: usize = 0;
             while (i < clean.items.len) : (i += 3) {
                 const t = pieces.get(clean.items[i..@min(i + 3, clean.items.len)]) orelse break;
@@ -4565,9 +4565,9 @@ const Voxcpm2 = struct {
     /// `tokenize` (mtmd-helper-gen.cpp:5355 @1579b0254): no BOS, special
     /// tokens in the text are plain text, like tokenize() of the reference.
     /// The caller owns the list.
-    fn tokenize(self: *const Voxcpm2, text: []const u8) std.ArrayList(llama.impl.llama_c.llama_token) {
-        var out: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
-        const ids = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, text.len + 16) catch oom();
+    fn tokenize(self: *const Voxcpm2, text: []const u8) std.ArrayList(llama.api.types.llama_token) {
+        var out: std.ArrayList(llama.api.types.llama_token) = .empty;
+        const ids = std.heap.c_allocator.alloc(llama.api.types.llama_token, text.len + 16) catch oom();
         defer std.heap.c_allocator.free(ids);
         const n = llama.api.vocab.llama_tokenize(self.base.vocab, text.ptr, @intCast(text.len), ids.ptr, @intCast(ids.len), false, false);
         if (n < 0) {
@@ -4712,7 +4712,7 @@ const Moshi = struct {
     }
 
     /// `step_gen` (mtmd-helper-gen.cpp:5503 @1579b0254).
-    fn stepGen(self: *Moshi, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
+    fn stepGen(self: *Moshi, sampled: llama.api.types.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         const mctx = self.base.mctx;
         const ne = self.base.nE();
         out_stop.* = false;
@@ -4801,26 +4801,26 @@ const Moshi = struct {
 const Yue2 = struct {
     base: Base,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    pos: llama.impl.llama_c.llama_pos = 0,
-    prompt: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    seq_id: llama.api.types.llama_seq_id = 0,
+    pos: llama.api.types.llama_pos = 0,
+    prompt: std.ArrayList(llama.api.types.llama_token) = .empty,
     prompt_pos: i32 = 0,
     in_codes: bool = false,
     mode_off: bool = false, // cot=off: no score
     cfg_scale: f32 = 1.0,
     flow_steps: i32 = 0, // 0 = the model default
-    seq_uncond: llama.impl.llama_c.llama_seq_id = 0,
-    upos: llama.impl.llama_c.llama_pos = 0,
-    neg_prefix: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // EOD + instruction
-    abc_tail: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // the cond tokens from <abc> on
+    seq_uncond: llama.api.types.llama_seq_id = 0,
+    upos: llama.api.types.llama_pos = 0,
+    neg_prefix: std.ArrayList(llama.api.types.llama_token) = .empty, // EOD + instruction
+    abc_tail: std.ArrayList(llama.api.types.llama_token) = .empty, // the cond tokens from <abc> on
     logits: std.ArrayList(f32) = .empty, // see save_logits()
-    prefix_tok: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // the cond tokens before the first code
+    prefix_tok: std.ArrayList(llama.api.types.llama_token) = .empty, // the cond tokens before the first code
     latents: std.ArrayList(f32) = .empty, // of the chunks done so far
     n_nar_done: usize = 0, // codes
     n_vae_done: usize = 0, // latent frames
-    scratch: ?*llama.impl.llama_c.struct_llama_context = null, // backbone keys/values of a chunk other than the first
+    scratch: ?*llama.api.types.llama_context = null, // backbone keys/values of a chunk other than the first
     scratch_n_ctx: u32 = 0,
-    history: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // tokens sampled in the current phase
+    history: std.ArrayList(llama.api.types.llama_token) = .empty, // tokens sampled in the current phase
     codes: std.ArrayList(i32) = .empty,
     done: bool = false,
     decoded: bool = false,
@@ -4838,12 +4838,12 @@ const Yue2 = struct {
     code_cfg: Sampling = .{ .temp = 1.0, .top_p = 0.95, .top_k = 100, .penalty = 1.2, .penalty_window = 50, .min_tokens = 200, .max_tokens = 9000 },
 
     // token ids of the yue2_infer protocol (protocol.py)
-    const tok_eod: llama.impl.llama_c.llama_token = 151643;
-    const tok_abc_start: llama.impl.llama_c.llama_token = 151847;
-    const tok_abc_end: llama.impl.llama_c.llama_token = 151848;
-    const tok_music_start: llama.impl.llama_c.llama_token = 151851;
-    const tok_music_end: llama.impl.llama_c.llama_token = 151852;
-    const tok_codec0: llama.impl.llama_c.llama_token = 151853;
+    const tok_eod: llama.api.types.llama_token = 151643;
+    const tok_abc_start: llama.api.types.llama_token = 151847;
+    const tok_abc_end: llama.api.types.llama_token = 151848;
+    const tok_music_start: llama.api.types.llama_token = 151851;
+    const tok_music_end: llama.api.types.llama_token = 151852;
+    const tok_codec0: llama.api.types.llama_token = 151853;
     const n_codec: i32 = 32768;
 
     // NAR chunks and VAE tiles, see synthesize() and decode_tiled() of the reference
@@ -4866,7 +4866,7 @@ const Yue2 = struct {
         max_tokens: i32,
     };
 
-    const Cand = struct { f32, llama.impl.llama_c.llama_token };
+    const Cand = struct { f32, llama.api.types.llama_token };
 
     fn deinit(self: *Yue2) void {
         self.base.deinit();
@@ -4970,7 +4970,7 @@ const Yue2 = struct {
         self.prompt.shrinkRetainingCapacity(@intCast(n));
         const p = self.prompt.items;
         // cover mode and cot=off give the score in the prompt, the codes come next
-        const abc = std.mem.indexOfScalar(llama.impl.llama_c.llama_token, p, tok_abc_start) orelse p.len;
+        const abc = std.mem.indexOfScalar(llama.api.types.llama_token, p, tok_abc_start) orelse p.len;
         if (p[p.len - 1] == tok_music_start and abc != p.len) {
             self.in_codes = true;
             self.mode_off = p.len - abc == 3; // empty score
@@ -4978,8 +4978,8 @@ const Yue2 = struct {
             mod.helper.logErr("mtmd_helper_gen_audio: yue2 prompt must end with <abc> or <|music_start|>\n", .{});
             return 1;
         }
-        assign(llama.impl.llama_c.llama_token, &self.abc_tail, p[abc..].ptr, p.len - abc);
-        assign(llama.impl.llama_c.llama_token, &self.prefix_tok, p.ptr, p.len);
+        assign(llama.api.types.llama_token, &self.abc_tail, p[abc..].ptr, p.len - abc);
+        assign(llama.api.types.llama_token, &self.prefix_tok, p.ptr, p.len);
         if (p.len >= llama.api.context.llama_n_ctx_seq(self.base.lctx)) {
             mod.helper.logErr("mtmd_helper_gen_audio: prompt does not fit in the context\n", .{});
             return 1;
@@ -5055,7 +5055,7 @@ const Yue2 = struct {
     }
 
     /// `step_gen` (mtmd-helper-gen.cpp:4083 @1579b0254).
-    fn stepGen(self: *Yue2, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
+    fn stepGen(self: *Yue2, sampled: llama.api.types.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         _ = sampled;
         _ = h_state_in;
         h_state_out.* = null;
@@ -5071,7 +5071,7 @@ const Yue2 = struct {
         if (!self.in_codes) {
             // the score ends with </abc>, or is cut at max_tokens like the reference
             if (tok == tok_abc_end or @as(i32, @intCast(self.history.items.len)) + 1 >= self.abc_cfg.max_tokens) {
-                const next = [2]llama.impl.llama_c.llama_token{ tok_abc_end, tok_music_start };
+                const next = [2]llama.api.types.llama_token{ tok_abc_end, tok_music_start };
                 if (!self.decode(&next, 2)) {
                     return 1;
                 }
@@ -5086,7 +5086,7 @@ const Yue2 = struct {
                 self.history.append(std.heap.c_allocator, tok) catch oom();
                 self.abc_tail.append(std.heap.c_allocator, tok) catch oom();
                 self.prefix_tok.append(std.heap.c_allocator, tok) catch oom();
-                const one = [1]llama.impl.llama_c.llama_token{tok};
+                const one = [1]llama.api.types.llama_token{tok};
                 if (!self.decode(&one, 1)) {
                     return 1;
                 }
@@ -5095,9 +5095,9 @@ const Yue2 = struct {
         } else {
             // the NAR pass also attends to <|music_end|>, the uncond sequence shares the unified KV cache
             const full = @as(i32, @intCast(self.codes.items.len)) + 1 >= self.code_cfg.max_tokens or
-                self.pos + self.upos + 2 >= @as(llama.impl.llama_c.llama_pos, @bitCast(llama.api.context.llama_n_ctx_seq(self.base.lctx)));
+                self.pos + self.upos + 2 >= @as(llama.api.types.llama_pos, @bitCast(llama.api.context.llama_n_ctx_seq(self.base.lctx)));
             if (tok == tok_music_end or full) {
-                const end = [1]llama.impl.llama_c.llama_token{tok_music_end};
+                const end = [1]llama.api.types.llama_token{tok_music_end};
                 if (!self.decode(&end, 1)) {
                     return 1;
                 }
@@ -5114,7 +5114,7 @@ const Yue2 = struct {
                 }
                 i_out = 0;
             } else {
-                const one = [1]llama.impl.llama_c.llama_token{tok};
+                const one = [1]llama.api.types.llama_token{tok};
                 if (!self.decode(&one, 1)) {
                     return 1;
                 }
@@ -5190,7 +5190,7 @@ const Yue2 = struct {
         }
         if (!self.done) {
             // stopped by the caller: the NAR pass still needs <|music_end|>
-            const end = [1]llama.impl.llama_c.llama_token{tok_music_end};
+            const end = [1]llama.api.types.llama_token{tok_music_end};
             if (!self.decode(&end, 1)) {
                 return 1;
             }
@@ -5216,14 +5216,14 @@ const Yue2 = struct {
     }
 
     /// `decode_ctx` (mtmd-helper-gen.cpp:4270 @1579b0254).
-    fn decodeCtx(ctx: ?*llama.impl.llama_c.struct_llama_context, toks: [*]const llama.impl.llama_c.llama_token, n: i32, seq: llama.impl.llama_c.llama_seq_id, p: *llama.impl.llama_c.llama_pos) bool {
+    fn decodeCtx(ctx: ?*llama.api.types.llama_context, toks: [*]const llama.api.types.llama_token, n: i32, seq: llama.api.types.llama_seq_id, p: *llama.api.types.llama_pos) bool {
         const batch = llama.api.batch.llama_batch_ext_init(ctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
         if (!batchSetTokens(batch, toks, n, p.*, seq)) {
             return false;
         }
         _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, n - 1, true);
-        if (llama.api.context.llama_process(ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (llama.api.context.llama_process(ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return false;
         }
@@ -5232,7 +5232,7 @@ const Yue2 = struct {
     }
 
     /// `decode` (mtmd-helper-gen.cpp:4284 @1579b0254).
-    fn decode(self: *Yue2, toks: [*]const llama.impl.llama_c.llama_token, n: i32) bool {
+    fn decode(self: *Yue2, toks: [*]const llama.api.types.llama_token, n: i32) bool {
         return decodeCtx(self.base.lctx, toks, n, self.seq_id, &self.pos);
     }
 
@@ -5265,7 +5265,7 @@ const Yue2 = struct {
         const cond = std.heap.c_allocator.dupe(f32, llama.api.context.llama_get_logits_ith(self.base.lctx, -1).?[0..n_vocab]) catch oom();
         defer std.heap.c_allocator.free(cond);
 
-        var neg: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var neg: std.ArrayList(llama.api.types.llama_token) = .empty;
         defer neg.deinit(std.heap.c_allocator);
         neg.appendSlice(std.heap.c_allocator, self.neg_prefix.items) catch oom();
         if (self.mode_off) {
@@ -5273,7 +5273,7 @@ const Yue2 = struct {
         } else {
             neg.appendSlice(std.heap.c_allocator, self.abc_tail.items) catch oom();
         }
-        if (self.pos + @as(llama.impl.llama_c.llama_pos, @intCast(neg.items.len)) + 2 >= @as(llama.impl.llama_c.llama_pos, @bitCast(llama.api.context.llama_n_ctx_seq(self.base.lctx)))) {
+        if (self.pos + @as(llama.api.types.llama_pos, @intCast(neg.items.len)) + 2 >= @as(llama.api.types.llama_pos, @bitCast(llama.api.context.llama_n_ctx_seq(self.base.lctx)))) {
             mod.helper.logErr("mtmd_helper_gen_audio: the cfg prompt does not fit in the context\n", .{});
             return false;
         }
@@ -5290,11 +5290,11 @@ const Yue2 = struct {
     }
 
     /// `decode_pair` (mtmd-helper-gen.cpp:4331 @1579b0254).
-    fn decodePair(self: *Yue2, tok: llama.impl.llama_c.llama_token) bool {
+    fn decodePair(self: *Yue2, tok: llama.api.types.llama_token) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
-        const seqs = [2]llama.impl.llama_c.llama_seq_id{ self.seq_id, self.seq_uncond };
-        const p = [2]llama.impl.llama_c.llama_pos{ self.pos, self.upos };
+        const seqs = [2]llama.api.types.llama_seq_id{ self.seq_id, self.seq_uncond };
+        const p = [2]llama.api.types.llama_pos{ self.pos, self.upos };
         for (0..2) |i| {
             const idx = llama.api.batch.llama_batch_ext_add_token(batch, seqs[i], tok);
             if (idx < 0) {
@@ -5304,7 +5304,7 @@ const Yue2 = struct {
             _ = llama.api.batch.llama_batch_ext_set_pos(batch, idx, &p[i]);
             _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, idx, true);
         }
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return false;
         }
@@ -5332,7 +5332,7 @@ const Yue2 = struct {
         var n_past = self.pos;
         if (!use_main) {
             // a scratch context on the backbone model, the prefix is decoded once
-            const n_prefix: llama.impl.llama_c.llama_pos = @intCast(self.prefix_tok.items.len);
+            const n_prefix: llama.api.types.llama_pos = @intCast(self.prefix_tok.items.len);
             const n_need: u32 = @intCast(@as(usize, @intCast(n_prefix)) + (b - a) + 1);
             if (self.scratch == null or self.scratch_n_ctx < n_need) {
                 var cparams = llama.api.context.llama_context_default_params();
@@ -5348,7 +5348,7 @@ const Yue2 = struct {
                     return false;
                 }
                 self.scratch_n_ctx = n_need;
-                var p: llama.impl.llama_c.llama_pos = 0;
+                var p: llama.api.types.llama_pos = 0;
                 const n_batch: i32 = @bitCast(llama.api.context.llama_n_batch(self.scratch));
                 var i: usize = 0;
                 while (i < self.prefix_tok.items.len) : (i += @intCast(n_batch)) {
@@ -5359,11 +5359,11 @@ const Yue2 = struct {
                 }
             }
             _ = llama.api.context.llama_memory_seq_rm(llama.api.context.llama_get_memory(self.scratch), 0, n_prefix, -1);
-            var toks: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+            var toks: std.ArrayList(llama.api.types.llama_token) = .empty;
             defer toks.deinit(std.heap.c_allocator);
             for (a..b) |i| toks.append(std.heap.c_allocator, self.codes.items[i] + tok_codec0) catch oom();
             toks.append(std.heap.c_allocator, tok_music_end) catch oom();
-            var p: llama.impl.llama_c.llama_pos = n_prefix;
+            var p: llama.api.types.llama_pos = n_prefix;
             const n_batch: i32 = @bitCast(llama.api.context.llama_n_batch(self.scratch));
             var i: usize = 0;
             while (i < toks.items.len) : (i += @intCast(n_batch)) {
@@ -5446,13 +5446,13 @@ const Yue2 = struct {
     /// `sample` (mtmd-helper-gen.cpp:4468 @1579b0254): distribution() of
     /// the reference -- allowed range, no end token before min_tokens,
     /// windowed penalty, top-k, top-p.
-    fn sample(self: *Yue2, logits: [*]const f32) llama.impl.llama_c.llama_token {
+    fn sample(self: *Yue2, logits: [*]const f32) llama.api.types.llama_token {
         const c = if (self.in_codes) self.code_cfg else self.abc_cfg;
-        const end: llama.impl.llama_c.llama_token = if (self.in_codes) tok_music_end else tok_abc_end;
-        const lo: llama.impl.llama_c.llama_token = if (self.in_codes) tok_codec0 else 0;
-        const hi: llama.impl.llama_c.llama_token = if (self.in_codes) tok_codec0 + n_codec else tok_eod;
+        const end: llama.api.types.llama_token = if (self.in_codes) tok_music_end else tok_abc_end;
+        const lo: llama.api.types.llama_token = if (self.in_codes) tok_codec0 else 0;
+        const hi: llama.api.types.llama_token = if (self.in_codes) tok_codec0 + n_codec else tok_eod;
 
-        var freq: std.AutoHashMapUnmanaged(llama.impl.llama_c.llama_token, c_int) = .empty;
+        var freq: std.AutoHashMapUnmanaged(llama.api.types.llama_token, c_int) = .empty;
         defer freq.deinit(std.heap.c_allocator);
         const hist = self.history.items;
         const n_win = @min(hist.len, @as(usize, @intCast(c.penalty_window)));
@@ -5466,7 +5466,7 @@ const Yue2 = struct {
         defer cand.deinit(std.heap.c_allocator);
         cand.ensureTotalCapacity(std.heap.c_allocator, @as(usize, @intCast(hi - lo)) + 1) catch oom();
         const Push = struct {
-            fn push(cnd: *std.ArrayList(Cand), fr: *const std.AutoHashMapUnmanaged(llama.impl.llama_c.llama_token, c_int), cfg: Sampling, lg: [*]const f32, t: llama.impl.llama_c.llama_token) void {
+            fn push(cnd: *std.ArrayList(Cand), fr: *const std.AutoHashMapUnmanaged(llama.api.types.llama_token, c_int), cfg: Sampling, lg: [*]const f32, t: llama.api.types.llama_token) void {
                 var l = lg[@intCast(t)];
                 if (fr.get(t)) |cnt| {
                     const alpha = stdlib.libm.powf(cfg.penalty, @floatFromInt(cnt));
@@ -5534,15 +5534,15 @@ const Yue2 = struct {
 const Music3 = struct {
     base: Base,
 
-    seq_id: llama.impl.llama_c.llama_seq_id = 0,
-    seq_uncond: llama.impl.llama_c.llama_seq_id = 0,
+    seq_id: llama.api.types.llama_seq_id = 0,
+    seq_uncond: llama.api.types.llama_seq_id = 0,
     use_cfg: bool = false,
     cfg_scale: f32 = 1.0,
     temp: f32 = 1.0,
     flow_steps: i32 = 0, // 0 = the model default
-    pos: llama.impl.llama_c.llama_pos = 0,
-    prompt: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
-    prompt_uncond: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    pos: llama.api.types.llama_pos = 0,
+    prompt: std.ArrayList(llama.api.types.llama_token) = .empty,
+    prompt_uncond: std.ArrayList(llama.api.types.llama_token) = .empty,
     prompt_pos: i32 = 0,
     uprompt_pos: i32 = 0,
     logits_cond: std.ArrayList(f32) = .empty, // see save_outputs()
@@ -5564,11 +5564,11 @@ const Music3 = struct {
     wav_header_sent: bool = false,
 
     // token ids of the checkpoint, see encoders.py of the reference
-    const tok_im_start: llama.impl.llama_c.llama_token = 151644;
-    const tok_audio_cfg: llama.impl.llama_c.llama_token = 151654;
-    const tok_audio_start: llama.impl.llama_c.llama_token = 151669;
-    const tok_audio_end: llama.impl.llama_c.llama_token = 151670;
-    const tok_code0: llama.impl.llama_c.llama_token = 151675;
+    const tok_im_start: llama.api.types.llama_token = 151644;
+    const tok_audio_cfg: llama.api.types.llama_token = 151654;
+    const tok_audio_start: llama.api.types.llama_token = 151669;
+    const tok_audio_end: llama.api.types.llama_token = 151670;
+    const tok_code0: llama.api.types.llama_token = 151675;
     const n_semantic: i32 = 16384;
     const max_prompt: i32 = 5000;
     const max_audio_frames: usize = 9000;
@@ -5694,7 +5694,7 @@ const Music3 = struct {
                 return 1;
             }
             // the uncond prompt keeps <|im_start|> and the last 2 tokens, the rest is <|audio_cfg|>
-            assign(llama.impl.llama_c.llama_token, &self.prompt_uncond, self.prompt.items.ptr, self.prompt.items.len);
+            assign(llama.api.types.llama_token, &self.prompt_uncond, self.prompt.items.ptr, self.prompt.items.len);
             @memset(self.prompt_uncond.items[1 .. self.prompt_uncond.items.len - 2], tok_audio_cfg);
         }
         if (self.nPosNeeded(n + 1) > @as(i64, llama.api.context.llama_n_ctx_seq(self.base.lctx))) {
@@ -5711,7 +5711,7 @@ const Music3 = struct {
         const n_prompt: i32 = @intCast(self.prompt.items.len);
         if (self.prompt_pos < n_prompt) {
             const n = @min(n_batch, n_prompt - self.prompt_pos);
-            var p: llama.impl.llama_c.llama_pos = self.prompt_pos;
+            var p: llama.api.types.llama_pos = self.prompt_pos;
             if (!self.decodeTokens(self.prompt.items.ptr + @as(usize, @intCast(self.prompt_pos)), n, self.seq_id, &p)) {
                 return -1;
             }
@@ -5721,7 +5721,7 @@ const Music3 = struct {
             }
         } else if (self.use_cfg and self.uprompt_pos < n_prompt) {
             const n = @min(n_batch, n_prompt - self.uprompt_pos);
-            var p: llama.impl.llama_c.llama_pos = self.uprompt_pos;
+            var p: llama.api.types.llama_pos = self.uprompt_pos;
             if (!self.decodeTokens(self.prompt_uncond.items.ptr + @as(usize, @intCast(self.uprompt_pos)), n, self.seq_uncond, &p)) {
                 return -1;
             }
@@ -5737,7 +5737,7 @@ const Music3 = struct {
     /// `step_gen` (mtmd-helper-gen.cpp:4703 @1579b0254). The first frame
     /// only moves the backbone past <|audio_start|>, its condition row is
     /// dropped like the reference.
-    fn stepGen(self: *Music3, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
+    fn stepGen(self: *Music3, sampled: llama.api.types.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: *bool) i32 {
         _ = sampled;
         _ = h_state_in;
         h_state_out.* = null;
@@ -5837,7 +5837,7 @@ const Music3 = struct {
 
     /// `n_pos_needed` (mtmd-helper-gen.cpp:4823 @1579b0254): with guidance,
     /// both sequences share the unified KV cache.
-    fn nPosNeeded(self: *const Music3, n: llama.impl.llama_c.llama_pos) i64 {
+    fn nPosNeeded(self: *const Music3, n: llama.api.types.llama_pos) i64 {
         return if (self.use_cfg) 2 * @as(i64, n) else @as(i64, n);
     }
 
@@ -5852,14 +5852,14 @@ const Music3 = struct {
     }
 
     /// `decode_tokens` (mtmd-helper-gen.cpp:4835 @1579b0254).
-    fn decodeTokens(self: *Music3, toks: [*]const llama.impl.llama_c.llama_token, n: i32, seq: llama.impl.llama_c.llama_seq_id, p: *llama.impl.llama_c.llama_pos) bool {
+    fn decodeTokens(self: *Music3, toks: [*]const llama.api.types.llama_token, n: i32, seq: llama.api.types.llama_seq_id, p: *llama.api.types.llama_pos) bool {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
         if (!batchSetTokens(batch, toks, n, p.*, seq)) {
             return false;
         }
         _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, n - 1, true);
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return false;
         }
@@ -5890,9 +5890,9 @@ const Music3 = struct {
         const batch = llama.api.batch.llama_batch_ext_init(self.base.lctx);
         defer llama.api.batch.llama_batch_ext_free(batch);
         const n_seq: usize = if (self.use_cfg) 2 else 1;
-        const seqs = [2]llama.impl.llama_c.llama_seq_id{ self.seq_id, self.seq_uncond };
+        const seqs = [2]llama.api.types.llama_seq_id{ self.seq_id, self.seq_uncond };
         for (0..n_seq) |i| {
-            const row: llama.impl.llama_c.struct_llama_embd = .{ .data = embd, .n_rows = 1, .n_embd = self.base.nE() };
+            const row: llama.api.types.llama_embd = .{ .data = embd, .n_rows = 1, .n_embd = self.base.nE() };
             const idx = llama.api.batch.llama_batch_ext_add_embd(batch, seqs[i], row);
             if (idx < 0) {
                 mod.helper.logErr("mtmd_helper_gen_audio: failed to add a row to the batch (error %d)\n", .{idx});
@@ -5901,7 +5901,7 @@ const Music3 = struct {
             _ = llama.api.batch.llama_batch_ext_set_pos(batch, idx, &self.pos);
             _ = llama.api.batch.llama_batch_ext_set_output_logits(batch, idx, true);
         }
-        if (llama.api.context.llama_process(self.base.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+        if (llama.api.context.llama_process(self.base.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             mod.helper.logErr("mtmd_helper_gen_audio: decode failed\n", .{});
             return false;
         }
@@ -5921,13 +5921,13 @@ const Music3 = struct {
     /// k-th value and the set above it, and the guided candidates are
     /// totally ordered by (value, index), so neither depends on libc++'s
     /// permutation.
-    fn sample(self: *Music3) llama.impl.llama_c.llama_token {
+    fn sample(self: *Music3) llama.api.types.llama_token {
         const n = self.logits_cond.items.len;
         var cand: std.ArrayList(Cand) = .empty;
         defer cand.deinit(std.heap.c_allocator);
         cand.ensureTotalCapacity(std.heap.c_allocator, n) catch oom();
         for (0..n) |i| {
-            const t: llama.impl.llama_c.llama_token = tok_audio_end + @as(llama.impl.llama_c.llama_token, @intCast(i));
+            const t: llama.api.types.llama_token = tok_audio_end + @as(llama.api.types.llama_token, @intCast(i));
             if (t == tok_audio_end or t >= tok_code0) {
                 cand.appendAssumeCapacity(.{ self.logits_cond.items[i], i });
             }
@@ -5948,7 +5948,7 @@ const Music3 = struct {
         }
         std.mem.sort(Cand, guided.items, {}, candGreater);
         if (self.temp <= 0.0) {
-            return tok_audio_end + @as(llama.impl.llama_c.llama_token, @intCast(guided.items[0][1]));
+            return tok_audio_end + @as(llama.api.types.llama_token, @intCast(guided.items[0][1]));
         }
         // values below the k-th one are masked, ties stay
         const gthr = guided.items[@min(guided.items.len, @as(usize, top_k)) - 1][0];
@@ -5966,10 +5966,10 @@ const Music3 = struct {
         for (p.items, 0..) |pi, i| {
             u -= pi;
             if (u <= 0.0) {
-                return tok_audio_end + @as(llama.impl.llama_c.llama_token, @intCast(guided.items[i][1]));
+                return tok_audio_end + @as(llama.api.types.llama_token, @intCast(guided.items[i][1]));
             }
         }
-        return tok_audio_end + @as(llama.impl.llama_c.llama_token, @intCast(guided.items[p.items.len - 1][1]));
+        return tok_audio_end + @as(llama.api.types.llama_token, @intCast(guided.items[p.items.len - 1][1]));
     }
 
     /// `gen_frame` (mtmd-helper-gen.cpp:4934 @1579b0254): one frame --
@@ -6125,12 +6125,12 @@ const Pipeline = union(enum) {
 
 /// Ports `mtmd_helper_gen_audio` (mtmd-helper-gen.cpp:5626 @1579b0254).
 pub const GenAudio = struct {
-    lctx: ?*llama.impl.llama_c.struct_llama_context = null,
+    lctx: ?*llama.api.types.llama_context = null,
     pipeline: ?Pipeline = null,
 };
 
 /// Ports `make_pipeline` (mtmd-helper-gen.cpp:5591 @1579b0254).
-fn makePipeline(lctx: ?*llama.impl.llama_c.struct_llama_context, mctx: *mod.mtmd.Context) ?Pipeline {
+fn makePipeline(lctx: ?*llama.api.types.llama_context, mctx: *mod.mtmd.Context) ?Pipeline {
     return switch (mod.mtmd.mtmd_gen_audio_get_info(mctx).type) {
         .qwen3tts => .{ .qwen3tts = .{ .base = Base.init(lctx, mctx) } },
         .pockettts => .{ .pockettts = .{ .base = Base.init(lctx, mctx) } },
@@ -6153,7 +6153,7 @@ fn makePipeline(lctx: ?*llama.impl.llama_c.struct_llama_context, mctx: *mod.mtmd
 /// Ports `mtmd_helper_gen_audio_init` (mtmd-helper-gen.cpp:5631 @1579b0254):
 /// null if the context cannot run the pipeline of the model (e.g. a context
 /// too small).
-pub fn mtmd_helper_gen_audio_init(lctx: ?*llama.impl.llama_c.struct_llama_context, mctx: *mod.mtmd.Context) callconv(.c) ?*GenAudio {
+pub fn mtmd_helper_gen_audio_init(lctx: ?*llama.api.types.llama_context, mctx: *mod.mtmd.Context) callconv(.c) ?*GenAudio {
     const ctx = std.heap.c_allocator.create(GenAudio) catch oom();
     ctx.* = .{ .lctx = lctx, .pipeline = makePipeline(lctx, mctx) };
     if (ctx.pipeline) |*p| {
@@ -6285,7 +6285,7 @@ pub fn mtmd_helper_gen_audio_next_is_text(ctx: *GenAudio) callconv(.c) bool {
 }
 
 /// Ports `mtmd_helper_gen_audio_get_logit_bias` (mtmd-helper-gen.cpp:5727 @1579b0254).
-pub fn mtmd_helper_gen_audio_get_logit_bias(ctx: *GenAudio, n_bias: *usize) callconv(.c) ?[*]const llama.impl.llama_c.llama_logit_bias {
+pub fn mtmd_helper_gen_audio_get_logit_bias(ctx: *GenAudio, n_bias: *usize) callconv(.c) ?[*]const llama.api.types.llama_logit_bias {
     const p = if (ctx.pipeline) |*p| p else {
         n_bias.* = 0;
         return null;
@@ -6301,8 +6301,8 @@ pub fn mtmd_helper_gen_audio_get_logit_bias(ctx: *GenAudio, n_bias: *usize) call
 /// Ports `mtmd_helper_audio_stream_get_logit_bias` (mtmd-helper-gen.cpp:5732 @1579b0254):
 /// the bias for the text a caller samples while it transcribes an audio stream
 /// opened with a prompt. Writes up to `n_max` entries to `out`.
-pub fn mtmd_helper_audio_stream_get_logit_bias(mctx: *const mod.mtmd.Context, model: ?*const llama.impl.llama_c.struct_llama_model, out: ?[*]llama.impl.llama_c.llama_logit_bias, n_max: i32) callconv(.c) i32 {
-    var bias: [6]llama.impl.llama_c.llama_logit_bias = undefined;
+pub fn mtmd_helper_audio_stream_get_logit_bias(mctx: *const mod.mtmd.Context, model: ?*const llama.api.types.llama_model, out: ?[*]llama.api.types.llama_logit_bias, n_max: i32) callconv(.c) i32 {
+    var bias: [6]llama.api.types.llama_logit_bias = undefined;
     var n: usize = 0;
     if (mod.mtmd.mtmd_gen_audio_get_info(mctx).type == .lfm3a) {
         // LFM3-Audio live ASR: only <|text_end|> ends the text of a chunk, the stream adds the final <|mixed_end|>
@@ -6322,7 +6322,7 @@ pub fn mtmd_helper_audio_stream_get_logit_bias(mctx: *const mod.mtmd.Context, mo
 
 /// Ports `mtmd_helper_gen_audio_step_gen` (mtmd-helper-gen.cpp:5751
 /// @1579b0254).
-pub fn mtmd_helper_gen_audio_step_gen(ctx: *GenAudio, sampled: llama.impl.llama_c.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: ?*bool) callconv(.c) i32 {
+pub fn mtmd_helper_gen_audio_step_gen(ctx: *GenAudio, sampled: llama.api.types.llama_token, h_state_in: ?[*]const f32, h_state_out: *?[*]const f32, out_stop: ?*bool) callconv(.c) i32 {
     const p = if (ctx.pipeline) |*p| p else return 1;
     var stop = false;
     const ret = switch (p.*) {
@@ -6386,8 +6386,8 @@ test "split_on keeps punctuation with its sentence" {
     var out = Pockettts.splitOn(&.{ 1, 9, 9, 2, 3, 9 }, &.{9});
     defer freeLists(&out);
     try std.testing.expectEqual(@as(usize, 2), out.items.len);
-    try std.testing.expectEqualSlices(llama.impl.llama_c.llama_token, &.{ 1, 9, 9 }, out.items[0].items);
-    try std.testing.expectEqualSlices(llama.impl.llama_c.llama_token, &.{ 2, 3, 9 }, out.items[1].items);
+    try std.testing.expectEqualSlices(llama.api.types.llama_token, &.{ 1, 9, 9 }, out.items[0].items);
+    try std.testing.expectEqualSlices(llama.api.types.llama_token, &.{ 2, 3, 9 }, out.items[1].items);
 }
 
 test "write_wav16 clamps as std::min and std::max do" {

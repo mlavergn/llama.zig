@@ -30,17 +30,6 @@ PORTED_DIR=src/ggml
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# Zig 0.17 has no `@cImport`: `src/ggml/impl.zig` imports ggml's headers as
-# the module `ggml_c`, translated from `src/ggml/c_import.h` as
-# build/llamacpp.zig does.
-zig translate-c -lc -I llama.cpp/ggml/include -I llama.cpp/ggml/src -I llama.cpp/ggml/src/ggml-cpu \
-    src/ggml/c_import.h >"$tmp/ggml_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate the ggml headers" >&2; head -10 "$tmp/terr" >&2; exit 1; }
-# `src/llama/impl.zig` likewise imports llama.h as `llama_c`.
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
-
 LIST=0
 TARGET_ARGS=()
 while [ $# -gt 0 ]; do
@@ -145,6 +134,14 @@ report_unit() {
             tail -5 "$d/cc.log" >&2
             exit 1
         fi
+    elif [ "$lang" = "objc" ]; then
+        # The Metal host layer's Objective-C, as the reference build compiles
+        # it: its own directory on the include path, the kernels embedded.
+        if ! zig cc ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} -mcpu=baseline -x objective-c -c "$src" -o "$d/ref.o" -std=c11 -w "${INCLUDES[@]}" -I llama.cpp/ggml/src/ggml-metal "${DEFINES[@]}" -DGGML_METAL_EMBED_LIBRARY 2>"$d/cc.log"; then
+            echo "failed to compile $src:" >&2
+            tail -5 "$d/cc.log" >&2
+            exit 1
+        fi
     elif ! zig cc ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} -mcpu=baseline -c "$src" -o "$d/ref.o" -std=c11 -w "${INCLUDES[@]}" "${DEFINES[@]}" 2>"$d/cc.log"; then
         echo "failed to compile $src:" >&2
         tail -5 "$d/cc.log" >&2
@@ -178,6 +175,12 @@ report_unit() {
             { cat "$d/want.txt"; printf '%s\n' $EXTRA_MANGLED_; } | sort -u > "$d/want2.txt"
             mv "$d/want2.txt" "$d/want.txt"
         fi
+    elif [ "$lang" = "objc" ]; then
+        # The descriptors, copy and dispose helpers clang emits for each block
+        # literal are the block's, not the unit's contract: nothing reaches
+        # them by name, and the port's block literals carry their own.
+        grep -v '^__copy_helper_block_' "$d/want-all.txt" | grep -v '^__destroy_helper_block_' \
+            | grep -v '^__block_descriptor_' > "$d/want.txt" || :
     else
         cp "$d/want-all.txt" "$d/want.txt"
     fi
@@ -211,9 +214,18 @@ report_unit() {
             printf 'pub const use_vulkan = false;\npub const vulkan_port = false;\npub const use_blas = false;\npub const blas_port = false;\n'
             grep -oE '\.option = "vk_[a-z0-9_]+"' build/llamacpp.zig | sed -E 's/.*"(vk_[a-z0-9_]+)"/pub const \1 = false;/'
         } > "$d/config.zig"
+        # A libllama root imports ggml's Zig: give it the module the build
+        # compiles (testing/scripts/platform-libs, `ggml_module`). Only its
+        # exports are read; nothing runs it.
+        local mods=(--dep config --dep stdlib -Mroot="$f" -Mstdlib=stdlib/module.zig -Mconfig="$d/config.zig")
+        case "$f" in
+            src/llama/*)
+                . testing/scripts/platform-libs
+                ggml_module
+                mods=(--dep ggml --dep stdlib -Mroot="$f" -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}") ;;
+        esac
         if ! zig build-obj ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} -mcpu baseline -femit-bin="$d/$base.o" "${INCLUDES[@]}" -lc \
-                --dep config --dep ggml_c --dep llama_c --dep stdlib -Mroot="$f" -Mstdlib=stdlib/module.zig -Mconfig="$d/config.zig" \
-                -Mggml_c="$tmp/ggml_c.zig" -Mllama_c="$tmp/llama_c.zig" 2>"$d/$base.log"; then
+                "${mods[@]}" 2>"$d/$base.log"; then
             echo "failed to compile $f:" >&2
             grep error "$d/$base.log" | head -5 >&2
             exit 1
@@ -332,9 +344,12 @@ LANG_=cxx report_unit "repack.cpp" llama.cpp/ggml/src/ggml-cpu/repack.cpp yes \
     "$PORTED_DIR/module.zig"
 LANG_=cxx report_unit "arch/arm/repack.cpp" llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp yes \
     "$PORTED_DIR/module.zig"
-# The Metal host layer. The two .m files are never ported;
-# the boundary with them is a pure C ABI, measured. Not compiled off Apple.
+# The Metal host layer. Not compiled off Apple.
 if [ "$MACHO" = 1 ]; then
+LANG_=objc report_unit "ggml-metal-device.m" llama.cpp/ggml/src/ggml-metal/ggml-metal-device.m yes \
+    "$PORTED_DIR/module.zig"
+LANG_=objc report_unit "ggml-metal-context.m" llama.cpp/ggml/src/ggml-metal/ggml-metal-context.m yes \
+    "$PORTED_DIR/module.zig"
 LANG_=cxx report_unit "ggml-metal-common.cpp" llama.cpp/ggml/src/ggml-metal/ggml-metal-common.cpp yes \
     "$PORTED_DIR/module.zig"
 # ggml-metal-tuning.cpp has no unmangled exports at all: its whole contract

@@ -14,14 +14,15 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 /// Mirrors `llama_model_kokoro`'s members, `tok_embd_proj` and
 /// `tok_embd_proj_b` (src/models/models.h:832, 833 @1579b0254): the
 /// projection of the narrow token and position embeddings up to `n_embd`.
 /// The model's contexts own the tensors.
 pub const State = struct {
-    tok_embd_proj: ?*llama.impl.llama_c.ggml_tensor = null,
-    tok_embd_proj_b: ?*llama.impl.llama_c.ggml_tensor = null,
+    tok_embd_proj: ?*ggml.types.ggml_tensor = null,
+    tok_embd_proj_b: ?*ggml.types.ggml_tensor = null,
 };
 
 /// Ports `llama_model_kokoro`'s `load_arch_hparams` (src/models/kokoro.cpp:8 @1579b0254).
@@ -111,23 +112,23 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
 
     llama.impl.assert(n_embd_head == hp.nEmbdHeadK(0), "models/kokoro.cpp", 68, "n_embd_head == hparams.n_embd_head_k()");
 
-    var cur: *llama.impl.llama_c.ggml_tensor = undefined;
-    var inpL: *llama.impl.llama_c.ggml_tensor = undefined;
+    var cur: *ggml.types.ggml_tensor = undefined;
+    var inpL: *ggml.types.ggml_tensor = undefined;
 
     const inp_pos = b.buildInpPos();
-    const embd_pos = llama.impl.llama_c.ggml_get_rows(ctx, model.pos_embd, inp_pos);
-    llama.impl.llama_c.ggml_build_forward_order(b.gf, embd_pos);
+    const embd_pos = ggml.ops.ggml_get_rows(ctx, model.pos_embd.?, inp_pos);
+    ggml.graph.ggml_build_forward_order(b.gf, embd_pos);
 
     // Token + position (+ type) embeddings, in the small width.
     inpL = b.buildInpEmbd(model.tok_embd.?);
-    inpL = llama.impl.llama_c.ggml_cont(ctx, llama.impl.llama_c.ggml_view_2d(ctx, inpL, n_embd_tok, b.n_tokens, inpL.nb[1], 0));
-    inpL = llama.impl.llama_c.ggml_add(ctx, inpL, embd_pos);
+    inpL = ggml.ops.ggml_cont(ctx, ggml.ops.ggml_view_2d(ctx, inpL, n_embd_tok, b.n_tokens, inpL.nb[1], 0));
+    inpL = ggml.ops.ggml_add(ctx, inpL, embd_pos);
     b.cb(inpL, "inp_embd", -1);
 
     inpL = b.buildNorm(inpL, model.tok_norm, model.tok_norm_b, .norm, 0);
     b.cb(inpL, "inp_norm", 0);
 
-    inpL = llama.impl.llama_c.ggml_add(ctx, b.buildLoraMm(st.tok_embd_proj.?, inpL), st.tok_embd_proj_b);
+    inpL = ggml.ops.ggml_add(ctx, b.buildLoraMm(st.tok_embd_proj.?, inpL), st.tok_embd_proj_b.?);
     b.cb(inpL, "inp_proj", 0);
 
     const inp_attn = b.buildAttnInpNoCache();
@@ -152,11 +153,11 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         }
 
         if (il == b.n_layer - 1) {
-            cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
-            inpL = llama.impl.llama_c.ggml_get_rows(ctx, inpL, inp_out_ids);
+            cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
+            inpL = ggml.ops.ggml_get_rows(ctx, inpL, inp_out_ids);
         }
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, inpL);
+        cur = ggml.ops.ggml_add(ctx, cur, inpL);
         cur = b.buildNorm(cur, layer.attn_out_norm, layer.attn_out_norm_b, .norm, il);
 
         const ffn_inp = cur;
@@ -165,7 +166,7 @@ pub fn buildArchGraph(model: *const llama.model.Model, b: *const llama.graph.Bui
         cur = b.buildFfn(cur, layer.ffn_up, layer.ffn_up_b, null, null, layer.ffn_down, layer.ffn_down_b, null, .gelu, .seq, il);
         b.cb(cur, "ffn_out", il);
 
-        cur = llama.impl.llama_c.ggml_add(ctx, cur, ffn_inp);
+        cur = ggml.ops.ggml_add(ctx, cur, ffn_inp);
         cur = b.buildNorm(cur, layer.layer_out_norm, layer.layer_out_norm_b, .norm, il);
 
         inpL = cur;

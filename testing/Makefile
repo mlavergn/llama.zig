@@ -60,7 +60,7 @@ buildmacos-zig:
 
 # Build the llama.cpp reference libraries with the Zig toolchain.
 reference:
-	zig build reference
+	testing/scripts/sync-build reference
 
 # Build upstream's llama-cli through llama.cpp.zmake.
 zmake:
@@ -79,21 +79,23 @@ endif
 
 # Run every check that needs no model or reference build.
 test:
+	@printf '\n== carried upstream files ==\n'
+	./testing/scripts/carry-upstream --check
 	@printf '\n== unit tests ==\n'
-	zig build test --summary all
+	testing/scripts/sync-build test --summary all
 	@printf '\n== ported ggml (debug) ==\n'
-	zig build test-port --summary all
+	testing/scripts/sync-build test-port --summary all
 	@printf '\n== ported ggml (release) ==\n'
-	zig build test-port --release=fast --summary all
+	testing/scripts/sync-build test-port --release=fast --summary all
 	@printf '\n== ported libllama (debug) ==\n'
-	zig build test-llama --summary all
+	testing/scripts/sync-build test-llama --summary all
 	@printf '\n== ported libmtmd (debug) ==\n'
-	zig build test-mtmd --summary all
+	testing/scripts/sync-build test-mtmd --summary all
 	@printf '\n== libc++ algorithms vs the SDK templates ==\n'
 	./testing/scripts/libcxx-diff
 	@printf '\n== std::regex vs libc++ ==\n'
 	@# common-ref: schema-diff links upstream's libllama-common off macOS.
-	zig build reference common-ref --release=fast
+	testing/scripts/sync-build reference common-ref --release=fast
 	./testing/scripts/regex-diff
 	@printf '\n== common_json vs the port ==\n'
 	./testing/scripts/json-diff
@@ -122,7 +124,7 @@ test:
 	@printf '\n== ported symbol coverage ==\n'
 	./testing/scripts/port-coverage
 	@printf '\n== libmtmd exports ==\n'
-	zig build mtmd-ref --release=fast
+	testing/scripts/sync-build mtmd-ref --release=fast
 	./testing/scripts/mtmd-exports
 	@printf '\n== the libraries for iOS ==\n'
 	@# Nothing else compiles library code for iOS before the xcframework next
@@ -130,8 +132,8 @@ test:
 	@# with libllama inside, for the A7 upstream's framework is built for. It
 	@# needs the iOS SDK, so only a Mac runs it.
 	@if [ "$$(uname)" = Darwin ]; then \
-		echo 'zig build xcframework -Dblas -Dtarget=aarch64-ios.26.0 -Dcpu=apple_a7 --release=fast --prefix zig-out/ios-check'; \
-		zig build xcframework -Dblas -Dtarget=aarch64-ios.26.0 -Dcpu=apple_a7 --release=fast --prefix zig-out/ios-check; \
+		echo 'testing/scripts/sync-build xcframework -Dblas -Dtarget=aarch64-ios.26.0 -Dcpu=apple_a7 --release=fast --prefix zig-out/ios-check'; \
+		testing/scripts/sync-build xcframework -Dblas -Dtarget=aarch64-ios.26.0 -Dcpu=apple_a7 --release=fast --prefix zig-out/ios-check; \
 	else echo 'skipped: the iOS SDK is only on macOS'; fi
 	@printf '\n== llama-server-core as a consumer builds it (host, Windows) ==\n'
 	./testing/scripts/server-core-consumer
@@ -140,7 +142,7 @@ test:
 	@printf '\n== scheduler diff vs reference ==\n'
 	@if [ -f cmake-build/apple/ggml/src/libggml.a ]; then ./testing/scripts/sched-diff; else echo "  skipped: no reference build (run 'make buildmacos')"; fi
 	@printf '\n== graph diff vs reference ==\n'
-	@if [ -f cmake-build/apple/ggml/src/libggml.a ]; then zig build ported-lib --release=fast && ./testing/scripts/graph-diff; else echo "  skipped: no reference build (run 'make buildmacos')"; fi
+	@if [ -f cmake-build/apple/ggml/src/libggml.a ]; then testing/scripts/sync-build reference --release=fast && ./testing/scripts/graph-diff; else echo "  skipped: no reference build (run 'make buildmacos')"; fi
 	@printf '\ntest: OK\n'
 
 # Diff the token streams of the Apple-clang and zig cc builds.
@@ -153,13 +155,13 @@ port-links:
 
 # Diff the graphs the ported constructors build against the reference ones.
 graph-diff:
-	zig build ported-lib --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/graph-diff
 
 # Diff the scheduler's backend assignments against the reference ones.
 # Nothing else covers them: see the header of testing/scripts/sched-diff.
 sched-diff:
-	zig build reference
+	testing/scripts/sync-build reference
 	./testing/scripts/sched-diff
 
 # Diff the CPU op kernels' computed output against the reference C, on bits.
@@ -170,7 +172,7 @@ sched-diff:
 # reference lives in llama.cpp.zmake, which is a separate repository.
 ops-diff:
 	cd llama.cpp.zmake && zig build lib --release=fast -Dcpu=$(GATE_CPU)
-	zig build reference --release=fast -Dcpu=$(GATE_CPU)
+	testing/scripts/sync-build reference --release=fast -Dcpu=$(GATE_CPU)
 	./testing/scripts/ops-diff
 
 # Compare the ported Metal vtables against the reference's, directly.
@@ -178,7 +180,7 @@ ops-diff:
 # measured, dropping the FLASH_ATTN_EXT scratch terms from get_alloc_size
 # passed it. See the header of testing/scripts/metal-diff.
 metal-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/metal-diff
 
 # Diff the Metal encoders' output on bits against llama.cpp.zmake's: the new
@@ -186,7 +188,7 @@ metal-diff:
 # reaches. See the header of testing/harness/metal_ops_dump.c.
 metal-ops-diff:
 	cd llama.cpp.zmake && zig build lib --release=fast
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/metal-ops-diff
 
 # Compare the hand-declared Metal structs against the real headers.
@@ -196,15 +198,28 @@ metal-ops-diff:
 # agree with ggml-metal-impl.h -- 65 kargs structs and 936 fields the
 # Metal kernels read by offset. Regenerate those with testing/scripts/gen-kargs.
 # See the header of testing/scripts/struct-layout.
+# The upstream files the port builds from (kernels, shader sources, shared
+# headers, the manifest, the web UI), carried in its tree, against the
+# submodule byte for byte. See the header of testing/scripts/carry-upstream.
+check-carried:
+	./testing/scripts/carry-upstream --check
+
+# The port as a consumer fetches it: a `git archive` as a URL dependency,
+# built and run on the host, compiled for Linux and Windows, and llama-server
+# with the web UI built from the fetched package. See the header of
+# testing/scripts/check-fetchable.
+check-fetchable:
+	./testing/scripts/check-fetchable
+
 struct-layout:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/struct-layout
 
 # Sweep the flash-attention tuning lookup against the reference.
 # tuning_table.zig is 936 transcribed rows and no other gate can tell a
 # dropped row from a kept one. See the header of testing/scripts/tuning-diff.
 tuning-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/tuning-diff
 
 # Call the port's by-value-struct entry points as a C caller does.
@@ -212,7 +227,7 @@ tuning-diff:
 # received by value across the C ABI unless its size is a multiple of 4
 # with no padding. See the header of testing/scripts/abi-check.
 abi-check:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/abi-check
 
 # Diff every interleaved repack kernel against the reference C++, on bits.
@@ -221,7 +236,7 @@ abi-check:
 # `make port` runs on Metal. node-diff reaches them but stops at the first
 # divergent node. See the header of testing/scripts/repack-diff.
 repack-diff:
-	zig build reference --release=fast -Dcpu=$(GATE_CPU)
+	testing/scripts/sync-build reference --release=fast -Dcpu=$(GATE_CPU)
 	./testing/scripts/repack-diff
 
 # Every public sampler and the grammar, ported vs reference, on bits.
@@ -231,7 +246,7 @@ repack-diff:
 # the header of testing/scripts/sampler-diff.
 sampler-diff:
 	cd llama.cpp.zmake && zig build lib --release=fast
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/sampler-diff $(MODEL)
 
 # The first Vulkan measurement: is the reference Vulkan backend reproducible
@@ -244,6 +259,11 @@ VK_FLAGS = -Dvulkan "-Dglslc=$(VK_TOOLS)/bin/glslc" "-Dvulkan-include=$(VK_TOOLS
 
 vk-toolchain:
 	./testing/scripts/vk-toolchain
+
+# The ported Vulkan shader generator against vulkan-shaders-gen.cpp, with a
+# stand-in glslc: no GPU, no SDK. See the header of testing/scripts/vk-gen-diff.
+vk-gen-diff:
+	./testing/scripts/vk-gen-diff
 
 vk-repro:
 	cd llama.cpp.zmake && zig build lib --release=fast $(VK_FLAGS)
@@ -261,8 +281,8 @@ vk-repro:
 VK_GATE_FLAGS = --release=fast -Dvulkan -Dcuda=false
 
 vk-builds:
-	zig build reference $(VK_GATE_FLAGS) -Dvulkan-port=false --prefix zig-out/vk-upstream
-	zig build reference vk-ref $(VK_GATE_FLAGS) --prefix zig-out/vk-port
+	testing/scripts/sync-build reference $(VK_GATE_FLAGS) -Dvulkan-port=false --prefix zig-out/vk-upstream
+	testing/scripts/sync-build reference vk-ref $(VK_GATE_FLAGS) --prefix zig-out/vk-port
 
 vk-backend-diff: vk-builds
 	./testing/scripts/vk-backend-diff
@@ -273,14 +293,14 @@ vk-node-diff: vk-builds
 # Our llama-cli on the Vulkan device against raw_completion.c over
 # upstream's libllama and Vulkan host layer, greedy, six prompts.
 vk-parity-cli: vk-builds
-	zig build cli $(VK_GATE_FLAGS) --prefix zig-out/vk-cli
+	testing/scripts/sync-build cli $(VK_GATE_FLAGS) --prefix zig-out/vk-cli
 	./testing/scripts/vk-parity-cli $(MODEL) $(PARITY_NPRED)
 
 vk-ops-diff: vk-builds
 	./testing/scripts/vk-ops-diff $(ARGS)
 
 vk-push-layout:
-	zig build vk-push-layout $(VK_GATE_FLAGS)
+	testing/scripts/sync-build vk-push-layout $(VK_GATE_FLAGS)
 
 # The BLAS backend: Apple only, over Accelerate.
 # blas-diff runs upstream's ggml-blas.cpp, its exports renamed, beside the
@@ -288,9 +308,9 @@ vk-push-layout:
 # computation on bits; blas-node-diff diffs a decode node by node with BLAS
 # in the scheduler. See each script.
 blas-builds:
-	zig build reference --release=fast -Dblas -Dblas-port=false --prefix zig-out/blas-upstream
-	zig build reference --release=fast -Dblas --prefix zig-out/blas-port
-	zig build reference --release=fast --prefix zig-out/noblas
+	testing/scripts/sync-build reference --release=fast -Dblas -Dblas-port=false --prefix zig-out/blas-upstream
+	testing/scripts/sync-build reference --release=fast -Dblas --prefix zig-out/blas-port
+	testing/scripts/sync-build reference --release=fast --prefix zig-out/noblas
 
 blas-diff: blas-builds
 	./testing/scripts/blas-diff
@@ -360,7 +380,7 @@ win-host-diffs:
 # of testing/scripts/host-arms-diff.
 host-arms-diff:
 	cd llama.cpp.zmake && zig build lib --release=fast
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/host-arms-diff
 
 # The libc++ sort, heap, mt19937 and distributions src/llama/libcxx.zig
@@ -372,7 +392,7 @@ libcxx-diff:
 # src/llama/regex.zig against libc++'s std::regex, which the lazy grammar's
 # trigger patterns use. See the header of testing/scripts/regex-diff.
 regex-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/regex-diff
 
 # cli/json/ against upstream's common/json.cpp over the vendored nlohmann, in
@@ -393,7 +413,7 @@ http-diff:
 # mutated and random schemas, the grammar text or the exception, byte for
 # byte. See the header of testing/scripts/schema-diff.
 schema-diff:
-	zig build reference tools-ref --release=fast
+	testing/scripts/sync-build reference tools-ref --release=fast
 	./testing/scripts/schema-diff
 
 # tools/common's sampler, reasoning budget, speculative drafters and n-gram
@@ -402,7 +422,7 @@ schema-diff:
 # and saved bytes, and every log line, on Qwen3-0.6B and the draft fixtures.
 # See the header of testing/scripts/spec-diff.
 spec-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/spec-diff
 
 # cli/peg/ and cli/common_chat/chat_peg.zig against upstream's
@@ -411,7 +431,7 @@ spec-diff:
 # parse complete and partial, the AST, the mapped message, the GBNF, the
 # saved arena, every exception. See the header of testing/scripts/peg-diff.
 peg-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/peg-diff
 
 # cli/common_chat/'s chat data model against upstream's common/chat.cpp:
@@ -426,7 +446,7 @@ chat-msg-diff:
 # conversations, upstream's own chat tests recorded as they run, replies
 # whole, cut short and mutated. See the header of testing/scripts/chat-parse-diff.
 chat-parse-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/chat-parse-diff
 
 # tools/server/'s data layer against upstream's server-common.cpp,
@@ -438,7 +458,7 @@ chat-parse-diff:
 server-task-diff:
 	./testing/scripts/server-task-diff
 
-# llama-server-core as a consumer builds it: `zig build test-server-core`
+# llama-server-core as a consumer builds it: `testing/scripts/sync-build test-server-core`
 # (testing/harness/server_core_test.zig over the exports, by name) from another
 # directory; its API compiled and a completion on a tiny model run on the
 # host, compiled for Windows. See the header of testing/scripts/server-core-consumer.
@@ -448,17 +468,18 @@ server-core-consumer:
 # Our llama-server against upstream's on request transcripts
 # (testing/harness/server/<name>.cases), every case file or SERVER_CASES="core ...".
 # See the header of testing/scripts/server-diff.
-# Both servers embed the web UI bundle `make ui` builds (build/ui.zig);
+# Both servers embed the web UI that -Dui builds from the carried sources
+# (build/ui.zig; needs npm);
 # `ui` holds its asset routes.
 SERVER_CASES ?= core slots embd lora cache auth parallel spec sleep stream chat responses anthropic asr vision audio tools mcp proxy router sched connect hub ui decision rerank tts realtime
-server-diff: ui
-	@set -e; for n in $(SERVER_CASES); do SERVER_UI=$(UI_DIST) ./testing/scripts/server-diff $$n; done
+server-diff:
+	@set -e; for n in $(SERVER_CASES); do SERVER_UI=1 ./testing/scripts/server-diff $$n; done
 
 # src/llama/unicode.zig against the unmodified unicode.cpp, in one process:
 # every code point, UTF-8 decoding, the byte map, and every pre-tokenizer
 # pattern set in llama-vocab.cpp. See the header of testing/scripts/unicode-diff.
 unicode-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/unicode-diff
 
 # src/llama/vocab/ against the C++ vocabulary inside libllama.a, in one
@@ -466,31 +487,31 @@ unicode-diff:
 # and synthesized files for the tokenizer types and error paths no real
 # file reaches. See the header of testing/scripts/vocab-diff.
 vocab-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/vocab-diff
 
 # llama-arch.cpp's tables and lookups, Zig against the C++ in one process:
 # every architecture, every metadata key for every architecture, every
 # tensor name and info. The tables are generated by testing/scripts/gen-arch.
 arch-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/arch-diff
 
 # The loader, hyperparameters and model metadata, Zig against the C++ in one
 # process: the metadata half of llama_model_load on every upstream vocabulary
 # file, the local Qwen3.5 model, and synthesized files.
 loader-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/loader-diff
 
 # The batch splitter, Zig against the C++ in one process.
 batch-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/batch-diff
 
 # The built-in chat templates, Zig against the C++ in one process.
 chat-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/chat-diff
 
 # The CLI's Jinja chat templates (cli/chat.zig over zigjinja) against
@@ -498,7 +519,7 @@ chat-diff:
 # the text, which side raises, and that ours never trusts a byte upstream
 # marks as input. See the header of testing/scripts/jinja-diff.
 jinja-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/jinja-diff
 
 # The context, the memory modules, the graph and Qwen3.5's graph: a decode
@@ -507,36 +528,36 @@ jinja-diff:
 # offload, a device without the fused Gated Delta Net, and tensor
 # parallelism. ARGS=--quick for the GPU's multi-sequence cases only.
 context-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/context-diff $(ARGS)
 
 # Every llama.h entry point the context does not own -- model, vocabulary,
 # loading, chat, batch, logging -- at the C boundary, Zig against the C++.
 api-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/api-diff
 
 # The MoE cache's eviction policy, Zig against the C++ in one process.
 moe-slru-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/moe-slru-diff $(ARGS)
 
 # LoRA and control-vector adapters, Zig against the C++ in one process.
 adapter-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/adapter-diff $(ARGS)
 
 # One small random model per architecture, written by upstream's own
 # tests/test-llama-archs.cpp, for arch-model-diff. See testing/scripts/gen-arch-fixtures.
 arch-fixtures:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/gen-arch-fixtures
 
 # Every architecture on its fixture, the port against the C++: context-diff
 # across architectures. Counts the architectures not yet ported rather than
 # failing on them. ARGS=<substring...> narrows it. See testing/scripts/arch-model-diff.
 arch-model-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	@[ -d zig-out/arch-fixtures ] || ./testing/scripts/gen-arch-fixtures
 	./testing/scripts/arch-model-diff zig-out/arch-fixtures $(ARGS)
 
@@ -544,33 +565,33 @@ arch-model-diff:
 # cannot build: the fixtures under zig-out/arch-fixtures/mtp/.
 # ARGS=<substring...> narrows it. See testing/scripts/mtp-diff.
 mtp-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	@[ -d zig-out/arch-fixtures/mtp ] || ./testing/scripts/gen-arch-fixtures
 	./testing/scripts/mtp-diff zig-out/arch-fixtures $(ARGS)
 
 # The Gemma 4 assistant over a Gemma 4 target, which arch-model-diff cannot
 # reach. See testing/scripts/gemma4-assistant-diff.
 gemma4-assistant-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/gemma4-assistant-diff
 
 # Diff our CLI's output against the C reference, end to end.
 parity-cli: buildcli
-	@[ "$$(uname -s)" = Darwin ] || zig build reference tools-ref --release=fast
+	@[ "$$(uname -s)" = Darwin ] || testing/scripts/sync-build reference tools-ref --release=fast
 	./testing/scripts/parity-cli $(MODEL) $(PARITY_NPRED)
 
 # Our CLI's conversation mode (-cnv) against a reference conversation over
 # upstream's Jinja engine and libllama: replies, stderr and the cache each
 # turn kept. Needs both models: make qwen35 qwen3. See testing/scripts/cnv-diff.
 cnv-diff:
-	zig build cli --release=fast
+	testing/scripts/sync-build cli --release=fast
 	./testing/scripts/cnv-diff $(ARGS)
 
 # cli/fit.zig -- what --fit decides from free memory -- against upstream's
 # common/fit.cpp, on fake GPUs with chosen memory, the CPU alone and Metal.
 # Needs make qwen35 qwen3 and make arch-fixtures. See testing/scripts/fit-diff.
 fit-diff:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/fit-diff $(ARGS)
 
 # Upstream's other tools: each of our twelve ports run
@@ -591,12 +612,12 @@ mmproj-fixtures:
 # fixture: logs, every encoder node, chunks, embeddings and logits on bits,
 # TTS output. DEVS=cpu|gpu|both, FILTER=<projector substring>.
 mtmd-diff:
-	zig build reference mtmd-ref --release=fast
+	testing/scripts/sync-build reference mtmd-ref --release=fast
 	./testing/scripts/mtmd-diff $(if $(DEVS),$(DEVS),both) $(FILTER)
 
 # The 84 mtmd_* exports, equal to the reference's.
 mtmd-exports:
-	zig build mtmd-ref --release=fast
+	testing/scripts/sync-build mtmd-ref --release=fast
 	./testing/scripts/mtmd-exports
 
 # The image and audio preprocessors and the vendored decoders, each against
@@ -612,21 +633,21 @@ mtmd-gates: mtmd-exports mtmd-image-diff mtmd-audio-diff mtmd-decode-diff mtmd-d
 
 # Run upstream's test-backend-ops against the ported ggml.
 backend-ops:
-	zig build reference --release=fast
+	testing/scripts/sync-build reference --release=fast
 	./testing/scripts/backend-ops $(ARGS)
 
 # Diff inference output between the ported and reference libraries.
 # Both sides --release=fast, against llama.cpp.zmake: see testing/scripts/parity-port.
 parity-port:
 	cd llama.cpp.zmake && zig build lib --release=fast -Dcpu=$(GATE_CPU)
-	zig build reference --release=fast -Dcpu=$(GATE_CPU)
+	testing/scripts/sync-build reference --release=fast -Dcpu=$(GATE_CPU)
 	./testing/scripts/parity-port $(MODEL)
 
 # Every graph node of a real model's decode, ported vs reference, on bits. CPU
 # by default; ARGS=--gpu for Metal. See the header of testing/scripts/node-diff.
 node-diff:
 	cd llama.cpp.zmake && zig build lib --release=fast -Dcpu=$(GATE_CPU)
-	zig build reference --release=fast -Dcpu=$(GATE_CPU)
+	testing/scripts/sync-build reference --release=fast -Dcpu=$(GATE_CPU)
 	./testing/scripts/node-diff $(ARGS) $(MODEL)
 
 # The same, with the model on the CPU device alone, so inference runs through
@@ -634,7 +655,7 @@ node-diff:
 # does.
 parity-port-cpu:
 	cd llama.cpp.zmake && zig build lib --release=fast -Dcpu=$(GATE_CPU)
-	zig build reference --release=fast -Dcpu=$(GATE_CPU)
+	testing/scripts/sync-build reference --release=fast -Dcpu=$(GATE_CPU)
 	./testing/scripts/parity-port --cpu $(MODEL)
 
 cuda-require-linux:
@@ -642,29 +663,29 @@ cuda-require-linux:
 
 # test-backend-ops on bits, the ported CUDA backend against upstream's.
 cuda-ops-diff: cuda-require-linux
-	zig build reference cuda-ref --release=fast --prefix zig-out/cuda-port
+	testing/scripts/sync-build reference cuda-ref --release=fast --prefix zig-out/cuda-port
 	./testing/scripts/cuda-ops-diff $(ARGS)
 
 # Every node of a decode, then the fused graph, ported host layer vs upstream's.
 cuda-node-diff: cuda-require-linux
-	zig build reference -Dcuda-port=false --release=fast --prefix zig-out/cuda-upstream
-	zig build reference --release=fast --prefix zig-out/cuda-port
+	testing/scripts/sync-build reference -Dcuda-port=false --release=fast --prefix zig-out/cuda-upstream
+	testing/scripts/sync-build reference --release=fast --prefix zig-out/cuda-port
 	./testing/scripts/cuda-node-diff $(MODEL)
 
 # The device, buffer-type and registry vtables: metal-diff for CUDA.
 cuda-backend-diff: cuda-require-linux
-	zig build reference cuda-ref --release=fast --prefix zig-out/cuda-port
+	testing/scripts/sync-build reference cuda-ref --release=fast --prefix zig-out/cuda-port
 	./testing/scripts/cuda-backend-diff
 
 # parity-cli for the CUDA machine.
 cuda-parity-cli: cuda-require-linux
-	zig build cli --release=fast
-	zig build reference -Dcuda-port=false --release=fast --prefix zig-out/cuda-upstream
+	testing/scripts/sync-build cli --release=fast
+	testing/scripts/sync-build reference -Dcuda-port=false --release=fast --prefix zig-out/cuda-upstream
 	./testing/scripts/cuda-parity-cli $(MODEL) $(PARITY_NPRED)
 
 # Load a model through the reference build and generate.
 smoke:
-	zig build smoke -- "$(MODEL)" "$(PROMPT)"
+	testing/scripts/sync-build smoke -- "$(MODEL)" "$(PROMPT)"
 
 # Run the same completion loop linked against the stock C libraries.
 #

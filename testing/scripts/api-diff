@@ -2,7 +2,7 @@
 # Compare the port's llama.h entry points in src/llama/api/ -- llama.zig,
 # model.zig, vocab.zig, impl.zig, batch.zig, chat.zig, cparams.zig and
 # model_loader.zig -- with the C++ that defines the same names in
-# libllama-ref.a, in one process.
+# llama-ref.o, in one process.
 #
 # libllama swaps once, at llama.h, so nothing calls
 # these yet. This calls every one beside its C++ namesake on every
@@ -11,32 +11,30 @@
 # around the answer, logs, and what terminates. See testing/harness/api_diff.zig.
 #
 # Usage: testing/scripts/api-diff [extra.gguf | corpus.inp ...]
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-for lib in zig-out/lib/libllama-ref.a zig-out/lib/libggml.a; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
+for lib in zig-out/lib/llama-ref.o; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 done
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# The system libraries the harness links beside libggml.a: the Metal
+# The system libraries the harness links beside the reference: the Metal
 # frameworks on macOS, the CUDA libraries on Linux. See testing/scripts/platform-libs.
 . testing/scripts/platform-libs
 platform_libs exe
+ggml_module "$tmp"
 HARNESS_ROOT="${API_DIFF_HARNESS_ROOT:-src/llama/module.zig}"
 
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 zig build-exe -mcpu baseline -femit-bin="$tmp/api_diff" -Ofast -lc \
-    --dep llama --dep stdlib -Mroot=testing/harness/api_diff.zig \
-    --dep llama_c --dep stdlib -Mllama="$HARNESS_ROOT" -Mstdlib="$(dirname "$HARNESS_ROOT")/../../stdlib/module.zig" -Mllama_c="$tmp/llama_c.zig" \
-    zig-out/lib/libllama-ref.a zig-out/lib/libggml.a -lc++ \
+    --dep llama --dep stdlib --dep ggml -Mroot=testing/harness/api_diff.zig \
+    --dep ggml --dep stdlib -Mllama="$HARNESS_ROOT" -Mstdlib="$(dirname "$HARNESS_ROOT")/../../stdlib/module.zig" "${GGML_MODULE[@]}" \
+    zig-out/lib/llama-ref.o -lc++ \
     "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -60 "$tmp/berr" >&2; exit 1; }
 

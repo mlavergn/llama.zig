@@ -22,13 +22,14 @@ SYNC.md". Re-runnable: it reads its state from "Current state" below.
   - moving `llama.cpp/` and `llama.cpp.zmake/llama.cpp` to the next tag, and `.gitmodules`;
   - editing `llama.cpp.zmake`'s `build.zig`, `build.zig.zon` and `Makefile` for that release, and committing there;
   - one commit per sync here, plus one per pickup fix; pushing `master` when **Push** is `yes`;
-  - fixing `../zigjinja` on its current branch, committing and pinning, when `jinja-diff` needs it.
+  - fixing `../zigjinja` on its current branch when `jinja-diff` needs it: commit there, tag the next `vX.Y.Z` and push the tag, then `zig fetch --save=zigjinja "git+https://github.com/mlavergn/zigjinja?ref=<tag>#<sha>"` here. Delete the old entry first: `--save` over an entry keeps its fields and writes no hash. Never a `.path`: a consumer fetching the port cannot reach one (`check-fetchable`).
+  - refreshing the carried files (`testing/scripts/carry-upstream`; never hand-edited).
 - **Forbidden:** editing anything under `llama.cpp/` or `llama.cpp.zmake/llama.cpp/`; adding a dependency; force-pushing; changing Settings.
 
 ## Current state
 
 - **Pin:** `build/upstream.zig` -- `v1.1.1`, `1579b0254`, build `b12977` (ggml 1.2.0). `testing/scripts/check-reference-pin` holds the submodule, zmake's checkout, its tarball URL and the version literals to it.
-- **zigjinja:** `0962de2` (v4.0.0, on its `main`), a path dependency at `../zigjinja`.
+- **zigjinja:** `v4.0.0` (`0962de2`, on its `main`), fetched by URL (`build.zig.zon`).
 
 ### Open pickups (v1.1.1)
 
@@ -38,6 +39,11 @@ The v1.1.1 sync ran on the Mac; its CUDA, Vulkan and Windows gates ran before th
 - **GB10 (`spark-dbff`): clear.** CUDA host compiled at B; `cuda-ops-diff` 22,632/22,632 bit-identical (the new Inkling 2, internal-op, indexed-bias and scaled-matmul cases fault-injected), `cuda-node-diff`, `cuda-backend-diff`, `cuda-parity-cli`, `parity-port` (`-Dcuda=false`). Vulkan: `vk-ops-diff` on all four arms plus the Xe and no-halo variants, `vk-node-diff`, `vk-backend-diff` (its `moe_norm_bias` case fault-injected), `vk-push-layout`, `vk-parity-cli` on all four arms. Linux arm64: the CPU set at `baseline` and `generic`, `host-arms-diff`, every model, libmtmd, chat, tools and server gate; `server-diff tools` ran `stdlib.subproc.spawnJob`'s fork and exec on glibc. `parity-cli` (a safe build on CUDA) found the Inkling 2 short-conv fusion narrowing a null `src[1]` before its op check, fixed in v1.1.1+1. `mtmd-decode-diff` ran on the Mac's corpus (`sips` and `afconvert` are macOS only); `tts.cases`' "penalised" case ends at frame 15 on both sides here (upstream's `gen_code` encode fails), identical in every output.
 - **DESKTOP-BR7J5S9: clear.** `x86-gates` at `x86_64_v3` (the tiled `src1` checks among them), `win-host-diffs`, the 1M-deep `json-diff`; `llama-cli.exe` and the tools build.
 - **LAPTOP-7VRPJ0S9: clear.** `arm-win-gates` at `generic` and `oryon_1`, `arm-win-host-diffs`; `llama-cli.exe` and the tools build for `aarch64-windows-gnu`.
+- **Self-contained build (v1.1.1+2): clear.** The port builds from its own tree (carried kernels, shaders, headers and manifest; ported Metal Objective-C, shader generator and headers), compiles into each consumer and each gate from source (no archive but `llamazig.a`), and the sync has its own build (`testing/build.zig`, `testing/scripts/sync-build`).
+  - **zigjinja: clear.** Public, tagged `v4.0.0` on `0962de2`, fetched by URL; `check-fetchable` passes on the working tree: a completion in-process, x86_64/aarch64 Linux and x86_64 Windows compiled, `llama-server -Dui` from the read-only package.
+  - **Windows: clear.** DESKTOP-BR7J5S9: `x86-gates`, `win-host-diffs`, `json-diff`; LAPTOP-7VRPJ0S9: `arm-win-gates`, `arm-win-host-diffs` at `generic` and `oryon_1`; `llama-cli.exe` and the tools build for both and start there.
+  - **GB10: clear**, on the default CUDA build: every CUDA and Vulkan gate (all four arms), the CUDA build from the carried kernels and headers, the Linux arm64 CPU set at `baseline` and `generic`, every model, libmtmd, chat, tools and server gate, `context-diff` and `arch-model-diff` with their GPU-only cases. `parity-port` built `-Dcuda=false`. The exceptions are listed under "Known not to reproduce against itself".
+  - **Mac: clear.** Every Step 6 gate through `testing/build.zig`, the CPU set at all five CPUs, `check-fetchable` on the working tree.
 - **JWHLPTOP: excluded** (no access). Carries every AVX-512 item since v0.4.0, now including `ggml_vec_dot_f16_f32` and Q2_0's AVX512-VBMI/VNNI arms.
 
 ### Known not to reproduce against itself
@@ -45,9 +51,12 @@ The v1.1.1 sync ran on the Mac; its CUDA, Vulkan and Windows gates ran before th
 Not port bugs; run `--self` before reading a failure here.
 
 - GB10: `server-diff` `parallel`, `sleep`, and `decision`'s `!parallel` block (CUDA batches concurrent requests by timing; the 1 s idle timeout races startup); `sched.cases:93` (`loading` or `loaded` after a 2.5 s sleep: 1 of 3 runs, on both sides).
+- GB10: `server-diff cache`'s `cache.cases:3` (the whole log), `--self` too.
+- GB10: `tools-diff`'s `tts` "penalised" case: upstream's `gen_code` encode fails at frame 15 here, so the reference's exit differs from the case's expectation; the port's output matches it. And `tokenize`'s `-m ggml-vocab-llama-spm.gguf` with no prompt: upstream's background logger can lose its last line at exit (1 run in 3).
 - GB10: `fit-diff`'s real-device (`metal-*`) cases: device free memory there is the system's, so the reference differs from itself.
 - Mac and GB10: `server-diff tools`' startup cases (`tools.cases:319`, `321`, `327`, and `329` on the Mac, `330` on the GB10): the ports are not masked, and `--self` differs the same way.
 - Mac: `server-diff realtime`: hangs, `--self` too.
+- Mac: `server-diff audio`'s `GET /health` after an abort (`audio.cases:82`): which connection error the dead server gives, refused or reset, races its exit (1 run in 4).
 
 ---
 
@@ -73,7 +82,7 @@ Not port bugs; run `--self` before reading a failure here.
 
 1. Check out B in `llama.cpp/` and `llama.cpp.zmake/llama.cpp`; update `.gitmodules` (`branch = B`), zmake's tarball URL in `build.zig.zon`, and `build/upstream.zig` (tag, `LLAMA_VERSION`, `GGML_VERSION` from `ggml/CMakeLists.txt`, commit, build number from `git describe --tags --match 'b*'`). Set `build.zig.zon`'s `.version` to B now.
 2. Sources added, moved or deleted: update `llama.cpp.zmake/build.zig` and `build/llamacpp.zig`.
-3. Rebuild the zmake reference and `zig build reference`, both `--release=fast`. **Hash the artifacts and confirm they changed**: a failed build leaves A's library and every gate passes against it.
+3. Rebuild the zmake reference and `testing/scripts/sync-build reference`, both `--release=fast`. **Hash the artifacts and confirm they changed**: a failed build leaves A's library and every gate passes against it.
 
 ### 3. Work list
 
@@ -84,6 +93,8 @@ Not port bugs; run `--self` before reading a failure here.
 
 Never hand-edit generated files. `build/upstream.zig` must already be at B.
 
+- Carried files: `testing/scripts/carry-upstream`, then `make check-carried`. `git status` on the carried trees: a file added or removed may need `build/llamacpp.zig` (CUDA sources, the Metal embed list) or the script's table.
+- Ported headers: port each changed declaration of `ggml*.h`, `gguf.h`, `llama.h` and `mtmd.h` where its citation sits (`src/ggml/`, `src/llama/api/types.zig`, `src/mtmd/mtmd.zig`), then `gen-common-tables` and `gen-header-golden`; `zig build test-port`, `test-llama` and `test-mtmd` hold every struct, constant and enumerator to the headers.
 - Scripts: `gen-arch`, `gen-kargs` (then `zig fmt`, `make struct-layout`), `gen-hparams`, `gen-model-tables`, `gen-layer`, `gen-unicode-data`, `gen-mtmd-names`, `gen-vk-push`, `gen-tuning-table` (then `make tuning-diff`), `gen-upstream-flags`, `iq-grids`.
 - A generator that stops on new C++: extend the generator, never the output.
 - Hand-kept lists they feed: `impl_c.zig`'s `count`, `testing/harness/struct_layout.cpp`'s constants.
@@ -107,7 +118,7 @@ Mechanical moves first:
 
 Then by hand, in dependency order: ggml core, CPU kernels, backends, libllama, libmtmd, `cli/`, `tools/`.
 
-- Every touched definition re-read and cited at B: ``(file.c:N @<B-sha>)``. `CLAUDE.md`'s porting rules apply.
+- Every touched definition re-read and cited at B: ``(file.c:N @<B-sha>)``. `AGENTS.md`'s porting rules apply.
 - Port CUDA and Vulkan host changes here too; the GB10 gates them.
 - New in upstream:
 
@@ -121,7 +132,7 @@ Then by hand, in dependency order: ggml core, CPU kernels, backends, libllama, l
 | Projector type | `arms_*.zig` arm, `mmproj-fixtures` type |
 | Tool or backend | Out of scope: add it to "Not ported" |
 
-- Sub-agents: disjoint files, own scratch dirs; nothing registered in a `module.zig` until `zig build test-llama` passes with it.
+- Sub-agents: disjoint files, own scratch dirs; nothing registered in a `module.zig` until `testing/scripts/sync-build test-llama` passes with it.
 - Done when: `port-links` clean (bar "Deferred"); `git grep '@<A>' src cli tools` empty; `check-reference-pin` passes; every file header's "at vX (`sha`)" line moved.
 
 ### 6. Mac gates (block the sync)
@@ -130,7 +141,7 @@ Then by hand, in dependency order: ggml core, CPU kernels, backends, libllama, l
 2. Bit-exact CPU set -- `ops-diff`, `repack-diff`, `node-diff`, `parity-port`, `parity-port-cpu` -- at default `GATE_CPU`, `apple_m3`, `generic`; plus `apple_a7`, `apple_a12` if `src/ggml/cpu/` changed.
 3. `node-diff ARGS=--gpu`.
 4. Every other Mac gate:
-   - `graph-diff`, `backend-ops --diff`, `sched-diff`, `metal-diff`, `metal-ops-diff`, `tuning-diff`, `struct-layout`, `abi-check`
+   - `graph-diff`, `backend-ops --diff`, `sched-diff`, `metal-diff`, `metal-ops-diff`, `tuning-diff`, `struct-layout`, `abi-check`, `vk-gen-diff`
    - `sampler-diff`, `libcxx-diff`, `regex-diff`, `unicode-diff`
    - `vocab-diff`, `arch-diff`, `loader-diff`, `context-diff`
    - `arch-model-diff`, `mtp-diff`, `gemma4-assistant-diff`, `moe-slru-diff`
@@ -141,6 +152,7 @@ Then by hand, in dependency order: ggml core, CPU kernels, backends, libllama, l
    - `api-diff`, `adapter-diff`, `quant-diff`, `opt-diff`, `opt-llama-diff`
    - `meta-diff` (after the port and zmake's library are built for the same `-Dcpu`: it links one against the other), `batch-diff`, `chat-diff`, `host-arms-diff`
    - `parity-cli`; `xcframework-check` after `make -C xcframework upstream`
+   - `check-fetchable` (the port as a consumer fetches it, on the commit's tree: run it on the commit before pushing, or on a scratch `git commit-tree` of the working tree)
 - A gate that did not build is not a pass.
 - Every case added this sync: inject a fault, watch it fail, undo by reverse replacement.
 - Fix the port, not the gate, unless the gate is wrong.
@@ -149,7 +161,7 @@ Then by hand, in dependency order: ggml core, CPU kernels, backends, libllama, l
 
 - `HISTORY.md`: one entry for B (see its format).
 - This file: "Current state" (pin, zigjinja, open pickups for B, all `open`), "Deferred".
-- `CLAUDE.md`: every count that changed (exports, architectures, projector types, gate counts, pinned tag). A stale number is a bug.
+- `AGENTS.md`: every count that changed (exports, architectures, projector types, gate counts, pinned tag). A stale number is a bug.
 
 ### 8. Pickups
 
@@ -167,7 +179,7 @@ Per machine:
   - Step 4's GB10 regenerations, committed back from the Mac
   - `cuda-ops-diff`, `cuda-node-diff` (per node and fused), `cuda-backend-diff`, `cuda-parity-cli`
   - `vk-toolchain` if the pin moved; `vk-repro`, `vk-ops-diff`, `vk-node-diff`, `vk-backend-diff`, `vk-push-layout`, `vk-parity-cli` on all four arms. `vk-node-diff` and `vk-backend-diff` loop the arms themselves; the others take it from the environment: `GGML_VK_DISABLE_COOPMAT2=1`, then plus `_COOPMAT=1`, then plus `_INTEGER_DOT_PRODUCT=1`
-  - Linux arm64 CPU set, `host-arms-diff`, every model, libmtmd, chat, tools and server gate. Not `sampler-diff` (macOS only). `parity-port` against a port built `-Dcuda=false`: zmake's reference has no CUDA, so the default build compares the port on the GPU with the reference on the CPU
+  - Linux arm64 CPU set, `host-arms-diff`, every model, libmtmd, chat, tools and server gate. Not `sampler-diff`, `graph-diff`, `sched-diff`, `meta-diff` or `opt-diff` (macOS only). Every gate on the default (CUDA) build but `parity-port`, as `SYNC_BUILD_FLAGS=-Dcuda=false make parity-port`: zmake's reference has no CUDA, so the default build would compare the port on the GPU with the reference on the CPU. `server-diff` through the script without `SERVER_UI` (the GB10's Node is older than the UI's 20); its `ui` case runs on the Mac
 - **DESKTOP-BR7J5S9:** `make x86-gates` at `x86_64_v3`, `win-host-diffs`, the 1M-deep `json-diff`; `llama-cli.exe` and the tools build. `[The Agent could not open a terminal]` usually means Application Control refused the binary; run it in a `tty` to see.
 - **LAPTOP-7VRPJ0S9** (Windows 11 arm64, Snapdragon X): `make arm-win-gates`, `make arm-win-host-diffs` (`ARM_WIN_MODEL` is the model under the agent's `.config\link\files`, where `linksvc push --file` saves it); `llama-cli.exe` and the tools build for `aarch64-windows-gnu`.
 - **JWHLPTOP** (unavailable): `make x86-gates` with `X86_CPU=x86_64_v4`, then `tigerlake`; confirm 512-bit code by disassembly.
@@ -187,7 +199,7 @@ Report in one or two lines: B, version, items ported and deferred, pickup state.
 
 - a gate failure you cannot resolve;
 - an unreachable pickup machine;
-- a decision only a human can make: a new dependency, a change against a `CLAUDE.md` rule, a new backend or tool that may belong in scope.
+- a decision only a human can make: a new dependency, a change against an `AGENTS.md` rule, a new backend or tool that may belong in scope.
 
 A question that can wait goes in the `HISTORY.md` entry; keep going.
 
@@ -219,6 +231,6 @@ Upstream changes inside the ported scope deliberately not taken.
 ## Scope
 
 - **Ported** (cited Zig, synced through citations and `upstream-map`): ggml core, `ggml-cpu/`, the Metal, CUDA, Vulkan and BLAS host layers, `src/` (libllama, every architecture), `tools/mtmd/`, `tools/server/` (with cpp-httplib), the ten tools, and the parts of `common/` they and `cli/` use.
-- **Compiled unmodified:** CUDA `.cu`/`.cuh` (fatbins), Metal kernels (embedded), Vulkan SPIR-V (the reference build's, embedded), `ggml-metal-device.m`, `ggml-metal-context.m`.
+- **Compiled unmodified:** CUDA `.cu`/`.cuh` (fatbins), Metal kernels (embedded), Vulkan GLSL (`glslc` through the ported generator, `build/vulkan_shaders_gen.zig`, gated by `vk-gen-diff`; embedded). All are carried (`testing/scripts/carry-upstream`), with the headers they share and the Windows manifest. The web UI is carried as source (`ui/`), never built: `-Dui` runs npm on it.
 - **Generated** (Step 4): the `gen-*` scripts, `iq-grids`, the goldens, the arch and mmproj fixtures.
 - **Not ported:** Hexagon, OpenCL, SYCL, OpenVINO, RPC, CANN, MUSA, HIP, HRX (experimental, from v1.1.1), zDNN, WebGPU, ET; KleidiAI; `examples/`, `tests/`; `tools/ui` (built by npm, embedded); `common/` beyond what `cli/` and `tools/common/` mirror.

@@ -2,8 +2,8 @@
 # The Vulkan backend's registry and device answers, port against reference
 # -- `cuda-backend-diff` for Vulkan.
 #
-# `testing/harness/vk_backend_diff.c` is linked once against the ported libggml and
-# upstream's renamed `libggml-vulkan-ref.a`, and asks one side per process:
+# `testing/harness/vk_backend_diff.c` is compiled once with the ported ggml from source and
+# upstream's renamed `ggml-vulkan-ref.o`, and asks one side per process:
 # each scenario below runs it twice, `port` and `ref`, and the two
 # transcripts -- answers, log lines and anything written to stderr -- must
 # be identical.
@@ -47,29 +47,33 @@
 #
 # Usage: testing/scripts/vk-backend-diff
 # Requires:
-#   zig build reference vk-ref --release=fast -Dvulkan -Dcuda=false --prefix zig-out/vk-port
+#   testing/scripts/sync-build reference vk-ref --release=fast -Dvulkan -Dcuda=false --prefix zig-out/vk-port
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-PORT_LIB=${VK_PORT_DIR:-zig-out/vk-port/lib}/libggml.a
-REF_LIB=${VK_REF_LIB:-zig-out/vk-port/lib/libggml-vulkan-ref.a}
-for lib in "$PORT_LIB" "$REF_LIB"; do
-    [ -f "$lib" ] || { echo "missing $lib -- see the Requires lines in $0" >&2; exit 2; }
-done
-if nm -A "$PORT_LIB" 2>/dev/null | grep -qE '/ggml-vulkan(-buffers|-comm|-debug)?\.o:'; then
-    echo "FAIL: $PORT_LIB contains upstream's ggml-vulkan objects -- build it with -Dvulkan-port" >&2; exit 1
-fi
+PORT_DIR=${VK_PORT_DIR:-zig-out/vk-port/lib}
+REF_LIB=${VK_REF_LIB:-zig-out/vk-port/lib/ggml-vulkan-ref.o}
+[ -f "$REF_LIB" ] || { echo "missing $REF_LIB -- see the Requires lines in $0" >&2; exit 2; }
+# The port is compiled into the harness from source, from that build's
+# module graph (testing/scripts/platform-libs, `port_exe`).
+. testing/scripts/platform-libs
+case "$(prefix_backend "$PORT_DIR" vulkan)" in
+    port) ;;
+    upstream) echo "FAIL: $PORT_DIR builds upstream's Vulkan host layer -- build it with -Dvulkan-port" >&2; exit 1 ;;
+    *) echo "FAIL: $PORT_DIR has no Vulkan backend -- build it with -Dvulkan" >&2; exit 1 ;;
+esac
 n=$(nm -g --defined-only "$REF_LIB" 2>/dev/null | grep -cE ' [TDVW] ref_(ggml_backend_|vk_conv_block_sizes)')
 [ "$n" -eq 9 ] || { echo "FAIL: expected 9 renamed reference exports, got $n" >&2; exit 1; }
 
-. "$ROOT/testing/scripts/platform-libs"
-platform_libs cc "$PORT_LIB" "$REF_LIB"
+platform_libs exe "$REF_LIB"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-zig c++ testing/harness/vk_backend_diff.c -x none -o "$tmp/vk_backend_diff" -O2 -I llama.cpp/ggml/include -I llama.cpp/ggml/src \
-    "$PORT_LIB" "$REF_LIB" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/ld.log" \
+# The harness is C compiled as C++, as before.
+zig c++ -c testing/harness/vk_backend_diff.c -o "$tmp/h.o" -O2 -I llama.cpp/ggml/include -I llama.cpp/ggml/src 2>"$tmp/ld.log" \
+    && GATE_LIBDIR="$PORT_DIR" port_exe "$tmp/vk_backend_diff" ggml -OReleaseFast "$tmp/h.o" \
+    "$REF_LIB" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>>"$tmp/ld.log" \
     || { echo "FAIL: could not link the harness" >&2; grep -m5 error "$tmp/ld.log" >&2; exit 1; }
 
 scenarios=(

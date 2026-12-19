@@ -5,7 +5,7 @@
 #
 # Writes LoRA files for the model under test -- good ones over every kind of
 # weight Qwen3.5 adapts, an aLoRA, and one bad file per error the loader can
-# throw -- loads the model through the C++ in libllama-ref.a and through the
+# throw -- loads the model through the C++ in llama-ref.o and through the
 # port, loads every adapter on both sides, and runs one script of LoRA sets,
 # control vectors and decodes through llama.h and through the port's api
 # functions of the same names. The transcripts -- everything logged, every
@@ -13,14 +13,14 @@
 # row's bits -- must be identical. See testing/harness/adapter_diff.zig.
 #
 # Usage: testing/scripts/adapter-diff [model.gguf] [--quick]
-#   Requires: zig build reference --release=fast
+#   Requires: testing/scripts/sync-build reference --release=fast
 #   The model defaults to the first Qwen3.5 model in the repository root.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
-for lib in zig-out/lib/libllama-ref.a zig-out/lib/libggml.a; do
-    [ -f "$lib" ] || { echo "missing $lib -- run 'zig build reference --release=fast'" >&2; exit 2; }
+for lib in zig-out/lib/llama-ref.o; do
+    [ -f "$lib" ] || { echo "missing $lib -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 done
 
 model=""
@@ -38,23 +38,21 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# The system libraries the harness links beside libggml.a: the Metal
+# The system libraries the harness links beside the reference: the Metal
 # frameworks on macOS, the CUDA libraries on Linux. See testing/scripts/platform-libs.
 . testing/scripts/platform-libs
 platform_libs exe
+ggml_module "$tmp"
 
 zig c++ -mcpu=baseline -c testing/harness/adapter_ref.cpp -o "$tmp/adapter_ref.o" -std=c++17 -O2 -w \
     -I llama.cpp/src -I llama.cpp/include -I llama.cpp/ggml/include 2>"$tmp/cerr" \
     || { echo "FAIL: cannot compile testing/harness/adapter_ref.cpp" >&2; head -20 "$tmp/cerr" >&2; exit 1; }
 
-zig translate-c -lc -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_c.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
 
 zig build-exe -mcpu baseline -femit-bin="$tmp/adapter_diff" -Ofast -lc \
-    --dep llama --dep stdlib -Mroot=testing/harness/adapter_diff.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_c.zig" \
-    "$tmp/adapter_ref.o" zig-out/lib/libllama-ref.a zig-out/lib/libggml.a -lc++ \
+    --dep llama --dep stdlib --dep ggml -Mroot=testing/harness/adapter_diff.zig \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
+    "$tmp/adapter_ref.o" zig-out/lib/llama-ref.o -lc++ \
     "${PLATFORM_LIBS[@]}" 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -40 "$tmp/berr" >&2; exit 1; }
 

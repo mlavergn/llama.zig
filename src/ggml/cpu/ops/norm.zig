@@ -41,8 +41,8 @@ extern fn vDSP_measqv(a: [*]const f32, ia: Stride, cc: *f32, n: Length) void;
 /// Ports `ggml_compute_forward_norm_f32` (ops.cpp:4133 @1579b0254), both arms
 /// of its contiguous path: vDSP under `GGML_USE_ACCELERATE`, otherwise
 /// `ggml_vec_cvar_f32`, which centres `y` and returns the variance.
-fn normF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn normF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
 
@@ -118,11 +118,11 @@ fn normF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.gg
 }
 
 /// Ports `ggml_compute_forward_norm` (ops.cpp:4202 @1579b0254).
-pub fn ggml_compute_forward_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => normF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => normF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -141,10 +141,10 @@ const RmsNormFuseOp = enum { none, mul };
 ///
 /// The C's `assert(scale > 0.0f)` is the `<cassert>` one, compiled out under
 /// `NDEBUG`, so it is not reproduced.
-fn rmsNormF32(comptime fuse_op: RmsNormFuseOp, params: *const ggml.cpu.defs.ComputeParams, dst_rms_norm: *ggml.impl.ggml_c.ggml_tensor, dst_fused: ?*ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst_rms_norm.src[0]);
-    var src1: ?*const ggml.impl.ggml_c.ggml_tensor = null;
-    var dst: *ggml.impl.ggml_c.ggml_tensor = dst_rms_norm;
+fn rmsNormF32(comptime fuse_op: RmsNormFuseOp, params: *const ggml.cpu.defs.ComputeParams, dst_rms_norm: *ggml.types.ggml_tensor, dst_fused: ?*ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst_rms_norm.src[0]);
+    var src1: ?*const ggml.types.ggml_tensor = null;
+    var dst: *ggml.types.ggml_tensor = dst_rms_norm;
 
     if (fuse_op == .mul) {
         const f = dst_fused.?;
@@ -219,11 +219,11 @@ fn rmsNormF32(comptime fuse_op: RmsNormFuseOp, params: *const ggml.cpu.defs.Comp
 /// `GGML_BF16_TO_FP32`: the square is taken in `float` and summed in
 /// `ggml_float`, and the scaled value narrows through `GGML_FP32_TO_BF16`.
 /// The `assert(scale > 0.0f)` is compiled out under `NDEBUG`.
-fn rmsNormBf16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn rmsNormBf16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
-    ggml.impl.assert(src0.nb[0] == @sizeOf(ggml.impl.ggml_c.ggml_bf16_t), "src0->nb[0] == sizeof(ggml_bf16_t)");
+    ggml.impl.assert(src0.nb[0] == @sizeOf(ggml.types.ggml_bf16_t), "src0->nb[0] == sizeof(ggml_bf16_t)");
 
     const ith: i64 = params.ith;
     const nth: i64 = params.nth;
@@ -244,8 +244,8 @@ fn rmsNormBf16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
         while (j02 < l.ne02) : (j02 += 1) {
             var j01: i64 = ith;
             while (j01 < l.ne01) : (j01 += nth) {
-                const x: [*]const ggml.impl.ggml_c.ggml_bf16_t = @ptrCast(@alignCast(s0 + ggml.cpu.ops.common.byteOff(j01, l.nb01) + ggml.cpu.ops.common.byteOff(j02, l.nb02) + ggml.cpu.ops.common.byteOff(j03, l.nb03)));
-                const y: [*]ggml.impl.ggml_c.ggml_bf16_t = @ptrCast(@alignCast(dd + ggml.cpu.ops.common.byteOff(j01, l.nb1) + ggml.cpu.ops.common.byteOff(j02, l.nb2) + ggml.cpu.ops.common.byteOff(j03, l.nb3)));
+                const x: [*]const ggml.types.ggml_bf16_t = @ptrCast(@alignCast(s0 + ggml.cpu.ops.common.byteOff(j01, l.nb01) + ggml.cpu.ops.common.byteOff(j02, l.nb02) + ggml.cpu.ops.common.byteOff(j03, l.nb03)));
+                const y: [*]ggml.types.ggml_bf16_t = @ptrCast(@alignCast(dd + ggml.cpu.ops.common.byteOff(j01, l.nb1) + ggml.cpu.ops.common.byteOff(j02, l.nb2) + ggml.cpu.ops.common.byteOff(j03, l.nb3)));
 
                 var sum: GgmlFloat = 0.0;
                 for (0..n) |j00| {
@@ -265,12 +265,12 @@ fn rmsNormBf16(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_
 }
 
 /// Ports `ggml_compute_forward_rms_norm` (ops.cpp:4339 @1579b0254).
-pub fn ggml_compute_forward_rms_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_rms_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => rmsNormF32(.none, params, dst, null),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => rmsNormBf16(params, dst),
+        ggml.types.GGML_TYPE_F32 => rmsNormF32(.none, params, dst, null),
+        ggml.types.GGML_TYPE_BF16 => rmsNormBf16(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -278,15 +278,15 @@ pub fn ggml_compute_forward_rms_norm(params: *const ggml.cpu.defs.ComputeParams,
 /// Ports `ggml_compute_forward_rms_norm_mul_fused` (ops.cpp:4363 @1579b0254):
 /// `dst_mul = rms_norm(src0) * src1` in one pass, without materialising the
 /// `rms_norm` result.
-pub fn ggml_compute_forward_rms_norm_mul_fused(params: *const ggml.cpu.defs.ComputeParams, dst_rms_norm: *ggml.impl.ggml_c.ggml_tensor, dst_mul: ?*ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
+pub fn ggml_compute_forward_rms_norm_mul_fused(params: *const ggml.cpu.defs.ComputeParams, dst_rms_norm: *ggml.types.ggml_tensor, dst_mul: ?*ggml.types.ggml_tensor) callconv(.c) void {
     ggml.impl.assert(dst_mul != null, "dst_mul != nullptr");
     const m = dst_mul.?;
     ggml.impl.assert(m.src[0] == dst_rms_norm or m.src[1] == dst_rms_norm, "dst_mul->src[0] == dst_rms_norm || dst_mul->src[1] == dst_rms_norm");
 
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst_rms_norm.src[0]);
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst_rms_norm.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => rmsNormF32(.mul, params, dst_rms_norm, m),
+        ggml.types.GGML_TYPE_F32 => rmsNormF32(.mul, params, dst_rms_norm, m),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -296,9 +296,9 @@ pub fn ggml_compute_forward_rms_norm_mul_fused(params: *const ggml.cpu.defs.Comp
 /// The C's long derivation comment ends at
 /// `dx = (dz + x*(-sum_xdz/sum_eps)) * rrms`; see ggml-org/ggml#1491 for why
 /// `sum_eps` rather than `mean_eps` is the divisor.
-fn rmsNormBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]); // gradients from forward pass output
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]); // src1 from forward pass
+fn rmsNormBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]); // gradients from forward pass output
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]); // src1 from forward pass
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst) and ggml.types.ggml_are_same_shape(src0, src1), "ggml_are_same_shape(src0, dst) && ggml_are_same_shape(src0, src1)");
 
@@ -364,11 +364,11 @@ fn rmsNormBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.gg
 }
 
 /// Ports `ggml_compute_forward_rms_norm_back` (ops.cpp:4542 @1579b0254).
-pub fn ggml_compute_forward_rms_norm_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_rms_norm_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => rmsNormBackF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => rmsNormBackF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -377,8 +377,8 @@ pub fn ggml_compute_forward_rms_norm_back(params: *const ggml.cpu.defs.ComputePa
 ///
 /// Threads split over groups, not rows. The mean and variance are divided in
 /// `double` and only then narrowed, as the C's `float = double / int64_t` is.
-fn groupNormF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn groupNormF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
 
@@ -464,11 +464,11 @@ fn groupNormF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml
 }
 
 /// Ports `ggml_compute_forward_group_norm` (ops.cpp:4637 @1579b0254).
-pub fn ggml_compute_forward_group_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_group_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => groupNormF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => groupNormF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -477,8 +477,8 @@ pub fn ggml_compute_forward_group_norm(params: *const ggml.cpu.defs.ComputeParam
 ///
 /// `sqrtf(sum)` takes a `float`, so the `double` sum is narrowed **before**
 /// the square root, not after.
-fn l2NormF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn l2NormF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     ggml.impl.assert(ggml.types.ggml_are_same_shape(src0, dst), "ggml_are_same_shape(src0, dst)");
 
@@ -532,11 +532,11 @@ fn l2NormF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.
 }
 
 /// Ports `ggml_compute_forward_l2_norm` (ops.cpp:4705 @1579b0254).
-pub fn ggml_compute_forward_l2_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_l2_norm(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => l2NormF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => l2NormF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }

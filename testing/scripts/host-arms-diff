@@ -30,7 +30,7 @@
 # only `testing/harness/win_lines_diff.c`'s verdict comes back.
 #
 # Usage: testing/scripts/host-arms-diff
-#   Requires: make -C llama.cpp.zmake lib, zig build reference
+#   Requires: make -C llama.cpp.zmake lib, testing/scripts/sync-build reference
 #   HOST_ARMS_OUT=<dir> keeps both transcripts.
 #   WIN_X86=1   build both sides for the Windows laptop and run there; it
 #               builds its own libraries, under zig-out/win-host/
@@ -48,14 +48,20 @@ if [ -n "${WIN_X86:-}" ]; then
     mkdir -p "$out"
     (cd llama.cpp.zmake && zig build lib --release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU" -p "$out/ref") \
         || { echo "FAIL: could not build the Windows reference" >&2; exit 1; }
-    zig build reference --release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU" -p "$out/port" \
+    testing/scripts/sync-build reference --release=fast -Dtarget="$TARGET" -Dcpu="$X86_CPU" -p "$out/port" \
         || { echo "FAIL: could not build the Windows port" >&2; exit 1; }
     CC=(zig cc -target "$TARGET" -mcpu="$X86_CPU" -std=c11 -O2 -I harness -I llama.cpp/include -I llama.cpp/ggml/include)
-    for side in ref port; do
-        "${CC[@]}" testing/harness/win_host_arms.c "$out/$side/lib/llama.lib" "$out/$side/lib/ggml.lib" \
-            -o "$out/host_arms_$side.exe" -lc++ \
-            || { echo "FAIL: could not link against the Windows $side libraries" >&2; exit 1; }
-    done
+    "${CC[@]}" testing/harness/win_host_arms.c "$out/ref/lib/llama.lib" "$out/ref/lib/ggml.lib" \
+        -o "$out/host_arms_ref.exe" -lc++ \
+        || { echo "FAIL: could not link against the Windows ref libraries" >&2; exit 1; }
+    # The port: the driver compiled with it from source, for the target, its
+    # module graph from that build's prefix (testing/scripts/platform-libs,
+    # `port_exe`).
+    . "$ROOT/testing/scripts/platform-libs"
+    GATE_LIBDIR="$out/port/lib" port_exe "$out/host_arms_port.exe" all -target "$TARGET" -mcpu "$X86_CPU" -OReleaseFast \
+        -I harness -I llama.cpp/include -I llama.cpp/ggml/include \
+        -cflags -std=c11 -O2 -- testing/harness/win_host_arms.c \
+        || { echo "FAIL: could not build the Windows port side" >&2; exit 1; }
     "${CC[@]}" testing/harness/win_lines_diff.c -o "$out/lines_diff.exe" \
         || { echo "FAIL: could not build testing/harness/win_lines_diff.c" >&2; exit 1; }
     [ -n "${X86_BUILD_ONLY:-}" ] && { echo "built $out/host_arms_ref.exe, host_arms_port.exe"; exit 0; }
@@ -75,8 +81,7 @@ fi
 platform_libs cc
 
 REF_LIBS=(llama.cpp.zmake/zig-out/lib/libllama.a llama.cpp.zmake/zig-out/lib/libggml.a)
-PORT_LIBS=(zig-out/lib/libllama.a zig-out/lib/libggml.a)
-for lib in "${REF_LIBS[@]}" "${PORT_LIBS[@]}"; do
+for lib in "${REF_LIBS[@]}"; do
     [ -f "$lib" ] || { echo "missing $lib -- run 'make host-arms-diff'" >&2; exit 2; }
 done
 
@@ -84,12 +89,13 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 INC=(-I llama.cpp/include -I llama.cpp/ggml/include)
-for side in ref port; do
-    if [ "$side" = ref ]; then libs=("${REF_LIBS[@]}"); else libs=("${PORT_LIBS[@]}"); fi
-    zig cc testing/harness/host_arms.c -o "$tmp/$side" -std=c11 -O2 "${INC[@]}" "${libs[@]}" -lc++ \
-        ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/$side.log" \
-        || { echo "FAIL: could not link against the $side libraries" >&2; tail -5 "$tmp/$side.log" >&2; exit 1; }
-done
+zig cc testing/harness/host_arms.c -o "$tmp/ref" -std=c11 -O2 "${INC[@]}" "${REF_LIBS[@]}" -lc++ \
+    ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/ref.log" \
+    || { echo "FAIL: could not link against the ref libraries" >&2; tail -5 "$tmp/ref.log" >&2; exit 1; }
+# The port side: the driver compiled with the port from source (`port_exe`).
+port_exe "$tmp/port" all -OReleaseFast "${INC[@]}" -cflags -std=c11 -O2 -- testing/harness/host_arms.c \
+    ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/port.log" \
+    || { echo "FAIL: could not build the port side" >&2; tail -5 "$tmp/port.log" >&2; exit 1; }
 
 normalise() { sed -E 's/(failed to set affinity mask )0x[0-9a-f]+/\10xADDR/'; }
 

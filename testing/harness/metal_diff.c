@@ -1402,6 +1402,20 @@ static void tensor_n_side(ggml_backend_buffer_type_t bt, long out[16], uint8_t *
     }
     out[4] = ok;
 
+    /* read back at offsets, which the whole-tensor reads above leave at 0:
+     * each read must start where it is asked to, against the bytes just read */
+    size_t poffs[4]  = { 16, 0, 512, 8 };
+    size_t psizes[4] = { 256, 0, 1024, 100 };
+    size_t pdoffs[4] = { 0, 256, 256, 1280 };
+    uint8_t part[2048];
+    memset(part, 0, sizeof part);
+    ggml_backend_tensor_get_n((const struct ggml_tensor * const *) t, part, poffs, psizes, pdoffs, 4);
+    ok = 1;
+    for (int i = 0; i < 4; i++) {
+        if (memcmp(part + pdoffs[i], got + rdoffs[i] + poffs[i], psizes[i]) != 0) ok = 0;
+    }
+    out[10] = ok;
+
     /* copy within the Metal buffer type, then read the copies back */
     ggml_backend_tensor_copy_n((const struct ggml_tensor * const *) t, w, 4);
     uint8_t *got2 = got + ngot/2;
@@ -1438,11 +1452,12 @@ static void tensor_n_side(ggml_backend_buffer_type_t bt, long out[16], uint8_t *
 
 static void tensor_n_diff(ggml_backend_dev_t dev_a, ggml_backend_dev_t dev_b) {
     static uint8_t got_a[65536], got_b[65536];
-    static const char * what[10] = {
+    static const char * what[11] = {
         "set_tensor_n present", "get_tensor_n present", "cpy_tensor_n present", "is_host",
         "set_tensor_n/get_tensor_n round trip", "tensor_copy_n Metal->Metal",
         "cpy_tensor_n from CPU refused", "tensor_copy_n CPU->Metal",
         "cpy_tensor_n Metal->Metal", "cpy_tensor_n bytes",
+        "get_tensor_n at offsets",
     };
     /* the device's own buffer type: shared on this machine, private when
      * the script reruns this part under GGML_METAL_SHARED_BUFFERS_DISABLE
@@ -1455,14 +1470,14 @@ static void tensor_n_diff(ggml_backend_dev_t dev_a, ggml_backend_dev_t dev_b) {
         long a[16] = {0}, b[16] = {0};
         tensor_n_side(bts[0][k], a, got_a, sizeof got_a);
         tensor_n_side(bts[1][k], b, got_b, sizeof got_b);
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 11; i++) {
             char lbl[96];
             snprintf(lbl, sizeof lbl, "%s %s", ggml_backend_buft_name(bts[1][k]), what[i]);
             cmp_i(lbl, a[i], b[i]);
         }
         /* every functional answer must also be the right one */
-        const int must[] = { 4, 5, 7, 9 };
-        for (int j = 0; j < 4; j++) {
+        const int must[] = { 4, 5, 7, 9, 10 };
+        for (int j = 0; j < 5; j++) {
             char lbl[96];
             snprintf(lbl, sizeof lbl, "%s %s (correct)", ggml_backend_buft_name(bts[1][k]), what[must[j]]);
             cmp_i(lbl, a[must[j]], 1);

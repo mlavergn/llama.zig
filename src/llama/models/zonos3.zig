@@ -16,6 +16,7 @@
 const std = @import("std");
 const llama = @import("../module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 const src = "models/zonos3.cpp";
 
@@ -166,7 +167,7 @@ const Graph = struct {
     b: *const llama.graph.Builder,
     /// The full AttnRes bank: the embedding and every sublayer output so
     /// far, `[n_embd, n_src, n_tokens]`.
-    bank: ?*llama.impl.llama_c.ggml_tensor = null,
+    bank: ?*ggml.types.ggml_tensor = null,
 
     /// Ports the constructor of `llama_model_zonos3`'s `graph` (models/zonos3.cpp:104 @1579b0254).
     fn build(self: *Graph) void {
@@ -176,9 +177,9 @@ const Graph = struct {
         const hp = b.hparams;
         const eps = hp.f_norm_rms_eps;
 
-        var cur: *llama.impl.llama_c.ggml_tensor = undefined;
+        var cur: *ggml.types.ggml_tensor = undefined;
 
-        var inpL: *llama.impl.llama_c.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
+        var inpL: *ggml.types.ggml_tensor = b.buildInpEmbd(model.tok_embd.?);
 
         const inp = b.buildInpMemHybrid();
 
@@ -186,7 +187,7 @@ const Graph = struct {
         const inp_out_ids = b.buildInpOutIds();
 
         // The summed row embedding goes through a weightless norm.
-        inpL = llama.impl.llama_c.ggml_rms_norm(ctx, inpL, eps);
+        inpL = ggml.ops.ggml_rms_norm(ctx, inpL, eps);
         b.cb(inpL, "emb_norm", -1);
         self.attnResPush(inpL);
 
@@ -217,7 +218,7 @@ const Graph = struct {
         }
 
         cur = self.attnResRoute(model.output_res_score.?, -1);
-        cur = llama.impl.llama_c.ggml_get_rows(ctx, cur, inp_out_ids);
+        cur = ggml.ops.ggml_get_rows(ctx, cur, inp_out_ids);
 
         cur = b.buildNorm(cur, model.output_norm, null, .rms, -1);
         b.cb(cur, "result_norm", -1);
@@ -230,37 +231,37 @@ const Graph = struct {
 
     /// Ports `llama_model_zonos3::graph`'s `attn_res_push`
     /// (models/zonos3.cpp:161 @1579b0254): appends a source to the bank.
-    fn attnResPush(self: *Graph, cur: *llama.impl.llama_c.ggml_tensor) void {
+    fn attnResPush(self: *Graph, cur: *ggml.types.ggml_tensor) void {
         const b = self.b;
-        const s: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_3d(b.ctx0, cur, b.n_embd, 1, b.n_tokens);
-        self.bank = if (self.bank) |bank| llama.impl.llama_c.ggml_concat(b.ctx0, bank, s, 1) else s;
+        const s: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_3d(b.ctx0, cur, b.n_embd, 1, b.n_tokens);
+        self.bank = if (self.bank) |bank| ggml.ops.ggml_concat(b.ctx0, bank, s, 1) else s;
     }
 
     /// Ports `llama_model_zonos3::graph`'s `attn_res_route`
     /// (models/zonos3.cpp:167 @1579b0254): a softmax over the bank's
     /// sources, scored by `query . rms_norm(source)`; the sum uses the raw
     /// sources.
-    fn attnResRoute(self: *Graph, query: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+    fn attnResRoute(self: *Graph, query: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const bank = self.bank.?;
         const n_src = bank.ne[1];
 
-        var scores: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_rms_norm(ctx, bank, b.hparams.f_norm_rms_eps);
-        scores = llama.impl.llama_c.ggml_mul(ctx, scores, query);
-        scores = llama.impl.llama_c.ggml_sum_rows(ctx, scores); // [1, n_src, n_tokens]
-        scores = llama.impl.llama_c.ggml_reshape_2d(ctx, scores, n_src, b.n_tokens);
+        var scores: *ggml.types.ggml_tensor = ggml.ops.ggml_rms_norm(ctx, bank, b.hparams.f_norm_rms_eps);
+        scores = ggml.ops.ggml_mul(ctx, scores, query);
+        scores = ggml.ops.ggml_sum_rows(ctx, scores); // [1, n_src, n_tokens]
+        scores = ggml.ops.ggml_reshape_2d(ctx, scores, n_src, b.n_tokens);
 
-        const probs: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_soft_max(ctx, scores);
+        const probs: *ggml.types.ggml_tensor = ggml.ops.ggml_soft_max(ctx, scores);
         b.cb(probs, "attn_res_probs", il);
 
-        return llama.impl.llama_c.ggml_dsv4_hc_pre(ctx, bank, probs);
+        return ggml.ops.ggml_dsv4_hc_pre(ctx, bank, probs);
     }
 
     /// Ports `llama_model_zonos3::graph`'s `build_layer_attn`
     /// (models/zonos3.cpp:181 @1579b0254): attention with a weightless QK
     /// norm, a per-head Q scale and a per-head sigmoid output gate.
-    fn buildLayerAttn(self: *Graph, inp: *llama.graph.InpAttnKv, cur_: *llama.impl.llama_c.ggml_tensor, inp_pos: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+    fn buildLayerAttn(self: *Graph, inp: *llama.graph.InpAttnKv, cur_: *ggml.types.ggml_tensor, inp_pos: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const hp = b.hparams;
@@ -279,13 +280,13 @@ const Graph = struct {
         var Kcur = qkv.k;
         const Vcur = qkv.v;
 
-        var gate: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, cur_);
-        gate = llama.impl.llama_c.ggml_sigmoid(ctx, llama.impl.llama_c.ggml_reshape_3d(ctx, gate, 1, n_head, n_tokens));
+        var gate: *ggml.types.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, cur_);
+        gate = ggml.ops.ggml_sigmoid(ctx, ggml.ops.ggml_reshape_3d(ctx, gate, 1, n_head, n_tokens));
         b.cb(gate, "attn_gate", il);
 
-        Qcur = llama.impl.llama_c.ggml_rms_norm(ctx, Qcur, qk_norm_eps);
-        Qcur = llama.impl.llama_c.ggml_mul(ctx, Qcur, layer.attn_q_norm);
-        Kcur = llama.impl.llama_c.ggml_rms_norm(ctx, Kcur, qk_norm_eps);
+        Qcur = ggml.ops.ggml_rms_norm(ctx, Qcur, qk_norm_eps);
+        Qcur = ggml.ops.ggml_mul(ctx, Qcur, layer.attn_q_norm.?);
+        Kcur = ggml.ops.ggml_rms_norm(ctx, Kcur, qk_norm_eps);
         b.cb(Qcur, "Qcur_normed", il);
         b.cb(Kcur, "Kcur_normed", il);
 
@@ -298,9 +299,9 @@ const Graph = struct {
         var cur = b.buildAttn(inp, null, null, Qcur, Kcur, Vcur, null, null, null, 1.0 / stdlib.libm.sqrtfInt(n_embd_head), il);
         b.cb(cur, "attn_pregate", il);
 
-        cur = llama.impl.llama_c.ggml_reshape_3d(ctx, cur, n_embd_head, n_head, n_tokens);
-        cur = llama.impl.llama_c.ggml_mul(ctx, cur, gate);
-        cur = llama.impl.llama_c.ggml_reshape_2d(ctx, cur, n_embd_head * n_head, n_tokens);
+        cur = ggml.ops.ggml_reshape_3d(ctx, cur, n_embd_head, n_head, n_tokens);
+        cur = ggml.ops.ggml_mul(ctx, cur, gate);
+        cur = ggml.ops.ggml_reshape_2d(ctx, cur, n_embd_head * n_head, n_tokens);
         b.cb(cur, "attn_gated", il);
 
         return b.buildLoraMm(layer.wo.?, cur);
@@ -309,7 +310,7 @@ const Graph = struct {
     /// Ports `llama_model_zonos3::graph`'s `build_layer_gdn`
     /// (models/zonos3.cpp:226 @1579b0254): Qwen3.5's `build_layer_attn_linear`
     /// with the reference L2 norm eps.
-    fn buildLayerGdn(self: *Graph, inp: *llama.graph.InpRs, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+    fn buildLayerGdn(self: *Graph, inp: *llama.graph.InpRs, cur_: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const hp = b.hparams;
@@ -329,49 +330,49 @@ const Graph = struct {
         llama.impl.assert(b.ubatch.n_tokens == n_seq_tokens * n_seqs, src, 243, "ubatch.n_tokens == n_seq_tokens * n_seqs");
         llama.impl.assert(num_k_heads == num_v_heads, src, 244, "num_k_heads == num_v_heads");
 
-        var qkv_mixed: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv.?, cur_);
-        qkv_mixed = llama.impl.llama_c.ggml_reshape_3d(ctx, qkv_mixed, qkv_mixed.ne[0], n_seq_tokens, n_seqs);
+        var qkv_mixed: *ggml.types.ggml_tensor = b.buildLoraMm(layer.wqkv.?, cur_);
+        qkv_mixed = ggml.ops.ggml_reshape_3d(ctx, qkv_mixed, qkv_mixed.ne[0], n_seq_tokens, n_seqs);
         b.cb(qkv_mixed, "linear_attn_qkv_mixed", il);
 
-        const z: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, cur_);
+        const z: *ggml.types.ggml_tensor = b.buildLoraMm(layer.wqkv_gate.?, cur_);
         b.cb(z, "z", il);
 
-        var beta: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ssm_beta.?, cur_);
-        beta = llama.impl.llama_c.ggml_reshape_4d(ctx, beta, 1, num_v_heads, n_seq_tokens, n_seqs);
-        beta = llama.impl.llama_c.ggml_sigmoid(ctx, beta);
+        var beta: *ggml.types.ggml_tensor = b.buildLoraMm(layer.ssm_beta.?, cur_);
+        beta = ggml.ops.ggml_reshape_4d(ctx, beta, 1, num_v_heads, n_seq_tokens, n_seqs);
+        beta = ggml.ops.ggml_sigmoid(ctx, beta);
         b.cb(beta, "beta_sigmoid", il);
 
-        var alpha: *llama.impl.llama_c.ggml_tensor = b.buildLoraMm(layer.ssm_alpha.?, cur_);
-        alpha = llama.impl.llama_c.ggml_reshape_3d(ctx, alpha, num_v_heads, n_seq_tokens, n_seqs);
+        var alpha: *ggml.types.ggml_tensor = b.buildLoraMm(layer.ssm_alpha.?, cur_);
+        alpha = ggml.ops.ggml_reshape_3d(ctx, alpha, num_v_heads, n_seq_tokens, n_seqs);
 
-        const alpha_softplus: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_softplus(ctx, llama.impl.llama_c.ggml_add(ctx, alpha, layer.ssm_dt));
-        var gate: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_mul(ctx, alpha_softplus, layer.ssm_a); // -A_log.exp() * softplus
-        gate = llama.impl.llama_c.ggml_reshape_4d(ctx, gate, 1, num_v_heads, n_seq_tokens, n_seqs);
+        const alpha_softplus: *ggml.types.ggml_tensor = ggml.ops.ggml_softplus(ctx, ggml.ops.ggml_add(ctx, alpha, layer.ssm_dt.?));
+        var gate: *ggml.types.ggml_tensor = ggml.ops.ggml_mul(ctx, alpha_softplus, layer.ssm_a.?); // -A_log.exp() * softplus
+        gate = ggml.ops.ggml_reshape_4d(ctx, gate, 1, num_v_heads, n_seq_tokens, n_seqs);
         b.cb(gate, "gate", il);
 
         const conv_states_all = mctx_cur.getRL(il);
         const ssm_states_all = mctx_cur.getSL(il);
 
-        const conv_kernel: *llama.impl.llama_c.ggml_tensor = layer.ssm_conv1d.?;
+        const conv_kernel: *ggml.types.ggml_tensor = layer.ssm_conv1d.?;
         const conv_kernel_size = conv_kernel.ne[0];
         const conv_channels = d_inner + 2 * num_k_heads * head_k_dim;
 
         const conv_input = llama.models.delta_net.buildConvState(b, inp, conv_states_all, qkv_mixed, conv_kernel_size, conv_channels, il);
 
-        var state: *llama.impl.llama_c.ggml_tensor = b.buildRs(inp, ssm_states_all, @intCast(hp.nEmbdS()), @intCast(n_seqs), null);
-        state = llama.impl.llama_c.ggml_reshape_4d(ctx, state, head_v_dim, head_v_dim, num_v_heads, n_seqs);
+        var state: *ggml.types.ggml_tensor = b.buildRs(inp, ssm_states_all, @intCast(hp.nEmbdS()), @intCast(n_seqs), null);
+        state = ggml.ops.ggml_reshape_4d(ctx, state, head_v_dim, head_v_dim, num_v_heads, n_seqs);
 
-        const conv_out: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_silu(ctx, llama.impl.llama_c.ggml_ssm_conv(ctx, conv_input, conv_kernel));
+        const conv_out: *ggml.types.ggml_tensor = ggml.ops.ggml_silu(ctx, ggml.ops.ggml_ssm_conv(ctx, conv_input, conv_kernel));
         b.cb(conv_out, "conv_output_silu", il);
 
         const qkv_dim = head_k_dim * num_k_heads * 2 + head_v_dim * num_v_heads;
         const ty = conv_out.type;
-        const nb1_qkv = llama.impl.llama_c.ggml_row_size(ty, qkv_dim);
+        const nb1_qkv = ggml.types.ggml_row_size(ty, qkv_dim);
         const nb2_qkv = nb1_qkv * @as(usize, @intCast(n_seq_tokens));
 
-        var q_conv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, conv_out, head_k_dim, num_k_heads, n_seq_tokens, n_seqs, llama.impl.llama_c.ggml_row_size(ty, head_k_dim), nb1_qkv, nb2_qkv, 0);
-        var k_conv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, conv_out, head_k_dim, num_k_heads, n_seq_tokens, n_seqs, llama.impl.llama_c.ggml_row_size(ty, head_k_dim), nb1_qkv, nb2_qkv, llama.impl.llama_c.ggml_row_size(ty, head_k_dim * num_k_heads));
-        const v_conv: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_view_4d(ctx, conv_out, head_v_dim, num_v_heads, n_seq_tokens, n_seqs, llama.impl.llama_c.ggml_row_size(ty, head_v_dim), nb1_qkv, nb2_qkv, llama.impl.llama_c.ggml_row_size(ty, 2 * head_k_dim * num_k_heads));
+        var q_conv: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, conv_out, head_k_dim, num_k_heads, n_seq_tokens, n_seqs, ggml.types.ggml_row_size(ty, head_k_dim), nb1_qkv, nb2_qkv, 0);
+        var k_conv: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, conv_out, head_k_dim, num_k_heads, n_seq_tokens, n_seqs, ggml.types.ggml_row_size(ty, head_k_dim), nb1_qkv, nb2_qkv, ggml.types.ggml_row_size(ty, head_k_dim * num_k_heads));
+        const v_conv: *ggml.types.ggml_tensor = ggml.ops.ggml_view_4d(ctx, conv_out, head_v_dim, num_v_heads, n_seq_tokens, n_seqs, ggml.types.ggml_row_size(ty, head_v_dim), nb1_qkv, nb2_qkv, ggml.types.ggml_row_size(ty, 2 * head_k_dim * num_k_heads));
 
         // The reference L2 norm is x * rsqrt(sum(x^2) + 1e-6).
         q_conv = llama.models.delta_net.buildGdnL2Norm(ctx, q_conv, 1e-6);
@@ -383,11 +384,11 @@ const Graph = struct {
         var output = llama.models.delta_net.buildRecurrentAttn(b, inp, ssm_states_all, q_conv, k_conv, v_conv, gate, beta, state, il);
 
         // The gated norm: rms_norm(output) * silu(z), per head.
-        const z_4d: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_reshape_4d(ctx, z, head_v_dim, num_v_heads, n_seq_tokens, n_seqs);
+        const z_4d: *ggml.types.ggml_tensor = ggml.ops.ggml_reshape_4d(ctx, z, head_v_dim, num_v_heads, n_seq_tokens, n_seqs);
         output = b.buildNorm(output, layer.ssm_norm, null, .rms, il);
-        output = llama.impl.llama_c.ggml_mul(ctx, output, llama.impl.llama_c.ggml_silu(ctx, z_4d));
+        output = ggml.ops.ggml_mul(ctx, output, ggml.ops.ggml_silu(ctx, z_4d));
 
-        output = llama.impl.llama_c.ggml_reshape_2d(ctx, output, head_v_dim * num_v_heads, n_seq_tokens * n_seqs);
+        output = ggml.ops.ggml_reshape_2d(ctx, output, head_v_dim * num_v_heads, n_seq_tokens * n_seqs);
         b.cb(output, "linear_attn_gated", il);
 
         return b.buildLoraMm(layer.ssm_out.?, output);
@@ -396,7 +397,7 @@ const Graph = struct {
     /// Ports `llama_model_zonos3::graph`'s `build_layer_ffn`
     /// (models/zonos3.cpp:313 @1579b0254): the dense FFN, or the latent
     /// mixture of experts whose router reads the full-width input.
-    fn buildLayerFfn(self: *Graph, cur_: *llama.impl.llama_c.ggml_tensor, il: c_int) *llama.impl.llama_c.ggml_tensor {
+    fn buildLayerFfn(self: *Graph, cur_: *ggml.types.ggml_tensor, il: c_int) *ggml.types.ggml_tensor {
         const b = self.b;
         const ctx = b.ctx0;
         const hp = b.hparams;
@@ -410,7 +411,7 @@ const Graph = struct {
         }
 
         // The router reads the full-width input, the experts the latent one.
-        const logits = b.buildLoraMm(layer.ffn_gate_inp.?, llama.impl.llama_c.ggml_rms_norm(ctx, cur, hp.f_norm_rms_eps));
+        const logits = b.buildLoraMm(layer.ffn_gate_inp.?, ggml.ops.ggml_rms_norm(ctx, cur, hp.f_norm_rms_eps));
         b.cb(logits, "ffn_moe_logits", il);
 
         const latent = b.buildLoraMm(layer.ffn_latent_down.?, cur);

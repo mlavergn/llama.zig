@@ -260,7 +260,7 @@ pub fn ggml_cpu_init() callconv(.c) void {
     // Needed to initialise ggml's time base. The context is created and freed
     // purely for that side effect, which is what the C does.
     {
-        const params = ggml.impl.ggml_c.struct_ggml_init_params{
+        const params = ggml.types.ggml_init_params{
             .mem_size = 0,
             .mem_buffer = null,
             .no_alloc = false,

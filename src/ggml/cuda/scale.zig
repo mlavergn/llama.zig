@@ -25,7 +25,7 @@ fn elems(nb: usize, ts: usize) u32 {
 
 /// Ports `scale_f32_cuda` (scale.cu:31 @1579b0254), its element type `T`
 /// comptime: `f32` or `kernels.bf16`.
-fn scaleF32Cuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, scale: f32, bias: f32, src0: *const ggml.impl.ggml_c.ggml_tensor, t: *const ggml.impl.ggml_c.ggml_tensor, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn scaleF32Cuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, scale: f32, bias: f32, src0: *const ggml.types.ggml_tensor, t: *const ggml.types.ggml_tensor, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     const k = ggml.types.ggml_nelements(src0);
     const ts: usize = @sizeOf(T);
     ggml.impl.assert(k <= std.math.maxInt(u32), "k <= std::numeric_limits<uint32_t>::max()");
@@ -48,18 +48,18 @@ fn scaleF32Cuda(comptime T: type, x: ?*const anyopaque, dst: ?*anyopaque, scale:
 }
 
 /// Ports `ggml_cuda_op_scale` (scale.cu:47 @1579b0254).
-pub fn opScale(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn opScale(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
     const stream = ctx.stream();
 
-    ggml.impl.assert(src0.type == ggml.impl.ggml_c.GGML_TYPE_F32 or src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_BF16");
+    ggml.impl.assert(src0.type == ggml.types.GGML_TYPE_F32 or src0.type == ggml.types.GGML_TYPE_BF16, "src0->type == GGML_TYPE_F32 || src0->type == GGML_TYPE_BF16");
     ggml.impl.assert(dst.type == src0.type, "dst->type == src0->type");
     ggml.impl.assert(ggml.types.ggml_is_contiguous_rows(src0) and ggml.types.ggml_is_contiguous_rows(dst), "ggml_is_contiguous_rows(src0) && ggml_is_contiguous_rows(dst)");
 
     const scale = ggml.impl.getOpParamsF32(dst, 0);
     const bias = ggml.impl.getOpParamsF32(dst, 1);
 
-    if (src0.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+    if (src0.type == ggml.types.GGML_TYPE_BF16) {
         scaleF32Cuda(ggml.cuda.kernels.bf16, src0.data, dst.data, scale, bias, src0, dst, stream);
     } else {
         scaleF32Cuda(f32, src0.data, dst.data, scale, bias, src0, dst, stream);

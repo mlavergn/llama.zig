@@ -53,7 +53,7 @@ pub fn ggml_vec_dot_q1_0_q8_0(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    const qk = ggml.impl.ggml_c.QK1_0;
+    const qk = ggml.quants.blocks.QK1_0;
     const nb: usize = @intCast(@divTrunc(n, qk));
 
     std.debug.assert(@rem(n, qk) == 0);
@@ -169,7 +169,7 @@ pub fn ggml_vec_dot_q2_0_q8_0(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    const qk = ggml.impl.ggml_c.QK2_0;
+    const qk = ggml.quants.blocks.QK2_0;
     std.debug.assert(@rem(n, qk) == 0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
@@ -205,7 +205,7 @@ pub fn ggml_vec_dot_q4_0_q8_0(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    const qk = ggml.impl.ggml_c.QK8_0;
+    const qk = ggml.quants.blocks.QK8_0;
     const nb: usize = @intCast(@divTrunc(n, qk));
 
     std.debug.assert(@rem(n, qk) == 0);
@@ -256,7 +256,7 @@ pub fn ggml_vec_dot_q4_1_q8_1(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    const qk = ggml.impl.ggml_c.QK8_1;
+    const qk = ggml.quants.blocks.QK8_1;
     const nb: usize = @intCast(@divTrunc(n, qk));
 
     std.debug.assert(@rem(n, qk) == 0);
@@ -315,18 +315,18 @@ pub fn ggml_vec_dot_mxfp4_q8_0(
 ) callconv(.c) void {
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_MXFP4) == 0);
-    comptime std.debug.assert(ggml.impl.ggml_c.QK_MXFP4 == ggml.impl.ggml_c.QK8_0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_MXFP4) == 0);
+    comptime std.debug.assert(ggml.quants.blocks.QK_MXFP4 == ggml.quants.blocks.QK8_0);
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.MXFP4, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_0, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_MXFP4));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_MXFP4));
 
     var ib: usize = 0;
     var sumf: f32 = 0;
 
-    const values128 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(&ggml.impl.ggml_c.kvalues_mxfp4);
+    const values128 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(&ggml.quants.tables.kvalues_mxfp4);
     const m4b = ggml.cpu.quants.arch.avx2.mm_set1_epi8(0x0f);
     const mone = ggml.cpu.quants.arch.avx2.mm256_set1_epi16(1);
 
@@ -362,9 +362,9 @@ pub fn ggml_vec_dot_mxfp4_q8_0(
         const d = ggml.cpu.quants.arch.common.f(y[ib].d) * e8m0Half(x[ib].e);
         var sumi1: i32 = 0;
         var sumi2: i32 = 0;
-        for (0..ggml.impl.ggml_c.QK_MXFP4 / 2) |j| {
-            sumi1 += @as(i32, y[ib].qs[j + 0]) * ggml.impl.ggml_c.kvalues_mxfp4[x[ib].qs[j] & 0xf];
-            sumi2 += @as(i32, y[ib].qs[j + ggml.impl.ggml_c.QK_MXFP4 / 2]) * ggml.impl.ggml_c.kvalues_mxfp4[x[ib].qs[j] >> 4];
+        for (0..ggml.quants.blocks.QK_MXFP4 / 2) |j| {
+            sumi1 += @as(i32, y[ib].qs[j + 0]) * ggml.quants.tables.kvalues_mxfp4[x[ib].qs[j] & 0xf];
+            sumi2 += @as(i32, y[ib].qs[j + ggml.quants.blocks.QK_MXFP4 / 2]) * ggml.quants.tables.kvalues_mxfp4[x[ib].qs[j] >> 4];
         }
         sumf = @mulAdd(f32, d, @floatFromInt(sumi1 + sumi2), sumf);
     }
@@ -389,14 +389,14 @@ pub fn ggml_vec_dot_nvfp4_q8_0(
 ) callconv(.c) void {
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK_NVFP4) == 0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK_NVFP4) == 0);
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.NVFP4, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_0, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK_NVFP4));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK_NVFP4));
 
-    const values128 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(&ggml.impl.ggml_c.kvalues_mxfp4);
+    const values128 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(&ggml.quants.tables.kvalues_mxfp4);
     const m4b = ggml.cpu.quants.arch.avx2.mm_set1_epi8(0x0f);
     const mone = ggml.cpu.quants.arch.avx2.mm256_set1_epi16(1);
 
@@ -455,11 +455,11 @@ pub fn ggml_vec_dot_q5_0_q8_0(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    const qk = ggml.impl.ggml_c.QK8_0;
+    const qk = ggml.quants.blocks.QK8_0;
     const nb: usize = @intCast(@divTrunc(n, qk));
 
     std.debug.assert(@rem(n, qk) == 0);
-    comptime std.debug.assert(qk == ggml.impl.ggml_c.QK5_0);
+    comptime std.debug.assert(qk == ggml.quants.blocks.QK5_0);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
@@ -505,11 +505,11 @@ pub fn ggml_vec_dot_q5_1_q8_1(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    const qk = ggml.impl.ggml_c.QK8_1;
+    const qk = ggml.quants.blocks.QK8_1;
     const nb: usize = @intCast(@divTrunc(n, qk));
 
     std.debug.assert(@rem(n, qk) == 0);
-    comptime std.debug.assert(qk == ggml.impl.ggml_c.QK5_1);
+    comptime std.debug.assert(qk == ggml.quants.blocks.QK5_1);
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
 
@@ -555,7 +555,7 @@ pub fn ggml_vec_dot_q8_0_q8_0(
     by: usize,
     nrc: c_int,
 ) callconv(.c) void {
-    const qk = ggml.impl.ggml_c.QK8_0;
+    const qk = ggml.quants.blocks.QK8_0;
     const nb: usize = @intCast(@divTrunc(n, qk));
 
     std.debug.assert(@rem(n, qk) == 0);
@@ -601,18 +601,18 @@ pub fn ggml_vec_dot_iq4_nl_q8_0(
 ) callconv(.c) void {
     std.debug.assert(nrc == 1);
     _ = .{ bs, bx, by };
-    std.debug.assert(@rem(n, ggml.impl.ggml_c.QK4_NL) == 0);
-    comptime std.debug.assert(ggml.impl.ggml_c.QK4_NL == ggml.impl.ggml_c.QK8_0);
+    std.debug.assert(@rem(n, ggml.quants.blocks.QK4_NL) == 0);
+    comptime std.debug.assert(ggml.quants.blocks.QK4_NL == ggml.quants.blocks.QK8_0);
 
     const x = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.IQ4_NL, vx);
     const y = ggml.cpu.quants.arch.common.as(ggml.quants.blocks.Q8_0, vy);
 
-    const nb: usize = @intCast(@divTrunc(n, ggml.impl.ggml_c.QK4_NL));
+    const nb: usize = @intCast(@divTrunc(n, ggml.quants.blocks.QK4_NL));
 
     var ib: usize = 0;
     var sumf: f32 = 0;
 
-    const values128 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(&ggml.impl.ggml_c.kvalues_iq4nl);
+    const values128 = ggml.cpu.quants.arch.avx2.mm_loadu_si128(&ggml.quants.tables.kvalues_iq4nl);
     const m4b = ggml.cpu.quants.arch.avx2.mm_set1_epi8(0x0f);
     const mone = ggml.cpu.quants.arch.avx2.mm256_set1_epi16(1);
 
@@ -645,9 +645,9 @@ pub fn ggml_vec_dot_iq4_nl_q8_0(
         const d = ggml.cpu.quants.arch.common.f(y[ib].d) * ggml.cpu.quants.arch.common.f(x[ib].d);
         var sumi1: i32 = 0;
         var sumi2: i32 = 0;
-        for (0..ggml.impl.ggml_c.QK4_NL / 2) |j| {
-            sumi1 += @as(i32, y[ib].qs[j + 0]) * ggml.impl.ggml_c.kvalues_iq4nl[x[ib].qs[j] & 0xf];
-            sumi2 += @as(i32, y[ib].qs[j + ggml.impl.ggml_c.QK4_NL / 2]) * ggml.impl.ggml_c.kvalues_iq4nl[x[ib].qs[j] >> 4];
+        for (0..ggml.quants.blocks.QK4_NL / 2) |j| {
+            sumi1 += @as(i32, y[ib].qs[j + 0]) * ggml.quants.tables.kvalues_iq4nl[x[ib].qs[j] & 0xf];
+            sumi2 += @as(i32, y[ib].qs[j + ggml.quants.blocks.QK4_NL / 2]) * ggml.quants.tables.kvalues_iq4nl[x[ib].qs[j] >> 4];
         }
         sumf = @mulAdd(f32, d, @floatFromInt(sumi1 + sumi2), sumf);
     }

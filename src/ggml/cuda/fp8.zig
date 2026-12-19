@@ -69,10 +69,10 @@ fn u32Of(x: i64) u32 {
 /// nothing, where the hardware, the types or the layout do not fit, or
 /// cuBLASLt offers no algorithm. `weight_scale` (one `F32`) is the
 /// per-tensor weight scale a fused `MUL` applies.
-pub fn mulMatFp8(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, weight_scale: ?*const ggml.impl.ggml_c.ggml_tensor) bool {
+pub fn mulMatFp8(ctx: *ggml.cuda.common.Context, src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor, weight_scale: ?*const ggml.types.ggml_tensor) bool {
     const x = ggml.cuda.common.info().devices[@intCast(ctx.device)].cc;
-    if (!ggml.cuda.common.fp8MmaHardwareAvailable(x) or src0.type != ggml.impl.ggml_c.GGML_TYPE_F8_E4M3 or (src1.type != ggml.impl.ggml_c.GGML_TYPE_F32 and src1.type != ggml.impl.ggml_c.GGML_TYPE_BF16) or
-        dst.type != ggml.impl.ggml_c.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(dst) or @rem(src0.ne[0], 16) != 0 or @rem(src0.ne[1], 16) != 0 or
+    if (!ggml.cuda.common.fp8MmaHardwareAvailable(x) or src0.type != ggml.types.GGML_TYPE_F8_E4M3 or (src1.type != ggml.types.GGML_TYPE_F32 and src1.type != ggml.types.GGML_TYPE_BF16) or
+        dst.type != ggml.types.GGML_TYPE_F32 or !ggml.types.ggml_is_contiguous(dst) or @rem(src0.ne[0], 16) != 0 or @rem(src0.ne[1], 16) != 0 or
         src0.nb[0] != @sizeOf(u8) or src0.nb[1] != @as(usize, @bitCast(src0.ne[0])) or src1.nb[0] != ggml.types.ggml_type_size(src1.type) or
         !ggml.cuda.common.isAligned(src0, 16) or !ggml.cuda.common.isAligned(dst, 16))
     {
@@ -80,7 +80,7 @@ pub fn mulMatFp8(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.g
     }
 
     if (weight_scale) |w| {
-        ggml.impl.assert(w.type == ggml.impl.ggml_c.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(w) and ggml.types.ggml_nelements(w) == 1, "!weight_scale || (weight_scale->type == GGML_TYPE_F32 && ggml_is_contiguous(weight_scale) && ggml_nelements(weight_scale) == 1)");
+        ggml.impl.assert(w.type == ggml.types.GGML_TYPE_F32 and ggml.types.ggml_is_contiguous(w) and ggml.types.ggml_nelements(w) == 1, "!weight_scale || (weight_scale->type == GGML_TYPE_F32 && ggml_is_contiguous(weight_scale) && ggml_nelements(weight_scale) == 1)");
     }
 
     const ne00 = src0.ne[0];
@@ -118,10 +118,10 @@ pub fn mulMatFp8(ctx: *ggml.cuda.common.Context, src0: *const ggml.impl.ggml_c.g
     const src1_fp8_ptr: ?*u8 = &src1_fp8.ptr.?[0];
     const amax_ptr: ?*f32 = &src1_amax.ptr.?[0];
     const scale_ptr: ?*f32 = &src1_scale.ptr.?[0];
-    if (src1.type == ggml.impl.ggml_c.GGML_TYPE_BF16) {
+    if (src1.type == ggml.types.GGML_TYPE_BF16) {
         quantizeSrc1(ggml.cuda.kernels.bf16, ctx, src1.data, src1_fp8_ptr, amax_ptr, scale_ptr, ne10, ne11, ne12, ne_src1, s11, s12, s13, stream);
     } else {
-        ggml.impl.assert(src1.type == ggml.impl.ggml_c.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
+        ggml.impl.assert(src1.type == ggml.types.GGML_TYPE_F32, "src1->type == GGML_TYPE_F32");
         quantizeSrc1(f32, ctx, src1.data, src1_fp8_ptr, amax_ptr, scale_ptr, ne10, ne11, ne12, ne_src1, s11, s12, s13, stream);
     }
     ggml.cuda.common.cudaCheck(ggml.cuda.common.cuda_c.cudaGetLastError(), "cudaGetLastError()", @src());

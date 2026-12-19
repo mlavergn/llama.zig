@@ -39,6 +39,7 @@ const stdlib = @import("stdlib");
 const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 // -----------------------------------------------------------------------------
 // common_params_sampling, as a task carries it
@@ -49,7 +50,7 @@ pub fn grammarValue(s: *const tools_common.params.Sampling) []const u8 {
 }
 
 /// `preserved_tokens.insert(tok)` on the `std::set` `Sampling` keeps sorted.
-pub fn preserveToken(a: std.mem.Allocator, s: *tools_common.params.Sampling, tok: llama.impl.llama_c.llama_token) common_chat.exception.Error!void {
+pub fn preserveToken(a: std.mem.Allocator, s: *tools_common.params.Sampling, tok: llama.api.types.llama_token) common_chat.exception.Error!void {
     var i: usize = 0;
     while (i < s.preserved_tokens.items.len) : (i += 1) {
         const t = s.preserved_tokens.items[i];
@@ -283,7 +284,7 @@ pub const TaskParams = struct {
     /// Ports `format_logit_bias` (server-task.cpp:19 @1579b0254), a member of `task_params`.
     ///
     /// Return: owned by `a`.
-    pub fn formatLogitBias(self: *const TaskParams, a: std.mem.Allocator, logit_bias: []const llama.impl.llama_c.llama_logit_bias) common_chat.exception.Error!json.Value {
+    pub fn formatLogitBias(self: *const TaskParams, a: std.mem.Allocator, logit_bias: []const llama.api.types.llama_logit_bias) common_chat.exception.Error!json.Value {
         _ = self;
         var data = json.Value.emptyArray();
         errdefer data.deinit(a);
@@ -674,7 +675,7 @@ pub const Task = struct {
     /// each option, exactly one of the two lists is used. The lists are the
     /// task's own (`gpa`), freed by `Task.deinit`.
     pub const Decision = struct {
-        labels: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // logits of these tokens, at the last prompt token
+        labels: std.ArrayList(llama.api.types.llama_token) = .empty, // logits of these tokens, at the last prompt token
         label_groups: std.ArrayList(i32) = .empty, // if set, number of labels per output, the output is their max
         label_pos: std.ArrayList(i32) = .empty, // if set, prompt position of each output, else the last token
         markers: std.ArrayList(i32) = .empty, // embeddings[column] at these prompt positions
@@ -886,7 +887,7 @@ pub const Task = struct {
 
         // use different sampling seed for each child
         // note: https://github.com/ggml-org/llama.cpp/pull/18700#discussion_r2675115723
-        if (copy.params.sampling.seed != llama.impl.llama_c.LLAMA_DEFAULT_SEED) {
+        if (copy.params.sampling.seed != llama.api.types.LLAMA_DEFAULT_SEED) {
             copy.params.sampling.seed +%= @as(u32, @truncate(self.child_tasks.items.len)) +% 1;
         }
 
@@ -938,12 +939,12 @@ pub const ResultPromptProgress = struct {
 pub const CompletionTokenOutput = struct {
     /// Ports `completion_token_output`'s `prob_info` (server-task.h:395 @1579b0254).
     pub const ProbInfo = struct {
-        tok: llama.impl.llama_c.llama_token = 0,
+        tok: llama.api.types.llama_token = 0,
         txt: []const u8 = "",
         prob: f32 = 0,
     };
 
-    tok: llama.impl.llama_c.llama_token = 0,
+    tok: llama.api.types.llama_token = 0,
     prob: f32 = 0,
     text_to_send: []const u8 = "",
 
@@ -1025,8 +1026,8 @@ pub const PromptCheckpoint = struct {
     // (optional) id of the task that created the checkpoint
     id_task: c_int = -1,
 
-    pos_min: llama.impl.llama_c.llama_pos = 0,
-    pos_max: llama.impl.llama_c.llama_pos = 0,
+    pos_min: llama.api.types.llama_pos = 0,
+    pos_max: llama.api.types.llama_pos = 0,
 
     data_tgt: []u8 = &.{},
     data_dft: []u8 = &.{},
@@ -1045,7 +1046,7 @@ pub const PromptCheckpoint = struct {
     }
 
     /// Ports `common_prompt_checkpoint`'s `update_pos` (common/common.cpp:2445 @1579b0254).
-    pub fn updatePos(self: *PromptCheckpoint, n_tokens: i64, pos_min: llama.impl.llama_c.llama_pos, pos_max: llama.impl.llama_c.llama_pos) void {
+    pub fn updatePos(self: *PromptCheckpoint, n_tokens: i64, pos_min: llama.api.types.llama_pos, pos_max: llama.api.types.llama_pos) void {
         self.n_tokens = n_tokens;
         self.pos_min = pos_min;
         self.pos_max = pos_max;
@@ -1066,7 +1067,7 @@ pub const PromptCheckpoint = struct {
 
     /// `common_prompt_checkpoint::update_tgt` and `update_dft`: the
     /// sequence's state into `buf`, resized to fit.
-    fn updateBuf(buf: *[]u8, a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags, comptime line: c_int) common_chat.exception.Error!void {
+    fn updateBuf(buf: *[]u8, a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, seq_id: llama.api.types.llama_seq_id, flags: llama.api.types.llama_state_seq_flags, comptime line: c_int) common_chat.exception.Error!void {
         if (ctx == null) return;
 
         const ckpt_size = llama.api.state.llama_state_seq_get_size_ext(ctx, seq_id, flags);
@@ -1075,21 +1076,21 @@ pub const PromptCheckpoint = struct {
 
         const n = llama.api.state.llama_state_seq_get_data_ext(ctx, buf.ptr, ckpt_size, seq_id, flags);
         if (n != ckpt_size) {
-            _ = llama.impl.llama_c.ggml_abort("common.cpp", line, "checkpoint size mismatch: expected %zu, got %zu\n", ckpt_size, n);
+            _ = ggml.runtime.ggml_abort("common.cpp", line, "checkpoint size mismatch: expected %zu, got %zu\n", ckpt_size, n);
         }
     }
 
     /// Ports `common_prompt_checkpoint`'s `update_tgt` (common/common.cpp:2454 @1579b0254).
-    pub fn updateTgt(self: *PromptCheckpoint, a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) common_chat.exception.Error!void {
+    pub fn updateTgt(self: *PromptCheckpoint, a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, seq_id: llama.api.types.llama_seq_id, flags: llama.api.types.llama_state_seq_flags) common_chat.exception.Error!void {
         try updateBuf(&self.data_tgt, a, ctx, seq_id, flags, 2468);
     }
 
     /// Ports `common_prompt_checkpoint`'s `update_dft` (common/common.cpp:2472 @1579b0254).
-    pub fn updateDft(self: *PromptCheckpoint, a: std.mem.Allocator, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) common_chat.exception.Error!void {
+    pub fn updateDft(self: *PromptCheckpoint, a: std.mem.Allocator, ctx: ?*llama.api.types.llama_context, seq_id: llama.api.types.llama_seq_id, flags: llama.api.types.llama_state_seq_flags) common_chat.exception.Error!void {
         try updateBuf(&self.data_dft, a, ctx, seq_id, flags, 2486);
     }
 
-    fn loadBuf(buf: []const u8, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) bool {
+    fn loadBuf(buf: []const u8, ctx: ?*llama.api.types.llama_context, seq_id: llama.api.types.llama_seq_id, flags: llama.api.types.llama_state_seq_flags) bool {
         if (ctx == null) return true;
         if (buf.len == 0) return true;
         const n = llama.api.state.llama_state_seq_set_data_ext(ctx, buf.ptr, buf.len, seq_id, flags);
@@ -1098,12 +1099,12 @@ pub const PromptCheckpoint = struct {
 
     /// Ports `common_prompt_checkpoint`'s `load_tgt` (common/common.cpp:2490 @1579b0254):
     /// false if the state could not be restored.
-    pub fn loadTgt(self: *const PromptCheckpoint, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) bool {
+    pub fn loadTgt(self: *const PromptCheckpoint, ctx: ?*llama.api.types.llama_context, seq_id: llama.api.types.llama_seq_id, flags: llama.api.types.llama_state_seq_flags) bool {
         return loadBuf(self.data_tgt, ctx, seq_id, flags);
     }
 
     /// Ports `common_prompt_checkpoint`'s `load_dft` (common/common.cpp:2506 @1579b0254).
-    pub fn loadDft(self: *const PromptCheckpoint, ctx: ?*llama.impl.llama_c.llama_context, seq_id: llama.impl.llama_c.llama_seq_id, flags: llama.impl.llama_c.llama_state_seq_flags) bool {
+    pub fn loadDft(self: *const PromptCheckpoint, ctx: ?*llama.api.types.llama_context, seq_id: llama.api.types.llama_seq_id, flags: llama.api.types.llama_state_seq_flags) bool {
         return loadBuf(self.data_dft, ctx, seq_id, flags);
     }
 

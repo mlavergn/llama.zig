@@ -36,6 +36,11 @@ const std = @import("std");
 const unicode = @import("unicode");
 const inputs = @import("inputs");
 
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
+
 extern fn ref_uni_flags(cpt: u32) u16;
 extern fn ref_uni_tolower(cpt: u32) u32;
 extern fn ref_uni_is_han(cpt: u32) c_int;

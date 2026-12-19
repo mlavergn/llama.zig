@@ -19,6 +19,7 @@ const std = @import("std");
 const llama = @import("llama");
 const stdlib = @import("stdlib");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 const T = mtmd.graph.T;
 
@@ -79,10 +80,10 @@ const Builder = struct {
     /// module has one.
     fn conv(self: *const Builder, name: []const u8, x: T, stride: c_int, pad: c_int, dil: c_int) mtmd.clip.Error!T {
         const ctx0 = self.g.ctx0;
-        var y = llama.impl.llama_c.ggml_conv_1d(ctx0, try self.tensor("{s}.weight", .{name}), x, stride, pad, dil);
+        var y = ggml.ops.ggml_conv_1d(ctx0.?, (try self.tensor("{s}.weight", .{name})).?, x.?, stride, pad, dil);
         if (self.hasTensor("{s}.bias", .{name})) {
             const b = try self.tensor("{s}.bias", .{name});
-            y = llama.impl.llama_c.ggml_add(ctx0, y, llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, mtmd.graph.ne(b, 0)));
+            y = ggml.ops.ggml_add(ctx0.?, y, ggml.ops.ggml_reshape_2d(ctx0.?, b.?, 1, mtmd.graph.ne(b, 0)));
         }
         return y;
     }
@@ -93,11 +94,11 @@ const Builder = struct {
     fn adain(self: *const Builder, name: []const u8, x: T, style: T) mtmd.clip.Error!T {
         const ctx0 = self.g.ctx0;
         const n_ch = mtmd.graph.ne(x, 1);
-        const h = llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul_mat(ctx0, try self.tensor("{s}.fc.weight", .{name}), style), try self.tensor("{s}.fc.bias", .{name}));
-        const gamma = llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_view_1d(ctx0, h, n_ch, 0), 1, n_ch);
-        const beta = llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_view_1d(ctx0, h, n_ch, @as(usize, @intCast(n_ch)) * llama.impl.llama_c.ggml_element_size(h)), 1, n_ch);
-        const xn = llama.impl.llama_c.ggml_norm(ctx0, x, 1e-5);
-        return llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_add(ctx0, xn, llama.impl.llama_c.ggml_mul(ctx0, xn, gamma)), beta);
+        const h = ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_mul_mat(ctx0.?, (try self.tensor("{s}.fc.weight", .{name})).?, style.?), (try self.tensor("{s}.fc.bias", .{name})).?);
+        const gamma = ggml.ops.ggml_reshape_2d(ctx0.?, ggml.ops.ggml_view_1d(ctx0.?, h, n_ch, 0), 1, n_ch);
+        const beta = ggml.ops.ggml_reshape_2d(ctx0.?, ggml.ops.ggml_view_1d(ctx0.?, h, n_ch, @as(usize, @intCast(n_ch)) * ggml.types.ggml_element_size(h)), 1, n_ch);
+        const xn = ggml.ops.ggml_norm(ctx0.?, x.?, 1e-5);
+        return ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_add(ctx0.?, xn, ggml.ops.ggml_mul(ctx0.?, xn, gamma)), beta);
     }
 
     /// Ports `snake` (mtmd/models/kokoro.cpp:53 @1579b0254), a member of
@@ -105,10 +106,10 @@ const Builder = struct {
     fn snake(self: *const Builder, name: []const u8, x: T) mtmd.clip.Error!T {
         const ctx0 = self.g.ctx0;
         var alpha = try self.tensor("{s}", .{name});
-        alpha = llama.impl.llama_c.ggml_reshape_2d(ctx0, alpha, 1, mtmd.graph.ne(alpha, 0));
-        var sx = llama.impl.llama_c.ggml_sin(ctx0, llama.impl.llama_c.ggml_mul(ctx0, x, alpha));
-        sx = llama.impl.llama_c.ggml_div(ctx0, llama.impl.llama_c.ggml_mul(ctx0, sx, sx), alpha);
-        return llama.impl.llama_c.ggml_add(ctx0, x, sx);
+        alpha = ggml.ops.ggml_reshape_2d(ctx0.?, alpha.?, 1, mtmd.graph.ne(alpha, 0));
+        var sx = ggml.ops.ggml_sin(ctx0.?, ggml.ops.ggml_mul(ctx0.?, x.?, alpha.?));
+        sx = ggml.ops.ggml_div(ctx0.?, ggml.ops.ggml_mul(ctx0.?, sx, sx), alpha.?);
+        return ggml.ops.ggml_add(ctx0.?, x.?, sx);
     }
 
     /// Ports `interleave` (mtmd/models/kokoro.cpp:62 @1579b0254), a member of
@@ -118,8 +119,8 @@ const Builder = struct {
         const ctx0 = self.g.ctx0;
         const n_t = mtmd.graph.ne(a, 0);
         const n_ch = mtmd.graph.ne(a, 1);
-        const ab = llama.impl.llama_c.ggml_concat(ctx0, llama.impl.llama_c.ggml_reshape_3d(ctx0, llama.impl.llama_c.ggml_cont(ctx0, a), 1, n_t, n_ch), llama.impl.llama_c.ggml_reshape_3d(ctx0, llama.impl.llama_c.ggml_cont(ctx0, b), 1, n_t, n_ch), 0);
-        return llama.impl.llama_c.ggml_reshape_2d(ctx0, llama.impl.llama_c.ggml_cont(ctx0, ab), 2 * n_t, n_ch);
+        const ab = ggml.ops.ggml_concat(ctx0.?, ggml.ops.ggml_reshape_3d(ctx0.?, ggml.ops.ggml_cont(ctx0.?, a.?), 1, n_t, n_ch), ggml.ops.ggml_reshape_3d(ctx0.?, ggml.ops.ggml_cont(ctx0.?, b.?), 1, n_t, n_ch), 0);
+        return ggml.ops.ggml_reshape_2d(ctx0.?, ggml.ops.ggml_cont(ctx0.?, ab), 2 * n_t, n_ch);
     }
 
     /// Ports `adain_resblk` (mtmd/models/kokoro.cpp:70 @1579b0254), a member of
@@ -131,33 +132,33 @@ const Builder = struct {
         var nb: [256]u8 = undefined;
 
         var r = try self.adain(try cat(&nb, name, ".norm1"), x, style);
-        r = llama.impl.llama_c.ggml_leaky_relu(ctx0, r, 0.2, false);
+        r = ggml.ops.ggml_leaky_relu(ctx0.?, r.?, 0.2, false);
         if (upsample) {
             // depthwise ConvTranspose1d(kernel 3, stride 2, padding 1, output_padding 1), weight stored as [C, 3]:
             // y[2i] = w1 x[i], y[2i+1] = w2 x[i] + w0 x[i+1]
             const w = try self.tensor("{s}.pool.weight", .{name});
             const b = try self.tensor("{s}.pool.bias", .{name});
             const tap = struct {
-                fn f(c: ?*llama.impl.llama_c.ggml_context, wt: T, nc: i64, k: usize) T {
-                    return llama.impl.llama_c.ggml_reshape_2d(c, llama.impl.llama_c.ggml_view_1d(c, wt, nc, k * @as(usize, @intCast(nc)) * llama.impl.llama_c.ggml_element_size(wt)), 1, nc);
+                fn f(c: ?*ggml.types.ggml_context, wt: T, nc: i64, k: usize) T {
+                    return ggml.ops.ggml_reshape_2d(c.?, ggml.ops.ggml_view_1d(c.?, wt.?, nc, k * @as(usize, @intCast(nc)) * ggml.types.ggml_element_size(wt.?)), 1, nc);
                 }
             }.f;
-            var next = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, r, n_t - 1, n_ch, mtmd.graph.nb(r, 1), llama.impl.llama_c.ggml_element_size(r)));
-            next = llama.impl.llama_c.ggml_pad(ctx0, next, 1, 0, 0, 0);
-            const even = llama.impl.llama_c.ggml_mul(ctx0, r, tap(ctx0, w, n_ch, 1));
-            const odd = llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul(ctx0, r, tap(ctx0, w, n_ch, 2)), llama.impl.llama_c.ggml_mul(ctx0, next, tap(ctx0, w, n_ch, 0)));
-            r = llama.impl.llama_c.ggml_add(ctx0, self.interleave(even, odd), llama.impl.llama_c.ggml_reshape_2d(ctx0, b, 1, n_ch));
+            var next = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, r.?, n_t - 1, n_ch, mtmd.graph.nb(r, 1), ggml.types.ggml_element_size(r.?)));
+            next = ggml.ops.ggml_pad(ctx0.?, next, 1, 0, 0, 0);
+            const even = ggml.ops.ggml_mul(ctx0.?, r.?, tap(ctx0, w, n_ch, 1).?);
+            const odd = ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_mul(ctx0.?, r.?, tap(ctx0, w, n_ch, 2).?), ggml.ops.ggml_mul(ctx0.?, next, tap(ctx0, w, n_ch, 0).?));
+            r = ggml.ops.ggml_add(ctx0.?, self.interleave(even, odd).?, ggml.ops.ggml_reshape_2d(ctx0.?, b.?, 1, n_ch));
         }
         r = try self.conv(try cat(&nb, name, ".conv1"), r, 1, 1, 1);
         r = try self.adain(try cat(&nb, name, ".norm2"), r, style);
-        r = llama.impl.llama_c.ggml_leaky_relu(ctx0, r, 0.2, false);
+        r = ggml.ops.ggml_leaky_relu(ctx0.?, r.?, 0.2, false);
         r = try self.conv(try cat(&nb, name, ".conv2"), r, 1, 1, 1);
 
         var sc = if (upsample) self.interleave(x, x) else x;
         if (self.hasTensor("{s}.conv1x1.weight", .{name})) {
             sc = try self.conv(try cat(&nb, name, ".conv1x1"), sc, 1, 0, 1);
         }
-        return llama.impl.llama_c.ggml_scale(ctx0, llama.impl.llama_c.ggml_add(ctx0, r, sc), @as(f32, @floatCast(std.math.sqrt1_2)));
+        return ggml.ops.ggml_scale(ctx0.?, ggml.ops.ggml_add(ctx0.?, r.?, sc.?), @as(f32, @floatCast(std.math.sqrt1_2)));
     }
 
     /// Ports `gen_resblock` (mtmd/models/kokoro.cpp:102 @1579b0254), a member of
@@ -176,46 +177,46 @@ const Builder = struct {
             xt = try self.adain(try catN(&nb, name, ".adain2.", j), xt, style);
             xt = try self.snake(try catN(&nb, name, ".alpha2.", j), xt);
             xt = try self.conv(try catN(&nb, name, ".convs2.", j), xt, 1, @divTrunc(k - 1, 2), 1);
-            x = llama.impl.llama_c.ggml_add(ctx0, xt, x);
+            x = ggml.ops.ggml_add(ctx0.?, xt.?, x.?);
         }
         return x;
     }
 
     /// Ports `input` (mtmd/models/kokoro.cpp:118 @1579b0254), a member of `mtmd_graph_kokoro`.
-    fn input(self: *const Builder, name: [*:0]const u8, typ: llama.impl.llama_c.ggml_type, ne0: i64, ne1: i64) T {
-        const t = llama.impl.llama_c.ggml_new_tensor_2d(self.g.ctx0, typ, ne0, ne1);
-        _ = llama.impl.llama_c.ggml_set_name(t, name);
-        llama.impl.llama_c.ggml_set_input(t);
+    fn input(self: *const Builder, name: [*:0]const u8, typ: ggml.types.ggml_type, ne0: i64, ne1: i64) T {
+        const t = ggml.context.ggml_new_tensor_2d(self.g.ctx0.?, typ, ne0, ne1);
+        _ = ggml.context.ggml_set_name(t, name);
+        ggml.ops.ggml_set_input(t);
         return t;
     }
 
     /// Ports `output` (mtmd/models/kokoro.cpp:125 @1579b0254), a member of `mtmd_graph_kokoro`.
-    fn output(self: *const Builder, name: [*:0]const u8, t: T) ?*llama.impl.llama_c.ggml_cgraph {
-        _ = llama.impl.llama_c.ggml_set_name(t, name);
-        llama.impl.llama_c.ggml_set_output(t);
-        llama.impl.llama_c.ggml_build_forward_expand(self.g.gf, t);
+    fn output(self: *const Builder, name: [*:0]const u8, t: T) ?*ggml.types.ggml_cgraph {
+        _ = ggml.context.ggml_set_name(t.?, name);
+        ggml.ops.ggml_set_output(t.?);
+        ggml.graph.ggml_build_forward_expand(self.g.gf.?, t.?);
         return self.g.gf;
     }
 
     /// Ports `build_text` (mtmd/models/kokoro.cpp:133 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: tokens -> text encoder CNN output `[C, n_tok]`.
-    fn buildText(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+    fn buildText(self: *const Builder) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
         const ctx0 = self.g.ctx0;
-        var tokens = self.input("inp_tokens", llama.impl.llama_c.GGML_TYPE_I32, self.n_tok, 1);
-        tokens = llama.impl.llama_c.ggml_reshape_1d(ctx0, tokens, self.n_tok);
+        var tokens = self.input("inp_tokens", ggml.types.GGML_TYPE_I32, self.n_tok, 1);
+        tokens = ggml.ops.ggml_reshape_1d(ctx0.?, tokens.?, self.n_tok);
 
-        var x = llama.impl.llama_c.ggml_get_rows(ctx0, try self.tensor("a.gen.text.embedding.weight", .{}), tokens); // [C, T]
+        var x = ggml.ops.ggml_get_rows(ctx0.?, (try self.tensor("a.gen.text.embedding.weight", .{})).?, tokens.?); // [C, T]
         var i: usize = 0;
         while (self.hasTensor("a.gen.text.cnn.{d}.0.weight", .{i})) : (i += 1) {
             var qb: [128]u8 = undefined;
             const q = std.fmt.bufPrint(&qb, "a.gen.text.cnn.{d}", .{i}) catch unreachable;
             var nb: [256]u8 = undefined;
             const k: c_int = @intCast(mtmd.graph.ne(try self.tensor("{s}.0.weight", .{q}), 0));
-            x = try self.conv(try cat(&nb, q, ".0"), llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x)), 1, @divTrunc(k - 1, 2), 1);
+            x = (try self.conv(try cat(&nb, q, ".0"), ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, x)), 1, @divTrunc(k - 1, 2), 1)).?;
             // LayerNorm over the channels
-            x = llama.impl.llama_c.ggml_norm(ctx0, llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x)), 1e-5);
-            x = llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_mul(ctx0, x, try self.tensor("{s}.1.gamma", .{q})), try self.tensor("{s}.1.beta", .{q}));
-            x = llama.impl.llama_c.ggml_leaky_relu(ctx0, x, 0.2, false);
+            x = ggml.ops.ggml_norm(ctx0.?, ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, x)), 1e-5);
+            x = ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_mul(ctx0.?, x, (try self.tensor("{s}.1.gamma", .{q})).?), (try self.tensor("{s}.1.beta", .{q})).?);
+            x = ggml.ops.ggml_leaky_relu(ctx0.?, x, 0.2, false);
         }
         return self.output("out_text", x);
     }
@@ -223,25 +224,25 @@ const Builder = struct {
     /// Ports `build_f0n` (mtmd/models/kokoro.cpp:152 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: shared LSTM output `[C, n_frames]` -> F0 and
     /// energy curves, 2 steps per frame.
-    fn buildF0n(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+    fn buildF0n(self: *const Builder) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
         const ctx0 = self.g.ctx0;
-        const inp = self.input("inp_x", llama.impl.llama_c.GGML_TYPE_F32, n_hidden, self.n_frames);
-        var style = self.input("inp_style", llama.impl.llama_c.GGML_TYPE_F32, n_style, 1);
-        style = llama.impl.llama_c.ggml_reshape_1d(ctx0, style, n_style);
-        const x = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, inp));
+        const inp = self.input("inp_x", ggml.types.GGML_TYPE_F32, n_hidden, self.n_frames);
+        var style = self.input("inp_style", ggml.types.GGML_TYPE_F32, n_style, 1);
+        style = ggml.ops.ggml_reshape_1d(ctx0.?, style.?, n_style);
+        const x = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, inp.?));
 
         for ([_][]const u8{ "F0", "N" }) |curve| {
             var cur = x;
             for (0..3) |i| {
                 var qb: [128]u8 = undefined;
                 const q = std.fmt.bufPrint(&qb, "a.gen.pred.{s}.{d}", .{ curve, i }) catch unreachable;
-                cur = try self.adainResblk(q, cur, style, self.hasTensor("{s}.pool.weight", .{q}));
+                cur = (try self.adainResblk(q, cur, style, self.hasTensor("{s}.pool.weight", .{q}))).?;
             }
             var pb: [128]u8 = undefined;
-            cur = try self.conv(std.fmt.bufPrint(&pb, "a.gen.pred.{s}_proj", .{curve}) catch unreachable, cur, 1, 0, 1);
-            _ = llama.impl.llama_c.ggml_set_name(cur, if (curve[0] == 'F') "out_f0" else "out_n");
-            llama.impl.llama_c.ggml_set_output(cur);
-            llama.impl.llama_c.ggml_build_forward_expand(self.g.gf, cur);
+            cur = (try self.conv(std.fmt.bufPrint(&pb, "a.gen.pred.{s}_proj", .{curve}) catch unreachable, cur, 1, 0, 1)).?;
+            _ = ggml.context.ggml_set_name(cur, if (curve[0] == 'F') "out_f0" else "out_n");
+            ggml.ops.ggml_set_output(cur);
+            ggml.graph.ggml_build_forward_expand(self.g.gf.?, cur);
         }
         return self.g.gf;
     }
@@ -249,31 +250,31 @@ const Builder = struct {
     /// Ports `build_dec` (mtmd/models/kokoro.cpp:174 @1579b0254), a member of
     /// `mtmd_graph_kokoro`: aligned text features, F0, energy and the source
     /// STFT -> conv_post output `[n_fft + 2, n_har]`.
-    fn buildDec(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+    fn buildDec(self: *const Builder) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
         const ctx0 = self.g.ctx0;
         const p = "a.gen.dec.";
-        var asr = self.input("inp_asr", llama.impl.llama_c.GGML_TYPE_F32, n_hidden, self.n_frames);
-        var f0 = self.input("inp_f0", llama.impl.llama_c.GGML_TYPE_F32, 2 * @as(i64, self.n_frames), 1);
-        var en = self.input("inp_n", llama.impl.llama_c.GGML_TYPE_F32, 2 * @as(i64, self.n_frames), 1);
-        var har = self.input("inp_har", llama.impl.llama_c.GGML_TYPE_F32, n_fft + 2, self.n_har);
-        var style = self.input("inp_style", llama.impl.llama_c.GGML_TYPE_F32, n_style, 1);
-        style = llama.impl.llama_c.ggml_reshape_1d(ctx0, style, n_style);
-        asr = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, asr));
-        har = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, har));
+        var asr = self.input("inp_asr", ggml.types.GGML_TYPE_F32, n_hidden, self.n_frames);
+        var f0 = self.input("inp_f0", ggml.types.GGML_TYPE_F32, 2 * @as(i64, self.n_frames), 1);
+        var en = self.input("inp_n", ggml.types.GGML_TYPE_F32, 2 * @as(i64, self.n_frames), 1);
+        var har = self.input("inp_har", ggml.types.GGML_TYPE_F32, n_fft + 2, self.n_har);
+        var style = self.input("inp_style", ggml.types.GGML_TYPE_F32, n_style, 1);
+        style = ggml.ops.ggml_reshape_1d(ctx0.?, style.?, n_style);
+        asr = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, asr.?));
+        har = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, har.?));
 
         f0 = try self.conv(p ++ "F0_conv", f0, 2, 1, 1);
         en = try self.conv(p ++ "N_conv", en, 2, 1, 1);
 
-        var x = llama.impl.llama_c.ggml_concat(ctx0, llama.impl.llama_c.ggml_concat(ctx0, asr, f0, 1), en, 1);
-        x = try self.adainResblk(p ++ "encode", x, style, false);
+        var x = ggml.ops.ggml_concat(ctx0.?, ggml.ops.ggml_concat(ctx0.?, asr.?, f0.?, 1), en.?, 1);
+        x = (try self.adainResblk(p ++ "encode", x, style, false)).?;
 
         const asr_res = try self.conv(p ++ "asr_res.0", asr, 1, 0, 1);
         var i: usize = 0;
         while (self.hasTensor(p ++ "decode.{d}.conv1.weight", .{i})) : (i += 1) {
             var qb: [128]u8 = undefined;
             const q = std.fmt.bufPrint(&qb, p ++ "decode.{d}", .{i}) catch unreachable;
-            x = llama.impl.llama_c.ggml_concat(ctx0, llama.impl.llama_c.ggml_concat(ctx0, llama.impl.llama_c.ggml_concat(ctx0, x, asr_res, 1), f0, 1), en, 1);
-            x = try self.adainResblk(q, x, style, self.hasTensor("{s}.pool.weight", .{q}));
+            x = ggml.ops.ggml_concat(ctx0.?, ggml.ops.ggml_concat(ctx0.?, ggml.ops.ggml_concat(ctx0.?, x, asr_res.?, 1), f0.?, 1), en.?, 1);
+            x = (try self.adainResblk(q, x, style, self.hasTensor("{s}.pool.weight", .{q}))).?;
         }
 
         const g = p ++ "generator.";
@@ -286,7 +287,7 @@ const Builder = struct {
             const stride: c_int = @intCast(@divTrunc(mtmd.graph.ne(up_w, 0), 2));
             const trim: c_int = @divTrunc(stride, 2);
 
-            x = llama.impl.llama_c.ggml_leaky_relu(ctx0, x, 0.1, false);
+            x = ggml.ops.ggml_leaky_relu(ctx0.?, x, 0.1, false);
 
             // the source STFT is brought to the rate of this stage
             const src_w = try self.tensor(g ++ "noise_convs.{d}.weight", .{iu});
@@ -296,33 +297,33 @@ const Builder = struct {
             var src = try self.conv(std.fmt.bufPrint(&sb, g ++ "noise_convs.{d}", .{iu}) catch unreachable, har, src_s, if (src_k > 1) @divTrunc(src_s + 1, 2) else 0, 1);
             src = try self.genResblock(std.fmt.bufPrint(&sb, g ++ "noise_res.{d}", .{iu}) catch unreachable, src, style);
 
-            x = llama.impl.llama_c.ggml_conv_transpose_1d(ctx0, up_w, x, stride, 0, 1);
-            x = llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_view_2d(ctx0, x, mtmd.graph.ne(x, 0) - 2 * trim, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), @as(usize, @intCast(trim)) * llama.impl.llama_c.ggml_element_size(x)));
-            x = llama.impl.llama_c.ggml_add(ctx0, x, llama.impl.llama_c.ggml_reshape_2d(ctx0, up_b, 1, mtmd.graph.ne(up_b, 0)));
+            x = ggml.ops.ggml_conv_transpose_1d(ctx0.?, up_w.?, x, stride, 0, 1);
+            x = ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_view_2d(ctx0.?, x, mtmd.graph.ne(x, 0) - 2 * trim, mtmd.graph.ne(x, 1), mtmd.graph.nb(x, 1), @as(usize, @intCast(trim)) * ggml.types.ggml_element_size(x)));
+            x = ggml.ops.ggml_add(ctx0.?, x, ggml.ops.ggml_reshape_2d(ctx0.?, up_b.?, 1, mtmd.graph.ne(up_b, 0)));
             if (iu == n_ups - 1) {
-                x = llama.impl.llama_c.ggml_pad_reflect_1d(ctx0, x, 1, 0);
+                x = ggml.ops.ggml_pad_reflect_1d(ctx0.?, x, 1, 0);
             }
-            x = llama.impl.llama_c.ggml_add(ctx0, x, src);
+            x = ggml.ops.ggml_add(ctx0.?, x, src.?);
 
             var acc: T = null;
             for (0..3) |j| {
                 const r = try self.genResblock(std.fmt.bufPrint(&sb, g ++ "resblocks.{d}", .{iu * 3 + j}) catch unreachable, x, style);
-                acc = if (acc != null) llama.impl.llama_c.ggml_add(ctx0, acc, r) else r;
+                acc = if (acc != null) ggml.ops.ggml_add(ctx0.?, acc.?, r.?) else r;
             }
-            x = llama.impl.llama_c.ggml_scale(ctx0, acc, 1.0 / 3.0);
+            x = ggml.ops.ggml_scale(ctx0.?, acc.?, 1.0 / 3.0);
         }
-        x = llama.impl.llama_c.ggml_leaky_relu(ctx0, x, 0.01, false);
-        x = try self.conv(g ++ "conv_post", x, 1, 3, 1);
-        return self.output("out_spec", llama.impl.llama_c.ggml_cont(ctx0, llama.impl.llama_c.ggml_transpose(ctx0, x)));
+        x = ggml.ops.ggml_leaky_relu(ctx0.?, x, 0.01, false);
+        x = (try self.conv(g ++ "conv_post", x, 1, 3, 1)).?;
+        return self.output("out_spec", ggml.ops.ggml_cont(ctx0.?, ggml.ops.ggml_transpose(ctx0.?, x)));
     }
 
     /// Ports `build` (mtmd/models/kokoro.cpp:240 @1579b0254), a member of `mtmd_graph_kokoro`.
-    fn build(self: *const Builder) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+    fn build(self: *const Builder) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
         return switch (self.stage) {
             .text => self.buildText(),
             .f0n => self.buildF0n(),
             .dec => self.buildDec(),
-            _ => llama.impl.llama_c.ggml_abort("kokoro.cpp", 246, "invalid kokoro stage"),
+            _ => ggml.runtime.ggml_abort("kokoro.cpp", 246, "invalid kokoro stage"),
         };
     }
 };
@@ -341,7 +342,7 @@ fn catN(buf: []u8, a: []const u8, b: []const u8, j: usize) mtmd.clip.Error![]con
 /// (mtmd-graph.cpp:1144 @1579b0254) and the builder's build(): without a
 /// stage (warmup), a short decoder graph, 2 frames, 600 samples each, one
 /// STFT row per 5 samples.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     const io: ?*const mtmd.clip.KokoroIo = if (params) |p| p.kokoro else null;
     const b: Builder = if (io) |x|
         .{ .g = g, .stage = @fromBackingInt(@intCast(x.stage)), .n_tok = x.n_tok, .n_frames = x.n_frames, .n_har = x.n_har }
@@ -822,7 +823,7 @@ pub fn setInputs(st: *const mtmd.clip.EncodeState) void {
 /// The kokoro outputs of mtmd_subcontext::encode, its
 /// `PROJECTOR_TYPE_KOKORO` branch (mtmd-subcontext.cpp:2622 @1579b0254):
 /// each stage's tensors read into the io's buffers.
-pub fn readOutputs(params: *const mtmd.clip.EncodeParams, gf: ?*llama.impl.llama_c.ggml_cgraph) mtmd.clip.Error!void {
+pub fn readOutputs(params: *const mtmd.clip.EncodeParams, gf: ?*ggml.types.ggml_cgraph) mtmd.clip.Error!void {
     const io = params.kokoro.?;
     switch (@as(Stage, @fromBackingInt(@intCast(io.stage)))) {
         .text => try readOut(gf, "out_text", io.out0),
@@ -836,11 +837,11 @@ pub fn readOutputs(params: *const mtmd.clip.EncodeParams, gf: ?*llama.impl.llama
 }
 
 /// The `read` lambda of the kokoro outputs (mtmd-subcontext.cpp:2624 @1579b0254).
-fn readOut(gf: ?*llama.impl.llama_c.ggml_cgraph, name: [*:0]const u8, out: ?*std.ArrayList(f32)) mtmd.clip.Error!void {
-    const t = llama.impl.llama_c.ggml_graph_get_tensor(gf, name);
+fn readOut(gf: ?*ggml.types.ggml_cgraph, name: [*:0]const u8, out: ?*std.ArrayList(f32)) mtmd.clip.Error!void {
+    const t = ggml.graph.ggml_graph_get_tensor(gf.?, name);
     mtmd.impl.ggmlAssert(t != null and out != null, "mtmd-subcontext.cpp", 2626, "t != nullptr && out != nullptr");
-    try out.?.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
-    llama.impl.llama_c.ggml_backend_tensor_get(t, out.?.items.ptr, 0, llama.impl.llama_c.ggml_nbytes(t));
+    try out.?.resize(std.heap.c_allocator, @intCast(ggml.types.ggml_nelements(t.?)));
+    ggml.backend.ggml_backend_tensor_get(t, out.?.items.ptr, 0, ggml.types.ggml_nbytes(t.?));
 }
 
 // -----------------------------------------------------------------------------

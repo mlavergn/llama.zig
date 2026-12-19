@@ -29,13 +29,14 @@
 //! # `llama-ext.h`
 //!
 //! The extraction and multi-token-prediction calls are C++-linkage in
-//! upstream and not in `tools_h`; `ext` reaches the port's own functions of
+//! upstream, not `llama.h`'s; `ext` reaches the port's own functions of
 //! those names through libllama's module.
 
 const std = @import("std");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
+const ggml = @import("ggml");
 
 fn assertC(ok: bool, comptime line: c_int, comptime expr: [*:0]const u8) void {
     mod.ggml.ggmlAssert(ok, "speculative.cpp", line, expr);
@@ -50,40 +51,40 @@ fn oom() noreturn {
 pub const ext = struct {
     const api = llama.api;
 
-    pub fn setEmbeddingsNextn(ctx: ?*llama.impl.llama_c.llama_context, value: bool, masked: bool) void {
+    pub fn setEmbeddingsNextn(ctx: ?*llama.api.types.llama_context, value: bool, masked: bool) void {
         api.context.llama_set_embeddings_nextn(@ptrCast(ctx), value, masked);
     }
-    pub fn setNextnLayerOffset(ctx: ?*llama.impl.llama_c.llama_context, offset: i32) void {
+    pub fn setNextnLayerOffset(ctx: ?*llama.api.types.llama_context, offset: i32) void {
         api.context.llama_set_nextn_layer_offset(@ptrCast(ctx), offset);
     }
-    pub fn getEmbeddingsNextn(ctx: ?*llama.impl.llama_c.llama_context) ?[*]f32 {
+    pub fn getEmbeddingsNextn(ctx: ?*llama.api.types.llama_context) ?[*]f32 {
         return api.context.llama_get_embeddings_nextn(@ptrCast(ctx));
     }
-    pub fn getEmbeddingsNextnIth(ctx: ?*llama.impl.llama_c.llama_context, i: i32) ?[*]f32 {
+    pub fn getEmbeddingsNextnIth(ctx: ?*llama.api.types.llama_context, i: i32) ?[*]f32 {
         return api.context.llama_get_embeddings_nextn_ith(@ptrCast(ctx), i);
     }
-    pub fn setEmbeddingsLayerInp(ctx: ?*llama.impl.llama_c.llama_context, lid: u32, value: bool) void {
+    pub fn setEmbeddingsLayerInp(ctx: ?*llama.api.types.llama_context, lid: u32, value: bool) void {
         api.context.llama_set_embeddings_layer_inp(@ptrCast(ctx), lid, value);
     }
-    pub fn getEmbeddingsLayerInp(ctx: ?*llama.impl.llama_c.llama_context, lid: u32) ?[*]f32 {
+    pub fn getEmbeddingsLayerInp(ctx: ?*llama.api.types.llama_context, lid: u32) ?[*]f32 {
         return api.context.llama_get_embeddings_layer_inp(@ptrCast(ctx), lid);
     }
-    pub fn modelTargetLayerIds(model: ?*const llama.impl.llama_c.llama_model) [*c]const i32 {
+    pub fn modelTargetLayerIds(model: ?*const llama.api.types.llama_model) [*c]const i32 {
         return api.model.llama_model_target_layer_ids(@ptrCast(model));
     }
-    pub fn modelTargetLayerIdsN(model: ?*const llama.impl.llama_c.llama_model) u32 {
+    pub fn modelTargetLayerIdsN(model: ?*const llama.api.types.llama_model) u32 {
         return api.model.llama_model_target_layer_ids_n(@ptrCast(model));
     }
-    pub fn modelDflashSelectorTopK(model: ?*const llama.impl.llama_c.llama_model) i32 {
+    pub fn modelDflashSelectorTopK(model: ?*const llama.api.types.llama_model) i32 {
         return api.model.llama_model_dflash_selector_top_k(@ptrCast(model));
     }
-    pub fn getCtxOther(ctx: ?*llama.impl.llama_c.llama_context) ?*llama.impl.llama_c.llama_context {
+    pub fn getCtxOther(ctx: ?*llama.api.types.llama_context) ?*llama.api.types.llama_context {
         return @ptrCast(api.context.llama_get_ctx_other(@ptrCast(ctx)));
     }
-    pub fn setEmbeddingsLayerInpDev(ctx: ?*llama.impl.llama_c.llama_context, value: bool) void {
+    pub fn setEmbeddingsLayerInpDev(ctx: ?*llama.api.types.llama_context, value: bool) void {
         api.context.llama_set_embeddings_layer_inp_dev(@ptrCast(ctx), value);
     }
-    pub fn supportsEmbdRow(ctx: ?*llama.impl.llama_c.llama_context) bool {
+    pub fn supportsEmbdRow(ctx: ?*llama.api.types.llama_context) bool {
         return api.context.llama_supports_embd_row(@ptrCast(ctx));
     }
 };
@@ -160,12 +161,12 @@ fn findType(name: []const u8) ?mod.params.SpeculativeType {
 /// @1579b0254): the named devices, or `default`.
 ///
 /// Return: the text, NUL-terminated, `c_allocator`'s.
-pub fn devicesStr(devices: []const llama.impl.llama_c.ggml_backend_dev_t) [:0]u8 {
+pub fn devicesStr(devices: []const ggml.backend.ggml_backend_dev_t) [:0]u8 {
     var result: std.ArrayList(u8) = .empty;
     for (devices) |d| {
         if (d == null) continue;
         if (result.items.len != 0) result.appendSlice(std.heap.c_allocator, ", ") catch oom();
-        result.appendSlice(std.heap.c_allocator, std.mem.span(llama.impl.llama_c.ggml_backend_dev_name(d))) catch oom();
+        result.appendSlice(std.heap.c_allocator, std.mem.span(ggml.backend.ggml_backend_dev_name(d))) catch oom();
     }
     if (result.items.len == 0) result.appendSlice(std.heap.c_allocator, "default") catch oom();
     return result.toOwnedSliceSentinel(std.heap.c_allocator, 0) catch oom();
@@ -174,7 +175,7 @@ pub fn devicesStr(devices: []const llama.impl.llama_c.ggml_backend_dev_t) [:0]u8
 /// Ports `common_speculative_are_compatible` (speculative.cpp:108
 /// @1579b0254), exported from `speculative.h` since v0.6.0: the draft's vocabulary must be the target's, give or take
 /// `SPEC_VOCAB_MAX_SIZE_DIFFERENCE` tokens at the end.
-pub fn areCompatible(model_tgt: ?*const llama.impl.llama_c.llama_model, model_dft: ?*const llama.impl.llama_c.llama_model) bool {
+pub fn areCompatible(model_tgt: ?*const llama.api.types.llama_model, model_dft: ?*const llama.api.types.llama_model) bool {
     const func = "common_speculative_are_compatible";
     const max_size_difference = 128; // SPEC_VOCAB_MAX_SIZE_DIFFERENCE
     const check_start_token_id = 5; // SPEC_VOCAB_CHECK_START_TOKEN_ID
@@ -249,7 +250,7 @@ pub fn areCompatible(model_tgt: ?*const llama.impl.llama_c.llama_model, model_df
 
 /// Candidate distributions, one per drafted token: the C++'s
 /// `std::vector<std::vector<llama_token_data>>`, over `std.heap.c_allocator`.
-pub const Candidates = std.ArrayList(std.ArrayList(llama.impl.llama_c.llama_token_data));
+pub const Candidates = std.ArrayList(std.ArrayList(llama.api.types.llama_token_data));
 
 /// Frees the inner lists of `q` past `n`, then shrinks it to `n` -- the
 /// C++'s `resize` down, or `clear` at 0.
@@ -285,21 +286,21 @@ pub const DraftParams = struct {
     // can be used to constraint the max draft based on the remaining context size
     n_max: i32 = -1,
 
-    pos0: llama.impl.llama_c.llama_pos = 0,
-    id_last: llama.impl.llama_c.llama_token = 0,
+    pos0: llama.api.types.llama_pos = 0,
+    id_last: llama.api.types.llama_token = 0,
 
     // TODO: remove in the future by keeping track of the prompt from the _begin() call and the consecutive accept calls
-    prompt: []const llama.impl.llama_c.llama_token = &.{},
+    prompt: []const llama.api.types.llama_token = &.{},
 
     // the generated draft from the last _draft() call
-    result: ?*std.ArrayList(llama.impl.llama_c.llama_token) = null,
+    result: ?*std.ArrayList(llama.api.types.llama_token) = null,
 
     // candidate distribution per drafted token; set it to make draft-simple, draft-mtp and draft-dflash2 sample
     result_q: ?*Candidates = null,
 
     // the target's temp and seed, read only when the drafter samples probabilistically
     temp: f32 = 1.0,
-    seed: u32 = llama.impl.llama_c.LLAMA_DEFAULT_SEED,
+    seed: u32 = llama.api.types.LLAMA_DEFAULT_SEED,
 };
 
 /// Ports `common_speculative_impl` (speculative.cpp:179 @1579b0254): what
@@ -331,12 +332,12 @@ pub const Base = struct {
 /// `common_time_meas` (common/common.cpp:70 @1579b0254): the start, or -1
 /// when disabled.
 fn timeStart(disable: bool) i64 {
-    return if (disable) -1 else llama.impl.llama_c.ggml_time_us();
+    return if (disable) -1 else ggml.runtime.ggml_time_us();
 }
 
 /// The `common_time_meas` destructor (common/common.cpp:72 @1579b0254).
 fn timeEnd(t_start_us: i64, t_acc: *i64) void {
-    if (t_start_us >= 0) t_acc.* += llama.impl.llama_c.ggml_time_us() - t_start_us;
+    if (t_start_us >= 0) t_acc.* += ggml.runtime.ggml_time_us() - t_start_us;
 }
 
 // -----------------------------------------------------------------------------
@@ -364,7 +365,7 @@ pub const NgramSimple = struct {
     fn deinit(_: *NgramSimple) void {}
 
     /// Ports `begin` (speculative.cpp:2476 @1579b0254): nothing to do.
-    fn begin(_: *NgramSimple, _: *Base, _: llama.impl.llama_c.llama_seq_id, _: []const llama.impl.llama_c.llama_token) void {}
+    fn begin(_: *NgramSimple, _: *Base, _: llama.api.types.llama_seq_id, _: []const llama.api.types.llama_token) void {}
 
     /// Ports `process` (speculative.cpp:2480 @1579b0254): nothing to do.
     fn process(_: *NgramSimple, _: *Base, _: *const mod.common.Batch) bool {
@@ -384,7 +385,7 @@ pub const NgramSimple = struct {
     }
 
     /// Ports `accept` (speculative.cpp:2498 @1579b0254): nothing to do.
-    fn accept(_: *NgramSimple, _: *Base, _: llama.impl.llama_c.llama_seq_id, _: u16, _: bool) void {}
+    fn accept(_: *NgramSimple, _: *Base, _: llama.api.types.llama_seq_id, _: u16, _: bool) void {}
 };
 
 /// Ports `common_speculative_impl_ngram_map_k` (speculative.cpp:2503
@@ -411,8 +412,8 @@ pub const NgramMapK = struct {
     }
 
     /// Ports `begin` (speculative.cpp:2522 @1579b0254).
-    fn begin(self: *NgramMapK, base: *Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
-        assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(base.n_seq)), 2523, "seq_id < (llama_seq_id) n_seq");
+    fn begin(self: *NgramMapK, base: *Base, seq_id: llama.api.types.llama_seq_id, prompt: []const llama.api.types.llama_token) void {
+        assertC(seq_id < @as(llama.api.types.llama_seq_id, @intCast(base.n_seq)), 2523, "seq_id < (llama_seq_id) n_seq");
 
         mod.ngram_map.begin(&self.config[@intCast(seq_id)], prompt);
     }
@@ -432,8 +433,8 @@ pub const NgramMapK = struct {
     }
 
     /// Ports `accept` (speculative.cpp:2546 @1579b0254).
-    fn accept(self: *NgramMapK, _: *Base, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, is_other: bool) void {
-        assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(self.config.len)), 2547, "(seq_id < (llama_seq_id) config.size())");
+    fn accept(self: *NgramMapK, _: *Base, seq_id: llama.api.types.llama_seq_id, n_accepted: u16, is_other: bool) void {
+        assertC(seq_id < @as(llama.api.types.llama_seq_id, @intCast(self.config.len)), 2547, "(seq_id < (llama_seq_id) config.size())");
 
         if (is_other) return;
 
@@ -496,7 +497,7 @@ pub const NgramMod = struct {
 
     /// Ports `begin` (speculative.cpp:2602 @1579b0254): the prompt's
     /// n-grams into the table, which resets past a quarter full.
-    fn begin(self: *NgramMod, _: *Base, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
+    fn begin(self: *NgramMod, _: *Base, seq_id: llama.api.types.llama_seq_id, prompt: []const llama.api.types.llama_token) void {
         const sinfo = &self.sinfos[@intCast(seq_id)];
 
         sinfo.i_last = 0;
@@ -591,7 +592,7 @@ pub const NgramMod = struct {
 
     /// Ports `accept` (speculative.cpp:2704 @1579b0254): five rounds in a
     /// row under a quarter accepted reset the table.
-    fn accept(self: *NgramMod, _: *Base, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, is_other: bool) void {
+    fn accept(self: *NgramMod, _: *Base, seq_id: llama.api.types.llama_seq_id, n_accepted: u16, is_other: bool) void {
         if (is_other) return;
 
         const sinfo = &self.sinfos[@intCast(seq_id)];
@@ -664,7 +665,7 @@ pub const NgramCache = struct {
             var loaded = mod.ngram_cache.load(std.heap.c_allocator, path) catch |e| switch (e) {
                 error.OpenFailed => {
                     spcErr(func, "failed to open static lookup cache: %s\n", .{path.ptr});
-                    _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 2774, "Couldn't read static lookup cache");
+                    _ = ggml.runtime.ggml_abort("speculative.cpp", 2774, "Couldn't read static lookup cache");
                     unreachable;
                 },
                 error.OutOfMemory => oom(),
@@ -698,7 +699,7 @@ pub const NgramCache = struct {
                         spcWrn(func, "dynamic lookup cache file does not exist: %s, starting with empty cache\n", .{path.ptr});
                     } else {
                         spcErr(func, "failed to open dynamic lookup cache: %s\n", .{path.ptr});
-                        _ = llama.impl.llama_c.ggml_abort("speculative.cpp", 2794, "Couldn't read dynamic lookup cache");
+                        _ = ggml.runtime.ggml_abort("speculative.cpp", 2794, "Couldn't read dynamic lookup cache");
                         unreachable;
                     }
                 },
@@ -734,7 +735,7 @@ pub const NgramCache = struct {
     }
 
     /// Ports `begin` (speculative.cpp:2814 @1579b0254).
-    fn begin(self: *NgramCache, _: *Base, seq_id: llama.impl.llama_c.llama_seq_id, _: []const llama.impl.llama_c.llama_token) void {
+    fn begin(self: *NgramCache, _: *Base, seq_id: llama.api.types.llama_seq_id, _: []const llama.api.types.llama_token) void {
         self.sinfos[@intCast(seq_id)].cache_size = 0;
     }
 
@@ -746,7 +747,7 @@ pub const NgramCache = struct {
 
         const prompt = dparams.prompt;
 
-        var inp: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var inp: std.ArrayList(llama.api.types.llama_token) = .empty;
         defer inp.deinit(std.heap.c_allocator);
         inp.ensureTotalCapacity(std.heap.c_allocator, prompt.len + 1) catch oom();
         inp.appendSliceAssumeCapacity(prompt);
@@ -784,7 +785,7 @@ pub const NgramCache = struct {
     }
 
     /// Ports `accept` (speculative.cpp:2875 @1579b0254): nothing to do.
-    fn accept(_: *NgramCache, _: *Base, _: llama.impl.llama_c.llama_seq_id, _: u16, _: bool) void {}
+    fn accept(_: *NgramCache, _: *Base, _: llama.api.types.llama_seq_id, _: u16, _: bool) void {}
 };
 
 // -----------------------------------------------------------------------------
@@ -815,7 +816,7 @@ pub const Impl = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    fn begin(self: *Impl, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
+    fn begin(self: *Impl, seq_id: llama.api.types.llama_seq_id, prompt: []const llama.api.types.llama_token) void {
         switch (self.kind) {
             inline else => |*k| k.begin(&self.base, seq_id, prompt),
         }
@@ -833,7 +834,7 @@ pub const Impl = struct {
         }
     }
 
-    fn accept(self: *Impl, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16, is_other: bool) void {
+    fn accept(self: *Impl, seq_id: llama.api.types.llama_seq_id, n_accepted: u16, is_other: bool) void {
         switch (self.kind) {
             inline else => |*k| k.accept(&self.base, seq_id, n_accepted, is_other),
         }
@@ -841,7 +842,7 @@ pub const Impl = struct {
 
     /// `get_state` (speculative.cpp:216 @1579b0254): only EAGLE3 and MTP
     /// have one.
-    fn getState(self: *Impl, seq_id: llama.impl.llama_c.llama_seq_id, data: *std.ArrayList(u8)) bool {
+    fn getState(self: *Impl, seq_id: llama.api.types.llama_seq_id, data: *std.ArrayList(u8)) bool {
         return switch (self.kind) {
             .eagle3 => |*k| k.getState(&self.base, seq_id, data),
             .mtp => |*k| k.getState(&self.base, seq_id, data),
@@ -850,7 +851,7 @@ pub const Impl = struct {
     }
 
     /// `set_state` (speculative.cpp:217 @1579b0254).
-    fn setState(self: *Impl, seq_id: llama.impl.llama_c.llama_seq_id, data: []const u8) void {
+    fn setState(self: *Impl, seq_id: llama.api.types.llama_seq_id, data: []const u8) void {
         switch (self.kind) {
             .eagle3 => |*k| k.setState(&self.base, seq_id, data),
             .mtp => |*k| k.setState(&self.base, seq_id, data),
@@ -978,21 +979,21 @@ pub fn typeFromName(name: []const u8) mod.params.SpeculativeType {
 ///
 /// Return: the types, the allocator's; empty when unknown.
 pub fn typesFromGguf(a: std.mem.Allocator, path: [:0]const u8) ![]mod.params.SpeculativeType {
-    const gguf_ctx = llama.impl.llama_c.gguf_init_from_file(path.ptr, .{ .no_alloc = true, .ctx = null }) orelse return a.alloc(mod.params.SpeculativeType, 0);
-    defer llama.impl.llama_c.gguf_free(gguf_ctx);
+    const gguf_ctx = ggml.gguf.gguf_init_from_file(path.ptr, .{ .no_alloc = true, .ctx = null }) orelse return a.alloc(mod.params.SpeculativeType, 0);
+    defer ggml.gguf.gguf_free(gguf_ctx);
 
-    const arch_id = llama.impl.llama_c.gguf_find_key(gguf_ctx, "general.architecture");
-    if (arch_id < 0 or llama.impl.llama_c.gguf_get_kv_type(gguf_ctx, arch_id) != llama.impl.llama_c.GGUF_TYPE_STRING) return a.alloc(mod.params.SpeculativeType, 0);
+    const arch_id = ggml.gguf.gguf_find_key(gguf_ctx, "general.architecture");
+    if (arch_id < 0 or ggml.gguf.gguf_get_kv_type(gguf_ctx, arch_id) != ggml.gguf.GGUF_TYPE_STRING) return a.alloc(mod.params.SpeculativeType, 0);
 
-    const arch = std.mem.span(llama.impl.llama_c.gguf_get_val_str(gguf_ctx, arch_id));
+    const arch = std.mem.span(ggml.gguf.gguf_get_val_str(gguf_ctx, arch_id));
     if (!std.mem.eql(u8, arch, "dflash")) {
         const key = try std.fmt.allocPrintSentinel(a, "{s}.block_count", .{arch}, 0);
         defer a.free(key);
-        const block_count = llama.impl.llama_c.gguf_get_val_u32(gguf_ctx, llama.impl.llama_c.gguf_find_key(gguf_ctx, key.ptr));
+        const block_count = ggml.gguf.gguf_get_val_u32(gguf_ctx, ggml.gguf.gguf_find_key(gguf_ctx, key.ptr));
 
         const name = try std.fmt.allocPrintSentinel(a, "blk.{d}.nextn.eh_proj.weight", .{block_count -% 1}, 0);
         defer a.free(name);
-        if (llama.impl.llama_c.gguf_find_tensor(gguf_ctx, name.ptr) >= 0) return a.dupe(mod.params.SpeculativeType, &.{.draft_mtp});
+        if (ggml.gguf.gguf_find_tensor(gguf_ctx, name.ptr) >= 0) return a.dupe(mod.params.SpeculativeType, &.{.draft_mtp});
 
         return a.alloc(mod.params.SpeculativeType, 0);
     }
@@ -1139,7 +1140,7 @@ pub fn baseParamsToSpeculative(params: *const mod.params.Params) mod.params.Para
     var result = params.*;
 
     result.embedding = false;
-    result.pooling_type = llama.impl.llama_c.LLAMA_POOLING_TYPE_UNSPECIFIED;
+    result.pooling_type = llama.api.types.LLAMA_POOLING_TYPE_UNSPECIFIED;
 
     if (has_draft) {
         // default to global devices value
@@ -1154,7 +1155,7 @@ pub fn baseParamsToSpeculative(params: *const mod.params.Params) mod.params.Para
         for (params_spec.devices.items) |d| {
             if (d != null) n_devs += 1;
         }
-        if (n_devs == 1) result.split_mode = llama.impl.llama_c.LLAMA_SPLIT_MODE_LAYER;
+        if (n_devs == 1) result.split_mode = llama.api.types.LLAMA_SPLIT_MODE_LAYER;
 
         if (params_spec.cpuparams.n_threads > 0) {
             result.cpuparams.n_threads = params_spec.cpuparams.n_threads;
@@ -1196,13 +1197,13 @@ pub fn baseParamsToSpeculative(params: *const mod.params.Params) mod.params.Para
 /// the draft model and context, owned. The context frees first, as the
 /// C++'s member order decides.
 pub const InitResult = struct {
-    model_: ?*llama.impl.llama_c.llama_model = null,
-    context_: ?*llama.impl.llama_c.llama_context = null,
+    model_: ?*llama.api.types.llama_model = null,
+    context_: ?*llama.api.types.llama_context = null,
 
     /// Ports `common_speculative_init_result` (speculative.cpp:3233
     /// @1579b0254), the constructor: a draft model and its context, or an
     /// MTP context over the target model.
-    pub fn init(params: *mod.params.Params, model_tgt: ?*llama.impl.llama_c.llama_model, ctx_tgt: ?*llama.impl.llama_c.llama_context) !InitResult {
+    pub fn init(params: *mod.params.Params, model_tgt: ?*llama.api.types.llama_model, ctx_tgt: ?*llama.api.types.llama_context) !InitResult {
         const func: [*:0]const u8 = "common_speculative_init_result";
         var self: InitResult = .{};
         const has_draft = params.speculative.hasDft();
@@ -1214,7 +1215,7 @@ pub const InitResult = struct {
         const mparams = mod.common.modelParamsToLlama(params);
         var cparams = mod.common.contextParamsToLlama(params);
 
-        if (spec_mtp) cparams.ctx_type = llama.impl.llama_c.LLAMA_CONTEXT_TYPE_MTP;
+        if (spec_mtp) cparams.ctx_type = llama.api.types.LLAMA_CONTEXT_TYPE_MTP;
 
         // the draft context holds as many tokens per sequence as the target context
         cparams.n_ctx = llama.api.context.llama_n_ctx(ctx_tgt);
@@ -1271,20 +1272,20 @@ pub const InitResult = struct {
 
     /// Ports `model` (speculative.cpp:3295 @1579b0254), a member of
     /// `common_speculative_init_result`.
-    pub fn model(self: *const InitResult) ?*llama.impl.llama_c.llama_model {
+    pub fn model(self: *const InitResult) ?*llama.api.types.llama_model {
         return self.model_;
     }
 
     /// Ports `context` (speculative.cpp:3299 @1579b0254), a member of
     /// `common_speculative_init_result`.
-    pub fn context(self: *const InitResult) ?*llama.impl.llama_c.llama_context {
+    pub fn context(self: *const InitResult) ?*llama.api.types.llama_context {
         return self.context_;
     }
 };
 
 /// Ports `common_speculative_init_from_params` (speculative.cpp:3303
 /// @1579b0254).
-pub fn initFromParams(params: *mod.params.Params, model_tgt: ?*llama.impl.llama_c.llama_model, ctx_tgt: ?*llama.impl.llama_c.llama_context) !InitResult {
+pub fn initFromParams(params: *mod.params.Params, model_tgt: ?*llama.api.types.llama_model, ctx_tgt: ?*llama.api.types.llama_context) !InitResult {
     return InitResult.init(params, model_tgt, ctx_tgt);
 }
 
@@ -1385,10 +1386,10 @@ pub fn init(params: *mod.params.Speculative, n_seq: u32) InitError!?*Speculative
             },
             .draft_dflash, .draft_dspark, .draft_dflash2, .draft_lilicorr => {
                 const type_model: mod.params.SpeculativeType = switch (llama.api.model.llama_model_dflash_variant(@ptrCast(llama.api.context.llama_get_model(params.draft.ctx_dft)))) {
-                    llama.impl.llama_c.LLAMA_DFLASH_VARIANT_DFLASH => .draft_dflash,
-                    llama.impl.llama_c.LLAMA_DFLASH_VARIANT_DFLASH2 => .draft_dflash2,
-                    llama.impl.llama_c.LLAMA_DFLASH_VARIANT_DSPARK => .draft_dspark,
-                    llama.impl.llama_c.LLAMA_DFLASH_VARIANT_LILICORR => .draft_lilicorr,
+                    llama.api.types.LLAMA_DFLASH_VARIANT_DFLASH => .draft_dflash,
+                    llama.api.types.LLAMA_DFLASH_VARIANT_DFLASH2 => .draft_dflash2,
+                    llama.api.types.LLAMA_DFLASH_VARIANT_DSPARK => .draft_dspark,
+                    llama.api.types.LLAMA_DFLASH_VARIANT_LILICORR => .draft_lilicorr,
                     else => .none,
                 };
                 if (type_model == .none) {
@@ -1511,16 +1512,16 @@ pub fn free(spec: ?*Speculative) void {
 
 /// Ports `common_speculative_get_draft_params` (speculative.cpp:3529
 /// @1579b0254): the slot a caller fills before `draft`.
-pub fn getDraftParams(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id) *DraftParams {
+pub fn getDraftParams(spec: ?*Speculative, seq_id: llama.api.types.llama_seq_id) *DraftParams {
     assertC(spec != null, 3532, "spec");
-    assertC(seq_id < @as(llama.impl.llama_c.llama_seq_id, @intCast(spec.?.dparams.len)), 3533, "seq_id < (llama_seq_id) spec->dparams.size()");
+    assertC(seq_id < @as(llama.api.types.llama_seq_id, @intCast(spec.?.dparams.len)), 3533, "seq_id < (llama_seq_id) spec->dparams.size()");
 
     return &spec.?.dparams[@intCast(seq_id)];
 }
 
 /// Ports `common_speculative_begin` (speculative.cpp:3538 @1579b0254):
 /// optionally called once at the start of a generation.
-pub fn begin(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id, prompt: []const llama.impl.llama_c.llama_token) void {
+pub fn begin(spec: ?*Speculative, seq_id: llama.api.types.llama_seq_id, prompt: []const llama.api.types.llama_token) void {
     const s = spec orelse return;
 
     for (s.impls) |impl| {
@@ -1621,7 +1622,7 @@ pub fn draft(spec: ?*Speculative) void {
 
 /// Ports `common_speculative_accept` (speculative.cpp:3654 @1579b0254):
 /// `n_accepted` tokens of the last draft were accepted by the target.
-pub fn accept(spec: *Speculative, seq_id: llama.impl.llama_c.llama_seq_id, n_accepted: u16) void {
+pub fn accept(spec: *Speculative, seq_id: llama.api.types.llama_seq_id, n_accepted: u16) void {
     const impl = spec.impl_last[@intCast(seq_id)] orelse {
         assertC(n_accepted == 0, 3658, "n_accepted == 0");
         return;
@@ -1658,7 +1659,7 @@ pub fn accept(spec: *Speculative, seq_id: llama.impl.llama_c.llama_seq_id, n_acc
 /// the first drafter's per-sequence state, if any has one.
 ///
 /// Return: whether `data` was filled; grown with `c_allocator`.
-pub fn getState(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id, data: *std.ArrayList(u8)) bool {
+pub fn getState(spec: ?*Speculative, seq_id: llama.api.types.llama_seq_id, data: *std.ArrayList(u8)) bool {
     const s = spec orelse return false;
 
     for (s.impls) |impl| {
@@ -1669,7 +1670,7 @@ pub fn getState(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id, da
 }
 
 /// Ports `common_speculative_set_state` (speculative.cpp:3705 @1579b0254).
-pub fn setState(spec: ?*Speculative, seq_id: llama.impl.llama_c.llama_seq_id, data: []const u8) void {
+pub fn setState(spec: ?*Speculative, seq_id: llama.api.types.llama_seq_id, data: []const u8) void {
     const s = spec orelse return;
 
     for (s.impls) |impl| impl.setState(seq_id, data);

@@ -8,9 +8,10 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `build` (pixtral.cpp:3 @1579b0254), a member of `mtmd_graph_pixtral`.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
@@ -18,13 +19,13 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     const n_merge = hparams.n_merge;
 
     // 2D input positions
-    const pos_h = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, g.n_patches);
-    _ = llama.impl.llama_c.ggml_set_name(pos_h, "pos_h");
-    llama.impl.llama_c.ggml_set_input(pos_h);
+    const pos_h = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, g.n_patches);
+    _ = ggml.context.ggml_set_name(pos_h, "pos_h");
+    ggml.ops.ggml_set_input(pos_h);
 
-    const pos_w = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, g.n_patches);
-    _ = llama.impl.llama_c.ggml_set_name(pos_w, "pos_w");
-    llama.impl.llama_c.ggml_set_input(pos_w);
+    const pos_w = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, g.n_patches);
+    _ = ggml.context.ggml_set_name(pos_w, "pos_w");
+    ggml.ops.ggml_set_input(pos_w);
 
     var rope: mtmd.models.kimivl.Rope2d = .{ .pos_a = pos_h, .pos_b = pos_w, .freq_base = hparams.rope_theta, .interleave_freq = true };
 
@@ -35,20 +36,20 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     if (model.mm_patch_merger_w != null) {
         mtmd.impl.ggmlAssert(hparams.n_merge > 0, "pixtral.cpp", 30, "hparams.n_merge > 0");
 
-        cur = llama.impl.llama_c.ggml_mul(ctx0, llama.impl.llama_c.ggml_rms_norm(ctx0, cur, g.eps), model.mm_input_norm_w);
+        cur = ggml.ops.ggml_mul(ctx0.?, ggml.ops.ggml_rms_norm(ctx0.?, cur.?, g.eps), model.mm_input_norm_w.?);
 
         // reshape image tokens to 2D grid
-        cur = llama.impl.llama_c.ggml_reshape_3d(ctx0, cur, g.n_embd, g.n_patches_x, g.n_patches_y);
-        cur = llama.impl.llama_c.ggml_permute(ctx0, cur, 2, 0, 1, 3); // [x, y, n_embd]
-        cur = llama.impl.llama_c.ggml_cont(ctx0, cur);
+        cur = ggml.ops.ggml_reshape_3d(ctx0.?, cur.?, g.n_embd, g.n_patches_x, g.n_patches_y);
+        cur = ggml.ops.ggml_permute(ctx0.?, cur.?, 2, 0, 1, 3); // [x, y, n_embd]
+        cur = ggml.ops.ggml_cont(ctx0.?, cur.?);
 
         // torch.nn.functional.unfold is just an im2col under the hood
         // we just need a dummy kernel to make it work
-        const kernel = llama.impl.llama_c.ggml_view_3d(ctx0, cur, n_merge, n_merge, mtmd.graph.ne(cur, 2), 0, 0, 0);
-        cur = llama.impl.llama_c.ggml_im2col(ctx0, kernel, cur, n_merge, n_merge, 0, 0, 1, 1, true, inp.?.type);
+        const kernel = ggml.ops.ggml_view_3d(ctx0.?, cur.?, n_merge, n_merge, mtmd.graph.ne(cur, 2), 0, 0, 0);
+        cur = ggml.ops.ggml_im2col(ctx0.?, kernel, cur.?, n_merge, n_merge, 0, 0, 1, 1, true, inp.?.type);
 
         // project to n_embd
-        cur = llama.impl.llama_c.ggml_reshape_2d(ctx0, cur, mtmd.graph.ne(cur, 0), mtmd.graph.ne(cur, 1) * mtmd.graph.ne(cur, 2));
+        cur = ggml.ops.ggml_reshape_2d(ctx0.?, cur.?, mtmd.graph.ne(cur, 0), mtmd.graph.ne(cur, 1) * mtmd.graph.ne(cur, 2));
         cur = g.buildMm(model.mm_patch_merger_w, cur);
     }
 
@@ -65,16 +66,16 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
         const n_embd_text: c_int = @intCast(mtmd.graph.ne(cur, 0));
         const n_tokens_output = p_total + p_y - 1; // one [IMG_BREAK] per row, except the last row
 
-        var tmp = llama.impl.llama_c.ggml_reshape_3d(ctx0, cur, n_embd_text, p_x, p_y);
-        var tok = llama.impl.llama_c.ggml_new_tensor_3d(ctx0, tmp.*.type, n_embd_text, 1, p_y);
-        tok = llama.impl.llama_c.ggml_scale(ctx0, tok, 0.0); // clear the tensor
-        tok = llama.impl.llama_c.ggml_add(ctx0, tok, model.token_embd_img_break);
-        tmp = llama.impl.llama_c.ggml_concat(ctx0, tmp, tok, 1);
-        cur = llama.impl.llama_c.ggml_view_2d(ctx0, tmp, n_embd_text, n_tokens_output, llama.impl.llama_c.ggml_row_size(tmp.*.type, n_embd_text), 0);
+        var tmp = ggml.ops.ggml_reshape_3d(ctx0.?, cur.?, n_embd_text, p_x, p_y);
+        var tok = ggml.context.ggml_new_tensor_3d(ctx0.?, tmp.*.type, n_embd_text, 1, p_y);
+        tok = ggml.ops.ggml_scale(ctx0.?, tok, 0.0); // clear the tensor
+        tok = ggml.ops.ggml_add(ctx0.?, tok, model.token_embd_img_break.?);
+        tmp = ggml.ops.ggml_concat(ctx0.?, tmp, tok, 1);
+        cur = ggml.ops.ggml_view_2d(ctx0.?, tmp, n_embd_text, n_tokens_output, ggml.types.ggml_row_size(tmp.*.type, n_embd_text), 0);
     }
 
     // build the graph
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, cur);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, cur.?);
     return g.gf;
 }
 

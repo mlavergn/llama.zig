@@ -267,7 +267,7 @@ pub const Template = struct {
     /// none, which is normal for a base (non-instruct) model.
     pub fn fromModel(
         allocator: std.mem.Allocator,
-        model: *llama.impl.llama_c.llama_model,
+        model: *llama.api.types.llama_model,
         name: ?[:0]const u8,
     ) !Self {
         const raw = llama.api.model.llama_model_chat_template(model, if (name) |n| n.ptr else null) orelse

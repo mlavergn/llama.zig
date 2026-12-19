@@ -17,6 +17,7 @@ const json = @import("json");
 const common_chat = @import("common_chat");
 const tools_common = @import("tools_common");
 const server_data = @import("server_data");
+const ggml = @import("ggml");
 
 comptime {
     // libllama and libmtmd, compiled in: their exports are what `c.llama_*`
@@ -80,7 +81,7 @@ fn fnv(p: []const u8) u64 {
     return h;
 }
 
-fn toksStr(t: []const llama.impl.llama_c.llama_token) ![]u8 {
+fn toksStr(t: []const llama.api.types.llama_token) ![]u8 {
     var s: std.ArrayList(u8) = .empty;
     try s.append(ra(), '[');
     for (t, 0..) |x, i| {
@@ -108,22 +109,22 @@ fn unhex(hex: []const u8) ![]u8 {
 }
 
 // the loaded models
-var vocab_models: std.ArrayList(*llama.impl.llama_c.llama_model) = .empty;
-var text_model: ?*llama.impl.llama_c.llama_model = null;
-var text_ctx: ?*llama.impl.llama_c.llama_context = null;
+var vocab_models: std.ArrayList(*llama.api.types.llama_model) = .empty;
+var text_model: ?*llama.api.types.llama_model = null;
+var text_ctx: ?*llama.api.types.llama_context = null;
 var mctx: ?*mtmd.mtmd.Context = null;
 var params_base: tools_common.params.Params = undefined;
 var base_arena: std.heap.ArenaAllocator = undefined;
 var init_opt: mtmd.helper.InitOpt = undefined;
 
-fn vocabAt(j: *const json.Value) !?*const llama.impl.llama_c.llama_vocab {
+fn vocabAt(j: *const json.Value) !?*const llama.api.types.llama_vocab {
     const i = try j.value("v", usize, 0);
     if (i >= vocab_models.items.len) return error.JsonError;
     return llama.api.model.llama_model_get_vocab(vocab_models.items[i]);
 }
 
-fn eogBias(vocab: ?*const llama.impl.llama_c.llama_vocab) ![]llama.impl.llama_c.llama_logit_bias {
-    var res: std.ArrayList(llama.impl.llama_c.llama_logit_bias) = .empty;
+fn eogBias(vocab: ?*const llama.api.types.llama_vocab) ![]llama.api.types.llama_logit_bias {
+    var res: std.ArrayList(llama.api.types.llama_logit_bias) = .empty;
     const n = llama.api.vocab.llama_vocab_n_tokens(vocab);
     var i: c_int = 0;
     while (i < n) : (i += 1) {
@@ -198,14 +199,14 @@ fn probsOf(a: std.mem.Allocator, j: *const json.Value) ![]server_data.task.Compl
     while (it.next()) |e| {
         const p = e.value;
         var o: server_data.task.CompletionTokenOutput = .{};
-        o.tok = try p.value("tok", llama.impl.llama_c.llama_token, 0);
+        o.tok = try p.value("tok", llama.api.types.llama_token, 0);
         o.prob = try p.value("prob", f32, 0.0);
         o.text_to_send = try a.dupe(u8, try p.value("text", []const u8, ""));
         var ps: std.ArrayList(server_data.task.CompletionTokenOutput.ProbInfo) = .empty;
         var qv = try member(a, p, "probs", json.Value.emptyArray());
         var qit = qv.items();
         while (qit.next()) |q| {
-            try ps.append(a, .{ .tok = try q.value.value("tok", llama.impl.llama_c.llama_token, 0), .txt = try a.dupe(u8, try q.value.value("txt", []const u8, "")), .prob = try q.value.value("prob", f32, 0.0) });
+            try ps.append(a, .{ .tok = try q.value.value("tok", llama.api.types.llama_token, 0), .txt = try a.dupe(u8, try q.value.value("txt", []const u8, "")), .prob = try q.value.value("prob", f32, 0.0) });
         }
         o.probs = ps.items;
         try res.append(a, o);
@@ -213,8 +214,8 @@ fn probsOf(a: std.mem.Allocator, j: *const json.Value) ![]server_data.task.Compl
     return res.items;
 }
 
-fn tokensOf(a: std.mem.Allocator, j: *const json.Value, key: []const u8) ![]const llama.impl.llama_c.llama_token {
-    return if (j.contains(key)) (try j.at(key)).getSlice(a, llama.impl.llama_c.llama_token) else &.{};
+fn tokensOf(a: std.mem.Allocator, j: *const json.Value, key: []const u8) ![]const llama.api.types.llama_token {
+    return if (j.contains(key)) (try j.at(key)).getSlice(a, llama.api.types.llama_token) else &.{};
 }
 
 fn stringsOf(a: std.mem.Allocator, j: *const json.Value, key: []const u8) ![]const []const u8 {
@@ -530,7 +531,7 @@ fn showTokens(label: []const u8, t: *const server_data.tokens.ServerTokens) !voi
     try str(label, s);
 }
 
-fn delimTok(vocab: ?*const llama.impl.llama_c.llama_vocab, a: std.mem.Allocator, text: []const u8) anyerror!std.ArrayList(i32) {
+fn delimTok(vocab: ?*const llama.api.types.llama_vocab, a: std.mem.Allocator, text: []const u8) anyerror!std.ArrayList(i32) {
     return .fromOwnedSlice(try server_data.common.tokenize(a, vocab, text, false, true));
 }
 
@@ -566,21 +567,21 @@ fn tokensOp(a: *server_data.tokens.ServerTokens, op: *json.Value) !void {
         const s = try a.serialize(gpa);
         defer gpa.free(s);
         try linef("serialized {d} {d}", .{ s.len, fnv(s) });
-        const packed_toks = try ra().alloc(llama.impl.llama_c.llama_token, s.len / 4);
+        const packed_toks = try ra().alloc(llama.api.types.llama_token, s.len / 4);
         @memcpy(std.mem.sliceAsBytes(packed_toks), s);
         try guarded(restored("restored", packed_toks, true));
         try guarded(restored("restored_nomtmd", packed_toks, false));
         if (op.size() > 1) {
             // a corrupted copy: truncated to n tokens, one token overwritten
-            var bad = try ra().dupe(llama.impl.llama_c.llama_token, packed_toks);
+            var bad = try ra().dupe(llama.api.types.llama_token, packed_toks);
             const n = try (try op.atIndex(1)).get(usize);
             if (n < bad.len) bad = bad[0..n] else if (n > bad.len) {
-                const grown = try ra().alloc(llama.impl.llama_c.llama_token, n);
+                const grown = try ra().alloc(llama.api.types.llama_token, n);
                 @memset(grown, 0);
                 @memcpy(grown[0..bad.len], bad);
                 bad = grown;
             }
-            if (op.size() > 3 and try (try op.atIndex(2)).get(usize) < bad.len) bad[try (try op.atIndex(2)).get(usize)] = try (try op.atIndex(3)).get(llama.impl.llama_c.llama_token);
+            if (op.size() > 3 and try (try op.atIndex(2)).get(usize) < bad.len) bad[try (try op.atIndex(2)).get(usize)] = try (try op.atIndex(3)).get(llama.api.types.llama_token);
             try guarded(restored("restored_bad", bad, a.has_mtmd));
         }
     } else if (std.mem.eql(u8, o, "clone")) {
@@ -588,7 +589,7 @@ fn tokensOp(a: *server_data.tokens.ServerTokens, op: *json.Value) !void {
         defer b.deinit();
         try showTokens("clone", &b);
     } else if (std.mem.eql(u8, o, "prefix")) {
-        const other = try (try op.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token);
+        const other = try (try op.atIndex(1)).getSlice(ra(), llama.api.types.llama_token);
         var b = try server_data.tokens.ServerTokens.fromTokens(gpa, other, a.has_mtmd);
         defer b.deinit();
         try linef("prefix {d}", .{try a.getCommonPrefix(&b)});
@@ -602,7 +603,7 @@ fn tokensOp(a: *server_data.tokens.ServerTokens, op: *json.Value) !void {
         var b = try a.clone();
         defer b.deinit();
         try b.keepFirst(@min(try (try op.atIndex(1)).get(usize), b.size()));
-        try b.pushBackToken(try (try op.atIndex(2)).get(llama.impl.llama_c.llama_token));
+        try b.pushBackToken(try (try op.atIndex(2)).get(llama.api.types.llama_token));
         try linef("prefix_edit {d} {d}", .{ try a.getCommonPrefix(&b), try b.getCommonPrefix(a) });
     } else if (std.mem.eql(u8, o, "next_media")) {
         const res = a.findNextMediaChunk(try (try op.atIndex(1)).get(usize));
@@ -631,13 +632,13 @@ fn tokensOp(a: *server_data.tokens.ServerTokens, op: *json.Value) !void {
     } else if (std.mem.eql(u8, o, "push_token")) {
         var b = try a.clone();
         defer b.deinit();
-        try b.pushBackToken(try (try op.atIndex(1)).get(llama.impl.llama_c.llama_token));
+        try b.pushBackToken(try (try op.atIndex(1)).get(llama.api.types.llama_token));
         try showTokens("pushed_token", &b);
     } else if (std.mem.eql(u8, o, "set_token")) {
         var b = try a.clone();
         defer b.deinit();
         if (b.size() > 0 and !b.has_mtmd) {
-            b.setToken(@min(try (try op.atIndex(1)).get(c_int), @as(c_int, @intCast(b.size())) - 1), try (try op.atIndex(2)).get(llama.impl.llama_c.llama_token));
+            b.setToken(@min(try (try op.atIndex(1)).get(c_int), @as(c_int, @intCast(b.size())) - 1), try (try op.atIndex(2)).get(llama.api.types.llama_token));
         }
         try showTokens("set", &b);
     } else if (std.mem.eql(u8, o, "find_chunk")) {
@@ -646,14 +647,14 @@ fn tokensOp(a: *server_data.tokens.ServerTokens, op: *json.Value) !void {
     } else if (std.mem.eql(u8, o, "insert")) {
         var b = try a.clone();
         defer b.deinit();
-        try b.insert(try (try op.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token));
+        try b.insert(try (try op.atIndex(1)).getSlice(ra(), llama.api.types.llama_token));
         try showTokens("inserted", &b);
     } else {
         return error.BadOp;
     }
 }
 
-fn restored(label: []const u8, packed_toks: []const llama.impl.llama_c.llama_token, has_mtmd: bool) !void {
+fn restored(label: []const u8, packed_toks: []const llama.api.types.llama_token, has_mtmd: bool) !void {
     var t = try server_data.tokens.ServerTokens.deserialize(gpa, packed_toks, has_mtmd);
     defer t.deinit();
     try showTokens(label, &t);
@@ -1024,7 +1025,7 @@ fn opM(j: *json.Value) !void {
 }
 
 fn opST(j: *json.Value) !void {
-    var t = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try j.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false);
+    var t = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try j.at("tokens")).getSlice(ra(), llama.api.types.llama_token), false);
     defer t.deinit();
     try showTokens("st", &t);
     if (j.contains("ops")) try tokensOps(&t, try j.at("ops"));
@@ -1083,7 +1084,7 @@ fn opK(j: *json.Value) !void {
 }
 
 fn opI(j: *json.Value) !void {
-    const prompt = if (j.contains("prompt")) try (try j.at("prompt")).getSlice(ra(), llama.impl.llama_c.llama_token) else &[_]llama.impl.llama_c.llama_token{};
+    const prompt = if (j.contains("prompt")) try (try j.at("prompt")).getSlice(ra(), llama.api.types.llama_token) else &[_]llama.api.types.llama_token{};
     const toks = try server_data.tokens.formatPromptInfill(gpa, try vocabAt(j), try j.at("prefix"), try j.at("suffix"), try j.at("extra"), try j.value("n_batch", c_int, 512), try j.value("n_predict", c_int, -1), try j.value("n_ctx", c_int, 4096), try j.value("spm", bool, false), prompt);
     defer gpa.free(toks);
     try line(try std.mem.concat(ra(), u8, &.{ "infill ", try toksStr(toks) }));
@@ -1115,7 +1116,7 @@ fn opG(j: *json.Value) !void {
     var batch = tools_common.common.Batch.init(gpa, text_ctx);
     defer batch.deinit();
     for (toks, 0..) |t, i| _ = batch.add(t, @intCast(i), 0, true);
-    if (llama.api.context.llama_process(text_ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return common_chat.exception.throw(error.RuntimeError, "decode failed", .{});
+    if (llama.api.context.llama_process(text_ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return common_chat.exception.throw(error.RuntimeError, "decode failed", .{});
     var it = (try j.at("n_top")).items();
     while (it.next()) |nt| {
         const idx = try j.value("idx", c_int, -1);
@@ -1136,13 +1137,13 @@ fn opG(j: *json.Value) !void {
     }
     // the prompt's own tokens: the fixture vocabulary throws out_of_range on some others
     for (toks) |t| try fmtTok(t);
-    try fmtTok(llama.impl.llama_c.LLAMA_TOKEN_NULL);
+    try fmtTok(llama.api.types.LLAMA_TOKEN_NULL);
     const s = try server_data.common.tokensToStrCtx(gpa, text_ctx, toks);
     defer gpa.free(s);
     try str("tokens_to_str", s);
 }
 
-fn fmtTok(t: llama.impl.llama_c.llama_token) !void {
+fn fmtTok(t: llama.api.types.llama_token) !void {
     const s = try server_data.common.tokensToOutputFormattedString(gpa, text_ctx, t);
     defer gpa.free(s);
     try str("fmt", s);
@@ -1162,7 +1163,7 @@ fn opPC(j: *json.Value) !void {
 fn pcOp(cache: *server_data.slot_sched.PromptCache, cur: *server_data.slot_sched.ServerPrompt, o: *json.Value) !void {
     const k = try (try o.atIndex(0)).get([]const u8);
     if (std.mem.eql(u8, k, "alloc")) {
-        var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+        var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.api.types.llama_token), false) };
         defer p.deinit();
         if (o.size() > 4) {
             var sit = (try o.atIndex(4)).items();
@@ -1188,11 +1189,11 @@ fn pcOp(cache: *server_data.slot_sched.PromptCache, cur: *server_data.slot_sched
         try line("update");
     } else if (std.mem.eql(u8, k, "cur")) {
         cur.deinit();
-        cur.* = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+        cur.* = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.api.types.llama_token), false) };
         if (o.size() > 2) try cur.setLora(try loraOf(try o.atIndex(2)));
         try line("cur");
     } else if (std.mem.eql(u8, k, "load")) {
-        var nt = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.impl.llama_c.llama_token), false);
+        var nt = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try o.atIndex(1)).getSlice(ra(), llama.api.types.llama_token), false);
         defer nt.deinit();
         const lora_new: []const tools_common.params.LoraInfo = if (o.size() > 2) try loraOf(try o.atIndex(2)) else &.{};
         const ok = try cache.load(cur, &nt, lora_new, text_ctx, null, 0);
@@ -1218,7 +1219,7 @@ fn loraOf(j: *json.Value) ![]const tools_common.params.LoraInfo {
 
 /// `server_prompt::get_reuse` over a prompt of text tokens and its checkpoints.
 fn opGR(j: *json.Value) !void {
-    var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try j.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+    var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try j.at("tokens")).getSlice(ra(), llama.api.types.llama_token), false) };
     defer p.deinit();
     var cit = (try j.at("ckpts")).items();
     while (cit.next()) |c| {
@@ -1250,7 +1251,7 @@ fn opSS(j: *json.Value) !void {
     defer task.deinit(gpa);
     task.id = 7;
     task.id_slot = try tj.value("id_slot", c_int, -1);
-    task.tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try tj.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false);
+    task.tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try tj.at("tokens")).getSlice(ra(), llama.api.types.llama_token), false);
 
     const sj = try j.at("slots");
     const prompts = try ra().alloc(server_data.slot_sched.ServerPrompt, sj.size());
@@ -1259,7 +1260,7 @@ fn opSS(j: *json.Value) !void {
     const slots = try ra().alloc(server_data.slot_sched.SlotInfo, sj.size());
     for (prompts, slots, 0..) |*p, *info, i| {
         const s = try sj.atIndex(i);
-        p.* = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try s.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+        p.* = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try s.at("tokens")).getSlice(ra(), llama.api.types.llama_token), false) };
         n_prompts += 1;
         try p.setLora(try loraOf(try s.at("lora")));
         info.* = .{
@@ -1280,7 +1281,7 @@ fn opSS(j: *json.Value) !void {
         cache = &cache_state;
         var it = cj.items();
         while (it.next()) |c| {
-            var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try c.value.at("tokens")).getSlice(ra(), llama.impl.llama_c.llama_token), false) };
+            var p: server_data.slot_sched.ServerPrompt = .{ .tokens = try server_data.tokens.ServerTokens.fromTokens(gpa, try (try c.value.at("tokens")).getSlice(ra(), llama.api.types.llama_token), false) };
             defer p.deinit();
             try p.setLora(try loraOf(try c.value.at("lora")));
             _ = try cache_state.alloc(&p, 10, 0);
@@ -1373,7 +1374,7 @@ fn sse(j: *json.Value, which: u8) !void {
 
 fn opTK(j: *json.Value) !void {
     var t = server_data.task.Task.initType(@fromBackingInt(@intCast(try j.value("type", c_int, 0))));
-    t.params.sampling.seed = try j.value("seed", u32, llama.impl.llama_c.LLAMA_DEFAULT_SEED);
+    t.params.sampling.seed = try j.value("seed", u32, llama.api.types.LLAMA_DEFAULT_SEED);
     t.id = 10;
     const n = try j.value("children", c_int, 0);
     var i: c_int = 0;
@@ -1495,7 +1496,7 @@ pub fn main(init: std.process.Init) !u8 {
     return 0;
 }
 
-fn silent(_: llama.impl.llama_c.ggml_log_level, _: [*c]const u8, _: ?*anyopaque) callconv(.c) void {}
+fn silent(_: ggml.types.ggml_log_level, _: [*c]const u8, _: ?*anyopaque) callconv(.c) void {}
 
 fn chatLogAll(level: common_chat.log.Level, text: []const u8) void {
     const z = server_data.common.dupZ(text);

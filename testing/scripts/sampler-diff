@@ -18,7 +18,7 @@
 # every gate that compares on bits.
 #
 # Usage: testing/scripts/sampler-diff <model.gguf> [section...]
-#   Requires: make -C llama.cpp.zmake lib --release=fast, zig build reference --release=fast
+#   Requires: make -C llama.cpp.zmake lib --release=fast, testing/scripts/sync-build reference --release=fast
 #   SAMPLER_DIFF_OUT=<dir> keeps both full listings.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -30,13 +30,16 @@ shift
 . "$ROOT/testing/scripts/check-reference-pin"
 
 REF_LIBS=(llama.cpp.zmake/zig-out/lib/libllama.a llama.cpp.zmake/zig-out/lib/libggml.a)
-PORT_LIBS=(zig-out/lib/libllama.a zig-out/lib/libggml.a)
-for lib in "${REF_LIBS[@]}" "${PORT_LIBS[@]}"; do
+for lib in "${REF_LIBS[@]}"; do
     [ -f "$lib" ] || { echo "missing $lib -- run 'make sampler-diff'" >&2; exit 2; }
 done
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+
+# The port side is the driver and the port compiled together from source
+# (testing/scripts/platform-libs, `port_exe`).
+. testing/scripts/platform-libs
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 FW=(-lc++
@@ -46,7 +49,8 @@ INC=(-I llama.cpp/include -I llama.cpp/ggml/include)
 
 zig cc -mcpu=baseline testing/harness/sampler_dump.c -o "$tmp/ref"  -std=c11 -O2 "${INC[@]}" "${REF_LIBS[@]}"  "${FW[@]}" 2>"$tmp/ref.log" \
     || { echo "FAIL: could not link against the reference libraries" >&2; tail -5 "$tmp/ref.log" >&2; exit 1; }
-zig cc -mcpu=baseline testing/harness/sampler_dump.c -o "$tmp/port" -std=c11 -O2 "${INC[@]}" "${PORT_LIBS[@]}" "${FW[@]}" 2>"$tmp/port.log" \
+port_exe "$tmp/port" all -mcpu baseline -OReleaseFast "${INC[@]}" \
+    -cflags -std=c11 -O2 -- testing/harness/sampler_dump.c "${FW[@]}" 2>"$tmp/port.log" \
     || { echo "FAIL: could not link against the ported libraries" >&2; tail -5 "$tmp/port.log" >&2; exit 1; }
 
 "$tmp/ref"  "$MODEL" "$@" > "$tmp/ref.txt"  2>"$tmp/ref.err" \

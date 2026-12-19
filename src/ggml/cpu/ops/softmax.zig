@@ -45,10 +45,10 @@ inline fn maxF(a: f32, b: f32) f32 {
 // soft_max
 
 /// Ports `ggml_compute_forward_soft_max_f32` (ops.cpp:5940 @1579b0254).
-fn softMaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[1];
-    const src2: ?*ggml.impl.ggml_c.ggml_tensor = dst.src[2];
+fn softMaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1: ?*ggml.types.ggml_tensor = dst.src[1];
+    const src2: ?*ggml.types.ggml_tensor = dst.src[2];
 
     std.debug.assert(ggml.types.ggml_is_contiguous(dst));
     std.debug.assert(ggml.types.ggml_are_same_shape(src0, dst));
@@ -79,7 +79,7 @@ fn softMaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
     const wbase: [*]f32 = @ptrCast(@alignCast(params.wdata.?));
     const wp = wbase + (@as(usize, @intCast(l.ne00)) + ggml.cpu.ops.common.cache_line_size_f32) * @as(usize, @intCast(ith));
 
-    const use_f16 = if (src1) |t| t.type == ggml.impl.ggml_c.GGML_TYPE_F16 else false;
+    const use_f16 = if (src1) |t| t.type == ggml.types.GGML_TYPE_F16 else false;
 
     // sinks
     const sk: ?[*]const f32 = if (src2) |t| ggml.cpu.ops.common.ptr(f32, t.data, 0) else null;
@@ -117,7 +117,7 @@ fn softMaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
                     // `wp[i] += slope*mask` is one expression, and clang
                     // fuses it: one rounding, not two.
                     if (use_f16) {
-                        const mp_f16 = ggml.cpu.ops.common.ptr(ggml.impl.ggml_c.ggml_fp16_t, m.data, moff);
+                        const mp_f16 = ggml.cpu.ops.common.ptr(ggml.types.ggml_fp16_t, m.data, moff);
                         for (0..nc) |i| wp[i] = @mulAdd(f32, slope, ggml.impl.fp16ToFp32(mp_f16[i]), wp[i]);
                     } else {
                         const mp_f32 = ggml.cpu.ops.common.ptr(f32, m.data, moff);
@@ -152,11 +152,11 @@ fn softMaxF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c
 }
 
 /// Ports `ggml_compute_forward_soft_max` (ops.cpp:6052 @1579b0254).
-pub fn ggml_compute_forward_soft_max(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_soft_max(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => softMaxF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => softMaxF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -170,9 +170,9 @@ pub fn ggml_compute_forward_soft_max(params: *const ggml.cpu.defs.ComputeParams,
 /// order: one loop, not four passes, so `(dy - dot)*y` is not rounded
 /// before scaling.
 /// No product in it is added to anything, so there is nothing to contract.
-fn softMaxExtBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+fn softMaxExtBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src0), "ggml_is_contiguous(src0)");
     ggml.impl.assert(ggml.types.ggml_is_contiguous(src1), "ggml_is_contiguous(src1)");
@@ -216,11 +216,11 @@ fn softMaxExtBackF32(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl
 }
 
 /// Ports `ggml_compute_forward_soft_max_ext_back` (ops.cpp:6156 @1579b0254).
-pub fn ggml_compute_forward_soft_max_ext_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_soft_max_ext_back(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => softMaxExtBackF32(params, dst),
+        ggml.types.GGML_TYPE_F32 => softMaxExtBackF32(params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }
@@ -236,8 +236,8 @@ pub fn ggml_compute_forward_soft_max_ext_back(params: *const ggml.cpu.defs.Compu
 /// behaviour included: a NaN `v` makes `MIN` return `max`. Each
 /// row is addressed through all three outer strides, so a non-contiguous view
 /// clamps the right rows.
-fn clamp(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+fn clamp(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     const min = ggml.impl.getOpParamsF32(dst, 0);
     const max = ggml.impl.getOpParamsF32(dst, 1);
@@ -280,13 +280,13 @@ fn clamp(comptime T: type, params: *const ggml.cpu.defs.ComputeParams, dst: *ggm
 }
 
 /// Ports `ggml_compute_forward_clamp` (ops.cpp:6250 @1579b0254).
-pub fn ggml_compute_forward_clamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.impl.ggml_c.ggml_tensor) callconv(.c) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
+pub fn ggml_compute_forward_clamp(params: *const ggml.cpu.defs.ComputeParams, dst: *ggml.types.ggml_tensor) callconv(.c) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
 
     switch (src0.type) {
-        ggml.impl.ggml_c.GGML_TYPE_F32 => clamp(f32, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_F16 => clamp(ggml.impl.ggml_c.ggml_fp16_t, params, dst),
-        ggml.impl.ggml_c.GGML_TYPE_BF16 => clamp(ggml.impl.ggml_c.ggml_bf16_t, params, dst),
+        ggml.types.GGML_TYPE_F32 => clamp(f32, params, dst),
+        ggml.types.GGML_TYPE_F16 => clamp(ggml.types.ggml_fp16_t, params, dst),
+        ggml.types.GGML_TYPE_BF16 => clamp(ggml.types.ggml_bf16_t, params, dst),
         else => ggml.impl.abort("fatal error"),
     }
 }

@@ -16,7 +16,7 @@ make perf PORT_REV=aa5177b  # the port at a revision, not the working tree
 sessions, and without `PORT_REV` the port is whatever it builds at that
 moment — measured: a CPU pass rebuilt the port mid-session from another
 session's in-flight kernel edits. `PORT_REV` builds from `git archive` under
-`build/port-<sha>/`, so a baseline can be re-measured later at the same code.
+`build/port-<sha>/`, so a baseline can be re-measured later at the same code. It must be v1.1.1+2 or later: earlier revisions made archives.
 
 **A busy machine is refused.** `perf-run` samples the GPU's utilisation and
 the load average first, and stops if the GPU is over 10% busy or the load is
@@ -35,15 +35,14 @@ discovered?* through the model's chat template, 512 tokens, 5 rounds.
 | side | libraries | built by |
 |---|---|---|
 | `ref` | `llama.cpp.zmake/zig-out/lib/lib{llama,ggml}.a` | the stock C, Zig toolchain, `--release=fast` |
-| `port` | `zig-out/lib/lib{llama,ggml}.a` | this project, `zig build reference --release=fast` |
+| `port` | compiled into the driver from source (`port_exe all`), from the module graph `testing/scripts/sync-build reference --release=fast` writes | this project |
 
-One driver, `perf_driver.c`, is linked against both, so the libraries are
-the only variable — the pairing `testing/scripts/parity-port` uses for correctness.
+One driver, `perf_driver.c`, is built against both, so the libraries are
+the only variable — the pairing `testing/scripts/parity-port` uses for correctness. The port has no archive: it compiles into the driver.
 `testing/scripts/check-reference-pin` runs first: a reference at a different
 upstream commit would report the version gap as the port's speed.
 
-What `port` contains today is the ported ggml plus the sampler and grammar.
-The rest of libllama is still the C++ until it swaps at `llama.h`, so `port` against `ref` measures **ggml** above all.
+`port` is the whole port: ggml, libllama and libmtmd, all Zig.
 
 This compares libraries, not binaries. Our `llama-cli` adds argument
 parsing and chat templating on top; neither runs per token.

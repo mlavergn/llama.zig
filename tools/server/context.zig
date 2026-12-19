@@ -45,6 +45,7 @@ const stdlib = @import("stdlib");
 const tools_common = @import("tools_common");
 const json = @import("json");
 const common_chat = @import("common_chat");
+const ggml = @import("ggml");
 
 pub const TaskQueue = mod.queue.Queue(mod.task.Task);
 pub const ResultQueue = mod.queue.Response(*mod.result.Result);
@@ -63,7 +64,7 @@ fn ggmlAssert(ok: bool, comptime line: c_int, comptime cond: [*:0]const u8) void
 
 /// `GGML_ABORT(msg)`.
 fn ggmlAbort(comptime line: c_int, comptime fmt: [*:0]const u8, args: anytype) noreturn {
-    _ = @call(.auto, llama.impl.llama_c.ggml_abort, .{ "server-context.cpp", line, fmt } ++ args);
+    _ = @call(.auto, ggml.runtime.ggml_abort, .{ "server-context.cpp", line, fmt } ++ args);
     unreachable;
 }
 
@@ -160,7 +161,7 @@ fn serverOutputLimits(params: *const tools_common.params.Params) tools_common.sp
     }
 
     if (params.embedding or
-        (params.pooling_type != llama.impl.llama_c.LLAMA_POOLING_TYPE_UNSPECIFIED and params.pooling_type != llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE))
+        (params.pooling_type != llama.api.types.LLAMA_POOLING_TYPE_UNSPECIFIED and params.pooling_type != llama.api.types.LLAMA_POOLING_TYPE_NONE))
     {
         return .{ .total = params.n_batch, .per_seq = 1 };
     }
@@ -180,13 +181,13 @@ fn serverOutputLimits(params: *const tools_common.params.Params) tools_common.sp
 fn acceptReplay(
     a: std.mem.Allocator,
     smpl: *tools_common.sampling.Sampler,
-    ctx: ?*llama.impl.llama_c.llama_context,
+    ctx: ?*llama.api.types.llama_context,
     idxs: []const i32,
-    draft: []const llama.impl.llama_c.llama_token,
-) ![]llama.impl.llama_c.llama_token {
+    draft: []const llama.api.types.llama_token,
+) ![]llama.api.types.llama_token {
     ggmlAssert(idxs.len == draft.len + 1, 77, "idxs.size() == draft.size() + 1");
 
-    var result: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    var result: std.ArrayList(llama.api.types.llama_token) = .empty;
     errdefer result.deinit(a);
     try result.ensureTotalCapacity(a, idxs.len);
 
@@ -214,17 +215,17 @@ fn acceptReplay(
 fn sampleAndAcceptSynth(
     a: std.mem.Allocator,
     smpl: *tools_common.sampling.Sampler,
-    ctx: ?*llama.impl.llama_c.llama_context,
+    ctx: ?*llama.api.types.llama_context,
     idxs: []const i32,
-    draft: []const llama.impl.llama_c.llama_token,
+    draft: []const llama.api.types.llama_token,
     synth_probs: []const f64,
     rng: *stdlib.libcxx.Mt19937,
     is_replay: bool,
-) ![]llama.impl.llama_c.llama_token {
+) ![]llama.api.types.llama_token {
     ggmlAssert(idxs.len == draft.len + 1, 107, "idxs.size() == draft.size() + 1");
     ggmlAssert(synth_probs.len >= draft.len, 108, "synth_probs.size() >= draft.size()");
 
-    var result: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    var result: std.ArrayList(llama.api.types.llama_token) = .empty;
     errdefer result.deinit(a);
     try result.ensureTotalCapacity(a, idxs.len);
 
@@ -276,8 +277,8 @@ pub const Batch = struct {
     /// Ports `server_batch`'s `token` (server-context.cpp:156 @1579b0254).
     pub const Tok = struct {
         id_slot: i32,
-        token: llama.impl.llama_c.llama_token,
-        pos: [llama.impl.llama_c.GGML_MROPE_SECTIONS]llama.impl.llama_c.llama_pos, // only pos[0] is used for text tokens
+        token: llama.api.types.llama_token,
+        pos: [ggml.types.GGML_MROPE_SECTIONS]llama.api.types.llama_pos, // only pos[0] is used for text tokens
         output: bool,
         is_prompt: bool, // for stats tracking
         span: i32 = 0,
@@ -309,7 +310,7 @@ pub const Batch = struct {
     }
 
     /// Ports `server_batch`'s `init` (server-context.cpp:180 @1579b0254).
-    fn init(self: *Batch, ctx: ?*llama.impl.llama_c.llama_context, n_tokens_alloc: i32, n_embd: i32) !void {
+    fn init(self: *Batch, ctx: ?*llama.api.types.llama_context, n_tokens_alloc: i32, n_embd: i32) !void {
         self.n_tokens_alloc = n_tokens_alloc;
         self.n_embd = n_embd;
         self.view.deinit();
@@ -318,7 +319,7 @@ pub const Batch = struct {
     }
 
     /// Ports `server_batch`'s `add` (server-context.cpp:187 @1579b0254), a token.
-    fn add(self: *Batch, id_slot: i32, token: llama.impl.llama_c.llama_token, pos: llama.impl.llama_c.llama_pos, output: bool, is_prompt: bool) !bool {
+    fn add(self: *Batch, id_slot: i32, token: llama.api.types.llama_token, pos: llama.api.types.llama_pos, output: bool, is_prompt: bool) !bool {
         if (@as(i32, @intCast(self.tokens.items.len)) >= self.n_tokens_alloc) {
             return false;
         }
@@ -328,7 +329,7 @@ pub const Batch = struct {
 
     /// Ports `server_batch`'s `add_embd` (server-context.cpp:196 @1579b0254):
     /// `embd_in` has `n_embd` values, `pos` has GGML_MROPE_SECTIONS values.
-    fn addEmbd(self: *Batch, id_slot: i32, embd_in: [*]const f32, pos: *const [llama.impl.llama_c.GGML_MROPE_SECTIONS]llama.impl.llama_c.llama_pos, output: bool, is_prompt: bool) !bool {
+    fn addEmbd(self: *Batch, id_slot: i32, embd_in: [*]const f32, pos: *const [ggml.types.GGML_MROPE_SECTIONS]llama.api.types.llama_pos, output: bool, is_prompt: bool) !bool {
         if (@as(i32, @intCast(self.tokens.items.len)) >= self.n_tokens_alloc) {
             return false;
         }
@@ -406,7 +407,7 @@ pub const Batch = struct {
         while (i < off + n_tokens) : (i += 1) {
             const t = &self.tokens.items[@intCast(i)];
             if (t.i_embd >= 0) {
-                const embd: llama.impl.llama_c.llama_embd = .{ .data = self.embd.items.ptr + @as(usize, @intCast(t.i_embd)) * n_embd, .n_rows = 1, .n_embd = n_embd };
+                const embd: llama.api.types.llama_embd = .{ .data = self.embd.items.ptr + @as(usize, @intCast(t.i_embd)) * n_embd, .n_rows = 1, .n_embd = n_embd };
                 _ = self.view.addEmbd(embd, &t.pos, t.id_slot, t.output);
             } else {
                 _ = self.view.add(t.token, t.pos[0], t.id_slot, t.output);
@@ -432,7 +433,7 @@ const TtsCtx = struct {
     ctx: ?*mtmd.helper_gen.GenAudio = null,
     h_state_prompt: std.ArrayList(f32) = .empty, // the first h_state after step_prompt done
     h_state: ?[*]const f32 = null,
-    sampled: llama.impl.llama_c.llama_token = mod.common.token_null,
+    sampled: llama.api.types.llama_token = mod.common.token_null,
     n_decoded: i32 = 0,
     stop: bool = false,
 
@@ -468,8 +469,8 @@ const TtsCtx = struct {
 pub const Slot = struct {
     id: c_int = 0,
 
-    ctx_tgt: ?*llama.impl.llama_c.llama_context = null,
-    ctx_dft: ?*llama.impl.llama_c.llama_context = null,
+    ctx_tgt: ?*llama.api.types.llama_context = null,
+    ctx_dft: ?*llama.api.types.llama_context = null,
 
     mem: tools_common.common.Memory = .{},
 
@@ -482,11 +483,11 @@ pub const Slot = struct {
     // speculative decoding
     spec: ?*tools_common.speculative.Speculative = null,
 
-    spec_draft: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    spec_draft: std.ArrayList(llama.api.types.llama_token) = .empty,
 
     // draft candidates per token in spec_draft; only draft-simple and draft-mtp fill it
     spec_draft_q: tools_common.speculative.Candidates = .empty,
-    spec_prompt: []llama.impl.llama_c.llama_token = &.{},
+    spec_prompt: []llama.api.types.llama_token = &.{},
     spec_i_batch: std.ArrayList(i32) = .empty,
     spec_ckpt: mod.task.PromptCheckpoint = .{},
     spec_is_replay: bool = false,
@@ -512,7 +513,7 @@ pub const Slot = struct {
 
     generated: common_chat.input.Input = .{ .gpa = std.heap.c_allocator },
     debug_generated_text: std.ArrayList(u8) = .empty,
-    generated_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    generated_tokens: std.ArrayList(llama.api.types.llama_token) = .empty,
     n_sent_text: usize = 0, // number of sent text character (i.e. handle partial UTF-8 on streaming)
 
     generated_token_probs: std.ArrayList(mod.task.CompletionTokenOutput) = .empty,
@@ -540,7 +541,7 @@ pub const Slot = struct {
 
     smpl: ?*tools_common.sampling.Sampler = null,
 
-    sampled: llama.impl.llama_c.llama_token = 0, // in speculative mode, this is the last accepted token
+    sampled: llama.api.types.llama_token = 0, // in speculative mode, this is the last accepted token
 
     // for TTS models, this is the embd generated from prev step, decode this to generate next hidden state
     // corresponding to one token position (size = n_embd)
@@ -607,10 +608,10 @@ pub const Slot = struct {
             return false;
         }
 
-        const t_start = llama.impl.llama_c.ggml_time_us();
+        const t_start = ggml.runtime.ggml_time_us();
 
-        const cur_size_tgt = llama.api.state.llama_state_seq_get_size_ext(self.ctx_tgt, self.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE);
-        const cur_size_dft: usize = if (self.ctx_dft != null) llama.api.state.llama_state_seq_get_size_ext(self.ctx_dft, self.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE) else 0;
+        const cur_size_tgt = llama.api.state.llama_state_seq_get_size_ext(self.ctx_tgt, self.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_NONE);
+        const cur_size_dft: usize = if (self.ctx_dft != null) llama.api.state.llama_state_seq_get_size_ext(self.ctx_dft, self.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_NONE) else 0;
 
         const cur_size = cur_size_tgt + cur_size_dft;
 
@@ -622,15 +623,15 @@ pub const Slot = struct {
 
         const cur = (try prompt_cache.alloc(&self.prompt, cur_size_tgt, cur_size_dft)) orelse return false;
 
-        const n_tgt = llama.api.state.llama_state_seq_get_data_ext(self.ctx_tgt, cur.data.main.ptr, cur_size_tgt, self.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE);
-        const n_dft: usize = if (self.ctx_dft != null) llama.api.state.llama_state_seq_get_data_ext(self.ctx_dft, cur.data.drft.ptr, cur_size_dft, self.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE) else 0;
+        const n_tgt = llama.api.state.llama_state_seq_get_data_ext(self.ctx_tgt, cur.data.main.ptr, cur_size_tgt, self.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_NONE);
+        const n_dft: usize = if (self.ctx_dft != null) llama.api.state.llama_state_seq_get_data_ext(self.ctx_dft, cur.data.drft.ptr, cur_size_dft, self.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_NONE) else 0;
         if (n_tgt != cur_size_tgt or n_dft != cur_size_dft) {
             slt(.err, "prompt_save", self, "%s", .{@as([*:0]const u8, "failed to save complete prompt state\n")});
             prompt_cache.popBack();
             return false;
         }
 
-        slt(.trc, "prompt_save", self, "prompt cache save took %.2f ms\n", .{@as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_start)) / 1000.0});
+        slt(.trc, "prompt_save", self, "prompt cache save took %.2f ms\n", .{@as(f64, @floatFromInt(ggml.runtime.ggml_time_us() - t_start)) / 1000.0});
 
         return true;
     }
@@ -718,7 +719,7 @@ pub const Slot = struct {
             return;
         }
 
-        const t_start = llama.impl.llama_c.ggml_time_us();
+        const t_start = ggml.runtime.ggml_time_us();
 
         var n_text: c_int = 0;
 
@@ -730,7 +731,7 @@ pub const Slot = struct {
         }
 
         slt(.trc, "init_sampler", self, "init sampler, took %0.2f ms, tokens: text = %d, total = %d\n", .{
-            @as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_start)) / 1000.0, n_text, @as(c_int, @intCast(self.prompt.tokens.size())),
+            @as(f64, @floatFromInt(ggml.runtime.ggml_time_us() - t_start)) / 1000.0, n_text, @as(c_int, @intCast(self.prompt.tokens.size())),
         });
     }
 
@@ -757,11 +758,11 @@ pub const Slot = struct {
         }
         // context can be chunked/split if the pooling type is LAST
         const pooling = llama.api.context.llama_pooling_type(self.ctx_tgt);
-        if (pooling == llama.impl.llama_c.LLAMA_POOLING_TYPE_LAST) {
+        if (pooling == llama.api.types.LLAMA_POOLING_TYPE_LAST) {
             return true;
         }
         // causal rerankers read the last token and have a KV cache, so they can also be chunked/split.
-        if (pooling == llama.impl.llama_c.LLAMA_POOLING_TYPE_RANK and llama.api.context.llama_get_causal_attn(self.ctx_tgt)) {
+        if (pooling == llama.api.types.LLAMA_POOLING_TYPE_RANK and llama.api.context.llama_get_causal_attn(self.ctx_tgt)) {
             return true;
         }
         // a decision task reads its outputs from the last batch
@@ -871,7 +872,7 @@ pub const Slot = struct {
         const func = "handle_last_sampled_token";
         var add_ok = true;
         // the audio stream has no token before the first step, track the position with a dummy token
-        const tok_track: llama.impl.llama_c.llama_token = if (self.sampled == mod.common.token_null) 0 else self.sampled;
+        const tok_track: llama.api.types.llama_token = if (self.sampled == mod.common.token_null) 0 else self.sampled;
         if (self.spec_draft.items.len == 0) {
             // no speculative decoding
             self.i_batch = batch.size();
@@ -884,7 +885,7 @@ pub const Slot = struct {
                 while (i < n_rows) : (i += 1) {
                     // text embeddings broadcast the same position across the M-RoPE sections
                     const p = self.prompt.tokens.posNext(-1);
-                    const pos = [llama.impl.llama_c.GGML_MROPE_SECTIONS]llama.impl.llama_c.llama_pos{ p, p, p, 0 };
+                    const pos = [ggml.types.GGML_MROPE_SECTIONS]llama.api.types.llama_pos{ p, p, p, 0 };
                     add_ok = (try batch.addEmbd(self.id, self.inp_embd.items.ptr + @as(usize, @intCast(i)) * @as(usize, @intCast(batch.n_embd)), &pos, i == n_rows - 1, false)) and add_ok;
                     if (i < n_rows - 1) {
                         try self.prompt.tokens.pushBackToken(tok_track);
@@ -935,7 +936,7 @@ pub const Slot = struct {
 
             slt(.inf, "release", self, "stop processing: n_tokens = %d, truncated = %d\n", .{ self.prompt.nTokens(), @as(c_int, @intFromBool(self.truncated)) });
 
-            self.t_last_used = llama.impl.llama_c.ggml_time_us();
+            self.t_last_used = ggml.runtime.ggml_time_us();
 
             self.state = .idle;
 
@@ -1009,7 +1010,7 @@ pub const Slot = struct {
             return;
         }
 
-        const t_now = llama.impl.llama_c.ggml_time_us();
+        const t_now = ggml.runtime.ggml_time_us();
 
         if (t_now - self.t_print_last < 3 * 1000 * 1000) {
             return;
@@ -1240,7 +1241,7 @@ fn processMtmdChunk(slot: *const Slot, mbatch: *?*mtmd.mtmd.Batch, idx: usize, n
     const TryDecode = struct {
         const CbData = struct {
             spec: ?*tools_common.speculative.Speculative,
-            ctx: ?*llama.impl.llama_c.llama_context,
+            ctx: ?*llama.api.types.llama_context,
         };
 
         fn cb(b_ptr: [*c]const mtmd.helper.EmbdBatchView, user_data: ?*anyopaque) callconv(.c) i32 {
@@ -1252,7 +1253,7 @@ fn processMtmdChunk(slot: *const Slot, mbatch: *?*mtmd.mtmd.Batch, idx: usize, n
             const n_tokens: usize = @intCast(b.n_tokens);
             const n_embd: usize = @intCast(b.n_embd);
             for (0..n_tokens) |i| {
-                var pos = [llama.impl.llama_c.GGML_MROPE_SECTIONS]llama.impl.llama_c.llama_pos{ 0, 0, 0, 0 };
+                var pos = [ggml.types.GGML_MROPE_SECTIONS]llama.api.types.llama_pos{ 0, 0, 0, 0 };
                 for (0..@intCast(b.n_pos)) |j| {
                     pos[j] = b.pos.?[j * n_tokens + i];
                 }
@@ -1267,7 +1268,7 @@ fn processMtmdChunk(slot: *const Slot, mbatch: *?*mtmd.mtmd.Batch, idx: usize, n
                 const embd = mtmd.mtmd.mtmd_batch_get_output_embd(b, ch);
                 if (embd != null) {
                     var cb_data: CbData = .{ .spec = s.spec, .ctx = s.ctx_tgt };
-                    var new_n_past: llama.impl.llama_c.llama_pos = 0; // unused for now
+                    var new_n_past: llama.api.types.llama_pos = 0; // unused for now
                     const r = mtmd.helper.mtmd_helper_decode_image_chunk(
                         s.mctx.?,
                         s.ctx_tgt,
@@ -1325,8 +1326,8 @@ fn addMtmdChunk(slot: *const Slot, chunk: ?*const mtmd.mtmd.InputChunk, embd: [*
     const pos_0 = slot.prompt.tokens.posNext(-1);
 
     for (0..n_tokens) |i| {
-        const p: llama.impl.llama_c.llama_pos = pos_0 + @as(llama.impl.llama_c.llama_pos, @intCast(i));
-        var pos = [llama.impl.llama_c.GGML_MROPE_SECTIONS]llama.impl.llama_c.llama_pos{ p, p, p, p };
+        const p: llama.api.types.llama_pos = pos_0 + @as(llama.api.types.llama_pos, @intCast(i));
+        var pos = [ggml.types.GGML_MROPE_SECTIONS]llama.api.types.llama_pos{ p, p, p, p };
         if (is_mrope and image != null) {
             const rel = mtmd.mtmd.mtmd_image_tokens_get_decoder_pos(image.?, pos_0, i);
             pos[0] = @bitCast(rel.t);
@@ -1388,7 +1389,7 @@ pub const Meta = struct {
     tts_voices: []const []const u8, // predefined voices of the audio generation model
     json_ui_settings: *const json.Value,
     slot_n_ctx: c_int,
-    pooling_type: llama.impl.llama_c.enum_llama_pooling_type,
+    pooling_type: llama.api.types.llama_pooling_type,
 
     // chat params
     chat_params: *const mod.oaicompat.ServerChatParams,
@@ -1399,18 +1400,18 @@ pub const Meta = struct {
     // tokens
     bos_token_str: []const u8,
     eos_token_str: []const u8,
-    fim_pre_token: llama.impl.llama_c.llama_token,
-    fim_sub_token: llama.impl.llama_c.llama_token,
-    fim_mid_token: llama.impl.llama_c.llama_token,
-    fim_pad_token: llama.impl.llama_c.llama_token,
-    fim_rep_token: llama.impl.llama_c.llama_token,
-    fim_sep_token: llama.impl.llama_c.llama_token,
+    fim_pre_token: llama.api.types.llama_token,
+    fim_sub_token: llama.api.types.llama_token,
+    fim_mid_token: llama.api.types.llama_token,
+    fim_pad_token: llama.api.types.llama_token,
+    fim_rep_token: llama.api.types.llama_token,
+    fim_sep_token: llama.api.types.llama_token,
 
     // sampling
-    logit_bias_eog: []const llama.impl.llama_c.llama_logit_bias,
+    logit_bias_eog: []const llama.api.types.llama_logit_bias,
 
     // model meta
-    model_vocab_type: llama.impl.llama_c.enum_llama_vocab_type,
+    model_vocab_type: llama.api.types.llama_vocab_type,
     model_vocab_n_tokens: i32,
     model_n_ctx_train: i32,
     model_n_embd_inp: i32,
@@ -1436,16 +1437,16 @@ pub const Impl = struct {
     // only use these pointers outside of this class:
     //  - when not in sleeping state
     //  - and, with thread-safe APIs (e.g., tokenizer calls)
-    model_tgt: ?*llama.impl.llama_c.llama_model = null,
+    model_tgt: ?*llama.api.types.llama_model = null,
 
     mctx: ?*mtmd.mtmd.Context = null,
     mtmd_cap: mtmd.helper.Cap = std.mem.zeroes(mtmd.helper.Cap),
     // note: video_params.ffmpeg_bin_dir points into params_base, which outlives this struct
     init_opt: mtmd.helper.InitOpt = undefined,
-    vocab: ?*const llama.impl.llama_c.llama_vocab = null,
+    vocab: ?*const llama.api.types.llama_vocab = null,
 
     // prompt of the "asr" chat template, for live ASR
-    asr_prompt: []llama.impl.llama_c.llama_token = &.{},
+    asr_prompt: []llama.api.types.llama_token = &.{},
 
     decision: mod.decision.DecisionContext = .{},
 
@@ -1468,12 +1469,12 @@ pub const Impl = struct {
     // note: keep these alive - they determine the lifetime of the model, context, etc.
     llama_init: ?tools_common.init.InitResult = null,
 
-    ctx_tgt: ?*llama.impl.llama_c.llama_context = null,
+    ctx_tgt: ?*llama.api.types.llama_context = null,
 
     batch: Batch = .{},
 
-    model_dft: ?*llama.impl.llama_c.llama_model = null,
-    ctx_dft: ?*llama.impl.llama_c.llama_context = null,
+    model_dft: ?*llama.api.types.llama_model = null,
+    ctx_dft: ?*llama.api.types.llama_context = null,
 
     spec_init: ?tools_common.speculative.InitResult = null,
 
@@ -1622,7 +1623,7 @@ pub const Impl = struct {
         // always emit the first and final sample; throttle the rest to one per 200ms
         {
             const t_last = &d.t_last_load_progress_ms;
-            const t_now = llama.impl.llama_c.ggml_time_ms();
+            const t_now = ggml.runtime.ggml_time_ms();
             const first = t_last.* == 0;
             const done = progress >= 1.0;
             const throttled = !first and !done and (t_now - t_last.*) < 200;
@@ -1717,10 +1718,10 @@ pub const Impl = struct {
         defer mmproj_usage.deinit();
         var mmproj_usage_t_us: i64 = 0;
         if (has_mmproj) {
-            const t_start = llama.impl.llama_c.ggml_time_us();
+            const t_start = ggml.runtime.ggml_time_us();
             mmproj_usage.deinit();
             mmproj_usage = mtmd.mtmd.getMemoryUsage(mmproj_path.ptr, @as(*const MtmdParams, @ptrCast(&mparams)).*);
-            mmproj_usage_t_us = llama.impl.llama_c.ggml_time_us() - t_start;
+            mmproj_usage_t_us = ggml.runtime.ggml_time_us() - t_start;
         }
 
         // optionally fit mmproj memory usage
@@ -2099,11 +2100,11 @@ pub const Impl = struct {
                 const dev = e.dev;
                 const sz = e.size;
                 var i: usize = 0;
-                while (i < llama.impl.llama_c.ggml_backend_dev_count()) : (i += 1) {
-                    if (@intFromPtr(llama.impl.llama_c.ggml_backend_dev_get(i)) == @intFromPtr(dev)) {
+                while (i < ggml.backend_reg.ggml_backend_dev_count()) : (i += 1) {
+                    if (@intFromPtr(ggml.backend_reg.ggml_backend_dev_get(i)) == @intFromPtr(dev)) {
                         if (i < self.params_base.fit_params_target.items.len) {
                             mod.common.srv(.dbg, func, "[mtmd] adding %.2f MiB to fit_params_target for device %s\n", .{
-                                @as(f64, @floatFromInt(sz)) / (1024.0 * 1024.0), llama.impl.llama_c.ggml_backend_dev_name(llama.impl.llama_c.ggml_backend_dev_get(i)),
+                                @as(f64, @floatFromInt(sz)) / (1024.0 * 1024.0), ggml.backend.ggml_backend_dev_name(ggml.backend_reg.ggml_backend_dev_get(i)),
                             });
                             self.params_base.fit_params_target.items[i] += sz;
                         }
@@ -2370,7 +2371,7 @@ pub const Impl = struct {
         const func = "update_prompt_cache";
         mod.common.srv(.trc, func, "%s", .{@as([*:0]const u8, "updating prompt cache\n")});
 
-        const t_start = llama.impl.llama_c.ggml_time_us();
+        const t_start = ggml.runtime.ggml_time_us();
 
         _ = try slot.promptSave(self.prompt_cache.?);
 
@@ -2395,7 +2396,7 @@ pub const Impl = struct {
 
         self.prompt_cache.?.update();
 
-        mod.common.srv(.trc, func, "prompt cache update took %.2f ms\n", .{@as(f64, @floatFromInt(llama.impl.llama_c.ggml_time_us() - t_start)) / 1000.0});
+        mod.common.srv(.trc, func, "prompt cache update took %.2f ms\n", .{@as(f64, @floatFromInt(ggml.runtime.ggml_time_us() - t_start)) / 1000.0});
     }
 
     /// Ports `server_context_impl`'s `try_clear_idle_slots` (server-context.cpp:1902
@@ -2577,7 +2578,7 @@ pub const Impl = struct {
             if (self.asr_prompt.len != 0) {
                 const ta = try task.arenaAlloc(std.heap.c_allocator);
                 const n_bias = mtmd.helper_gen.mtmd_helper_audio_stream_get_logit_bias(self.mctx.?, self.model_tgt, null, 0);
-                const bias = try ta.alloc(llama.impl.llama_c.llama_logit_bias, @intCast(n_bias));
+                const bias = try ta.alloc(llama.api.types.llama_logit_bias, @intCast(n_bias));
                 _ = mtmd.helper_gen.mtmd_helper_audio_stream_get_logit_bias(self.mctx.?, self.model_tgt, bias.ptr, n_bias);
                 try task.params.sampling.logit_bias.appendSlice(ta, bias);
             }
@@ -2623,7 +2624,7 @@ pub const Impl = struct {
             }
 
             if (self.spec != null and tools_common.speculative.getSynthProbs(self.spec).len != 0) {
-                const seed: u32 = if (task.params.sampling.seed == llama.impl.llama_c.LLAMA_DEFAULT_SEED)
+                const seed: u32 = if (task.params.sampling.seed == llama.api.types.LLAMA_DEFAULT_SEED)
                     stdlib.libcxx.randomDevice()
                 else
                     task.params.sampling.seed;
@@ -2933,7 +2934,7 @@ pub const Impl = struct {
             p.is_begin = true;
         } else {
             p.content = try slot.generated.substr(ra, slot.n_sent_text - tkn.text_to_send.len, tkn.text_to_send.len);
-            p.tokens = try ra.dupe(llama.impl.llama_c.llama_token, &.{tkn.tok});
+            p.tokens = try ra.dupe(llama.api.types.llama_token, &.{tkn.tok});
         }
 
         p.n_decoded = @intCast(slot.stats.n_gen);
@@ -3000,7 +3001,7 @@ pub const Impl = struct {
             f.content = try slot.generated.clone(ra);
             slot.generated.deinit(); // std::move
             slot.generated = .init(std.heap.c_allocator);
-            f.tokens = try ra.dupe(llama.impl.llama_c.llama_token, slot.generated_tokens.items);
+            f.tokens = try ra.dupe(llama.api.types.llama_token, slot.generated_tokens.items);
             slot.generated_tokens.clearRetainingCapacity(); // std::move
         }
         f.stats = slot.stats;
@@ -3070,7 +3071,7 @@ pub const Impl = struct {
             }
 
             var embd: [*c]const f32 = null;
-            if (llama.api.context.llama_pooling_type(slot.ctx_tgt) == llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE) {
+            if (llama.api.context.llama_pooling_type(slot.ctx_tgt) == llama.api.types.LLAMA_POOLING_TYPE_NONE) {
                 embd = llama.api.context.llama_get_embeddings_ith(slot.ctx_tgt, @intCast(i)).?;
             } else {
                 embd = llama.api.context.llama_get_embeddings_seq(slot.ctx_tgt, bt.seq_id).?;
@@ -3086,7 +3087,7 @@ pub const Impl = struct {
             }
 
             // normalize only when there is pooling
-            if (llama.api.context.llama_pooling_type(slot.ctx_tgt) != llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE) {
+            if (llama.api.context.llama_pooling_type(slot.ctx_tgt) != llama.api.types.LLAMA_POOLING_TYPE_NONE) {
                 tools_common.common.embdNormalize(embd, embd_res.ptr, @intCast(n_embd_out), t.params.embd_normalize);
                 try embeddings.append(ra, embd_res);
                 break;
@@ -3163,7 +3164,7 @@ pub const Impl = struct {
             const n_idx: i32 = @intCast(idx.items.len);
             const pos_first: i32 = slot.prompt.nTokens() - n_idx;
             const GetEmbd = struct {
-                fn run(ctx: ?*llama.impl.llama_c.llama_context, ids: []const i32, first: i32, pos: i32) [*c]const f32 {
+                fn run(ctx: ?*llama.api.types.llama_context, ids: []const i32, first: i32, pos: i32) [*c]const f32 {
                     const i = pos - first;
                     return if (i >= 0 and i < @as(i32, @intCast(ids.len))) llama.api.context.llama_get_embeddings_ith(ctx, ids[@intCast(i)]).? else null;
                 }
@@ -3366,7 +3367,7 @@ pub const Impl = struct {
     /// Ports `server_context_impl`'s `create_checkpoint` (server-context.cpp:2715
     /// @1579b0254). `n_tokens_cur`: the number of tokens added to the batch
     /// for the current slot.
-    fn createCheckpoint(self: *Impl, slot: *Slot, n_tokens_cur: i64, pos_min: llama.impl.llama_c.llama_pos, pos_max: llama.impl.llama_c.llama_pos) !void {
+    fn createCheckpoint(self: *Impl, slot: *Slot, n_tokens_cur: i64, pos_min: llama.api.types.llama_pos, pos_max: llama.api.types.llama_pos) !void {
         const func = "create_checkpoint";
         const id_task = slot.taskRef().id;
         const cps = &slot.prompt.checkpoints;
@@ -3431,8 +3432,8 @@ pub const Impl = struct {
         //       this is not true for SWA models: https://github.com/ggml-org/llama.cpp/pull/24411#issuecomment-4677983225
         cur.updatePos(@as(i64, slot.prompt.nTokens()) - n_tokens_cur, pos_min, pos_max);
 
-        try cur.updateTgt(ca, self.ctx_tgt, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
-        try cur.updateDft(ca, self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+        try cur.updateTgt(ca, self.ctx_tgt, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+        try cur.updateDft(ca, self.ctx_dft, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
         // stash the draft's speculative state with the checkpoint
         {
             var data: std.ArrayList(u8) = .fromOwnedSlice(cur.data_spec);
@@ -3581,8 +3582,8 @@ pub const Impl = struct {
         for (slot.prompt.checkpoints.items) |ckpt| {
             const cur = &ckpt.ck;
             ckptWriteVal(i64, &out, &cur.n_tokens, n_written);
-            ckptWriteVal(llama.impl.llama_c.llama_pos, &out, &cur.pos_min, n_written);
-            ckptWriteVal(llama.impl.llama_c.llama_pos, &out, &cur.pos_max, n_written);
+            ckptWriteVal(llama.api.types.llama_pos, &out, &cur.pos_min, n_written);
+            ckptWriteVal(llama.api.types.llama_pos, &out, &cur.pos_max, n_written);
             ckptWriteBuf(&out, cur.data_tgt, n_written);
             ckptWriteBuf(&out, cur.data_dft, n_written);
             ckptWriteBuf(&out, cur.data_spec, n_written);
@@ -3639,8 +3640,8 @@ pub const Impl = struct {
             cur.id_task = -1; // not created by a task - marks a checkpoint restored from a slot file
             var bufs = [3][]u8{ &.{}, &.{}, &.{} };
             const ok = ckptReadVal(i64, f, &cur.n_tokens, &n_read) and
-                ckptReadVal(llama.impl.llama_c.llama_pos, f, &cur.pos_min, &n_read) and
-                ckptReadVal(llama.impl.llama_c.llama_pos, f, &cur.pos_max, &n_read) and
+                ckptReadVal(llama.api.types.llama_pos, f, &cur.pos_min, &n_read) and
+                ckptReadVal(llama.api.types.llama_pos, f, &cur.pos_max, &n_read) and
                 try ckptReadBuf(f, &bufs[0], n_avail, &n_read) and
                 try ckptReadBuf(f, &bufs[1], n_avail, &n_read) and
                 try ckptReadBuf(f, &bufs[2], n_avail, &n_read);
@@ -3666,7 +3667,7 @@ pub const Impl = struct {
         }
         // the slot file does not check the draft context - test-load one draft checkpoint, drop the draft data if it does not fit
         if (self.ctx_dft != null and checkpoints.items.len != 0 and checkpoints.items[checkpoints.items.len - 1].ck.data_dft.len != 0) {
-            const ok = checkpoints.items[checkpoints.items.len - 1].ck.loadDft(self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+            const ok = checkpoints.items[checkpoints.items.len - 1].ck.loadDft(self.ctx_dft, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
             _ = llama.api.context.llama_memory_seq_rm(llama.api.context.llama_get_memory(self.ctx_dft), slot.id, -1, -1);
             if (!ok) {
                 slt(.wrn, func, slot, "draft context checkpoint data in '%s' does not match the draft context - dropped\n", .{path_z.ptr});
@@ -3701,8 +3702,8 @@ pub const Impl = struct {
         var data_spec: std.ArrayList(u8) = .empty;
         defer data_spec.deinit(std.heap.c_allocator);
         if (self.ctx_dft != null) {
-            data_dft = try std.heap.c_allocator.alloc(u8, llama.api.state.llama_state_seq_get_size_ext(self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE));
-            _ = llama.api.state.llama_state_seq_get_data_ext(self.ctx_dft, data_dft.ptr, data_dft.len, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE);
+            data_dft = try std.heap.c_allocator.alloc(u8, llama.api.state.llama_state_seq_get_size_ext(self.ctx_dft, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_NONE));
+            _ = llama.api.state.llama_state_seq_get_data_ext(self.ctx_dft, data_dft.ptr, data_dft.len, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_NONE);
         }
         _ = tools_common.speculative.getState(self.spec, slot.id, &data_spec);
         if (data_dft.len == 0 and data_spec.items.len == 0) {
@@ -3763,7 +3764,7 @@ pub const Impl = struct {
         }
         if (data_dft.len != 0) {
             if (self.ctx_dft == null or
-                llama.api.state.llama_state_seq_set_data_ext(self.ctx_dft, data_dft.ptr, data_dft.len, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_NONE) != data_dft.len)
+                llama.api.state.llama_state_seq_set_data_ext(self.ctx_dft, data_dft.ptr, data_dft.len, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_NONE) != data_dft.len)
             {
                 if (self.ctx_dft != null) {
                     _ = llama.api.context.llama_memory_seq_rm(llama.api.context.llama_get_memory(self.ctx_dft), slot.id, -1, -1);
@@ -4010,7 +4011,7 @@ pub const Impl = struct {
                     break :blk;
                 }
 
-                const t_start = llama.impl.llama_c.ggml_time_us();
+                const t_start = ggml.runtime.ggml_time_us();
 
                 const filename = owned.slot_action.filename;
                 const filepath = owned.slot_action.filepath;
@@ -4022,10 +4023,10 @@ pub const Impl = struct {
                 };
                 defer std.heap.c_allocator.free(packed_bytes);
 
-                ggmlAssert(packed_bytes.len % @sizeOf(llama.impl.llama_c.llama_token) == 0, 3236, "packed.size() % sizeof(llama_token) == 0");
+                ggmlAssert(packed_bytes.len % @sizeOf(llama.api.types.llama_token) == 0, 3236, "packed.size() % sizeof(llama_token) == 0");
                 const path_z = try std.heap.c_allocator.dupeSentinel(u8, filepath, 0);
                 defer std.heap.c_allocator.free(path_z);
-                const nwrite = llama.api.state.llama_state_seq_save_file(self.ctx_tgt, path_z.ptr, slot.id, @ptrCast(@alignCast(packed_bytes.ptr)), packed_bytes.len / @sizeOf(llama.impl.llama_c.llama_token));
+                const nwrite = llama.api.state.llama_state_seq_save_file(self.ctx_tgt, path_z.ptr, slot.id, @ptrCast(@alignCast(packed_bytes.ptr)), packed_bytes.len / @sizeOf(llama.api.types.llama_token));
                 if (nwrite == 0) {
                     try self.sendErrorTask(&owned, "Unable to save slot", .server);
                     break :blk;
@@ -4043,7 +4044,7 @@ pub const Impl = struct {
                     break :blk;
                 }
 
-                const t_end = llama.impl.llama_c.ggml_time_us();
+                const t_end = ggml.runtime.ggml_time_us();
                 const t_save_ms = @as(f64, @floatFromInt(t_end - t_start)) / 1000.0;
 
                 const res = try mod.result.Result.create(std.heap.c_allocator, .slot_save_load);
@@ -4071,7 +4072,7 @@ pub const Impl = struct {
                     break :blk;
                 }
 
-                const t_start = llama.impl.llama_c.ggml_time_us();
+                const t_start = ggml.runtime.ggml_time_us();
 
                 const filename = owned.slot_action.filename;
                 const filepath = owned.slot_action.filepath;
@@ -4089,7 +4090,7 @@ pub const Impl = struct {
                 const nread_ckpt = try self.loadSlotCheckpoints(filepath, nread, slot);
                 const nread_dft = try self.loadSlotDraft(filepath, nread + nread_ckpt, slot);
 
-                const t_end = llama.impl.llama_c.ggml_time_us();
+                const t_end = ggml.runtime.ggml_time_us();
                 const t_restore_ms = @as(f64, @floatFromInt(t_end - t_start)) / 1000.0;
 
                 const res = try mod.result.Result.create(std.heap.c_allocator, .slot_save_load);
@@ -4139,7 +4140,7 @@ pub const Impl = struct {
                 for (loras, 0..) |lora, i| {
                     var alora_invocation_string: std.ArrayList(u8) = .empty;
                     const n_alora_tokens = llama.api.adapter.llama_adapter_get_alora_n_invocation_tokens(lora.ptr);
-                    var alora_invocation_tokens: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+                    var alora_invocation_tokens: std.ArrayList(llama.api.types.llama_token) = .empty;
                     if (n_alora_tokens != 0) {
                         const alora_tokens = llama.api.adapter.llama_adapter_get_alora_invocation_tokens(lora.ptr);
                         for (0..@intCast(n_alora_tokens)) |j| {
@@ -4184,10 +4185,10 @@ pub const Impl = struct {
         defer std.heap.c_allocator.free(path_z);
         var n_packed: usize = 0;
         var nread = llama.api.state.llama_state_seq_load_file(self.ctx_tgt, path_z.ptr, slot.id, null, 0, &n_packed);
-        var packed_tokens: []llama.impl.llama_c.llama_token = &.{};
+        var packed_tokens: []llama.api.types.llama_token = &.{};
         defer std.heap.c_allocator.free(packed_tokens);
         if (nread != 0) {
-            packed_tokens = try std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, @max(1, n_packed));
+            packed_tokens = try std.heap.c_allocator.alloc(llama.api.types.llama_token, @max(1, n_packed));
             nread = llama.api.state.llama_state_seq_load_file(self.ctx_tgt, path_z.ptr, slot.id, packed_tokens.ptr, packed_tokens.len, &n_packed);
         }
         if (nread == 0) {
@@ -4618,7 +4619,7 @@ pub const Impl = struct {
             {
                 ggmlAssert(!slot.prompt.tokens.has_mtmd, 3813, "!slot.prompt.tokens.has_mtmd");
 
-                const new_tokens = try std.heap.c_allocator.dupe(llama.impl.llama_c.llama_token, slot.prompt.tokens.getTokens()); // copy
+                const new_tokens = try std.heap.c_allocator.dupe(llama.api.types.llama_token, slot.prompt.tokens.getTokens()); // copy
                 defer std.heap.c_allocator.free(new_tokens);
                 const nk: usize = @intCast(n_keep);
                 const nd: usize = @intCast(n_discard);
@@ -4687,7 +4688,7 @@ pub const Impl = struct {
                     );
 
                     if (use_ckpt_dft) {
-                        try slot.spec_ckpt.updateDft(std.heap.c_allocator, self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+                        try slot.spec_ckpt.updateDft(std.heap.c_allocator, self.ctx_dft, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
                     }
 
                     std.heap.c_allocator.free(slot.spec_prompt);
@@ -4726,7 +4727,7 @@ pub const Impl = struct {
 
         if (self.ctx_dft != null) {
             if (use_ckpt_dft_full) {
-                ggmlAssert(ckpt.loadDft(self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 3930, "ckpt.load_dft(ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
+                ggmlAssert(ckpt.loadDft(self.ctx_dft, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 3930, "ckpt.load_dft(ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
             }
 
             if (!llama.api.context.llama_memory_seq_rm(llama.api.context.llama_get_memory(self.ctx_dft), slot.id, ckpt.pos_max + 1, -1)) {
@@ -4741,7 +4742,7 @@ pub const Impl = struct {
             const use_ckpt_dft = (self.ctx_dft_seq_rm_type == .rs and draft.items.len > llama.api.context.llama_n_rs_seq(self.ctx_dft));
 
             if (use_ckpt_tgt) {
-                try ckpt.updateTgt(std.heap.c_allocator, self.ctx_tgt, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+                try ckpt.updateTgt(std.heap.c_allocator, self.ctx_tgt, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
 
                 slt(.dbg, "operator()", slot, "created speculative checkpoint (pos_min = %d, pos_max = %d, n_tokens = %d, size = %.3f MiB, draft = %.3f MiB)\n", .{
                     ckpt.pos_min,                                                 ckpt.pos_max,                                                       slot.prompt.nTokens(),
@@ -4750,7 +4751,7 @@ pub const Impl = struct {
             }
 
             if (use_ckpt_dft) {
-                try ckpt.updateDft(std.heap.c_allocator, self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+                try ckpt.updateDft(std.heap.c_allocator, self.ctx_dft, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
             }
         }
     }
@@ -5049,8 +5050,8 @@ pub const Impl = struct {
 
                         if (reuse.ckpt) |cur| {
                             // restore the context checkpoint
-                            if (!cur.loadTgt(self.ctx_tgt, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) or
-                                !cur.loadDft(self.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY))
+                            if (!cur.loadTgt(self.ctx_tgt, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) or
+                                !cur.loadDft(self.ctx_dft, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY))
                             {
                                 if (cur.id_task != -1) {
                                     ggmlAbort(4255, "failed to restore context checkpoint\n", .{});
@@ -5421,13 +5422,13 @@ pub const Impl = struct {
     }
 
     const DecodeWork = struct {
-        ctx: ?*llama.impl.llama_c.llama_context,
+        ctx: ?*llama.api.types.llama_context,
         view: *tools_common.common.Batch,
         has_output: bool,
         ret: c_int = 0,
 
         fn run(w: *DecodeWork) anyerror!void {
-            w.ret = llama.api.context.llama_process(w.ctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, w.view.get());
+            w.ret = llama.api.context.llama_process(w.ctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, w.view.get());
             if (w.ret == 0 and w.has_output) {
                 llama.api.context.llama_synchronize(w.ctx);
             }
@@ -5647,7 +5648,7 @@ pub const Impl = struct {
     }
 
     /// The `accept_special_token` lambda of `post_decode` (server-context.cpp:4776 @1579b0254).
-    fn acceptSpecialToken(self: *const Impl, slot: *const Slot, token: llama.impl.llama_c.llama_token) bool {
+    fn acceptSpecialToken(self: *const Impl, slot: *const Slot, token: llama.api.types.llama_token) bool {
         if (self.params_base.special) return true;
         for (slot.taskRef().params.sampling.preserved_tokens.items) |t| {
             if (t == token) return true;
@@ -5721,7 +5722,7 @@ pub const Impl = struct {
         slot.smpl.?.accept(id, true);
 
         // here we have synchronized the llama_context (due to the sampling above), so we can do time measurement
-        const t_now = llama.impl.llama_c.ggml_time_us();
+        const t_now = ggml.runtime.ggml_time_us();
 
         slot.stats.n_gen += 1;
 
@@ -5789,14 +5790,14 @@ pub const Impl = struct {
             // drafters that fill no distribution fall back here
             const use_rejection = slot.useSpecRejection() and slot.spec_draft_q.items.len != 0;
 
-            var accepted: []llama.impl.llama_c.llama_token = undefined;
+            var accepted: []llama.api.types.llama_token = undefined;
             if (synth_probs.len != 0) {
                 // synthetic acceptance replaces verification entirely, so it comes first
                 accepted = try sampleAndAcceptSynth(a, slot.smpl.?, slot.ctx_tgt, spec_i_batch.items, slot.spec_draft.items, synth_probs, &slot.spec_synth_rng, slot.spec_is_replay);
             } else if (slot.spec_is_replay) {
                 accepted = try acceptReplay(a, slot.smpl.?, slot.ctx_tgt, spec_i_batch.items, slot.spec_draft.items);
             } else if (use_rejection) {
-                const q = try a.alloc([]const llama.impl.llama_c.llama_token_data, slot.spec_draft_q.items.len);
+                const q = try a.alloc([]const llama.api.types.llama_token_data, slot.spec_draft_q.items.len);
                 for (slot.spec_draft_q.items, q) |*v, *o| o.* = v.items;
                 accepted = try slot.smpl.?.sampleAndAcceptNRejection(a, slot.ctx_tgt, spec_i_batch.items, slot.spec_draft.items, q, false);
             } else {
@@ -5827,10 +5828,10 @@ pub const Impl = struct {
 
                     slt(.dbg, func, slot, "restoring speculative checkpoint (pos_min = %d, pos_max = %d, size = %zu)\n", .{ ckpt.pos_min, ckpt.pos_max, ckpt.size() });
 
-                    ggmlAssert(ckpt.loadTgt(slot.ctx_tgt, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 4960, "ckpt.load_tgt(slot.ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
+                    ggmlAssert(ckpt.loadTgt(slot.ctx_tgt, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 4960, "ckpt.load_tgt(slot.ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
 
                     if (slot.ctx_dft != null) {
-                        ggmlAssert(ckpt.loadDft(slot.ctx_dft, slot.id, llama.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 4963, "ckpt.load_dft(slot.ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
+                        ggmlAssert(ckpt.loadDft(slot.ctx_dft, slot.id, llama.api.types.LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY), 4963, "ckpt.load_dft(slot.ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)");
                     }
 
                     slot.mem.seqRm(slot.id, ckpt.pos_max + 1, -1);
@@ -5852,7 +5853,7 @@ pub const Impl = struct {
             try slot.spec_draft.appendSlice(std.heap.c_allocator, accepted);
         }
 
-        const ids = try a.dupe(llama.impl.llama_c.llama_token, slot.spec_draft.items);
+        const ids = try a.dupe(llama.api.types.llama_token, slot.spec_draft.items);
         slot.spec_draft.clearRetainingCapacity(); // std::move
 
         var n_accepted = ids.len - 1;
@@ -5967,7 +5968,7 @@ pub const Impl = struct {
     /// @1579b0254): call before submitting a decode, so that the queued
     /// prompt stats can be timed.
     fn metricsPreDecode(self: *Impl) void {
-        self.t_decode_start = llama.impl.llama_c.ggml_time_us();
+        self.t_decode_start = ggml.runtime.ggml_time_us();
     }
 
     /// Ports `server_context_impl`'s `metrics_queue_prompt` (server-context.cpp:5069
@@ -5989,7 +5990,7 @@ pub const Impl = struct {
         if (self.n_prompt_queued == 0) {
             return;
         }
-        self.metrics.addPrompt(self.n_prompt_queued, @bitCast(llama.impl.llama_c.ggml_time_us() - self.t_prompt_start));
+        self.metrics.addPrompt(self.n_prompt_queued, @bitCast(ggml.runtime.ggml_time_us() - self.t_prompt_start));
         self.n_prompt_queued = 0;
     }
 
@@ -6035,7 +6036,7 @@ pub const Impl = struct {
 
         // advance the prompt timing of the slots that had tokens in this batch
         // note: a second pass, it must run after the sync to reflect the compute
-        const t_now = llama.impl.llama_c.ggml_time_us();
+        const t_now = ggml.runtime.ggml_time_us();
         i = off;
         while (i < off + n_tokens) : (i += 1) {
             const t = &self.batch.tokens.items[@intCast(i)];
@@ -6133,7 +6134,7 @@ pub const ServerContext = struct {
 
     /// Ports `server_context`'s `get_llama_context` (server-context.cpp:5192
     /// @1579b0254): null while sleeping.
-    pub fn getLlamaContext(self: *const ServerContext) ?*llama.impl.llama_c.llama_context {
+    pub fn getLlamaContext(self: *const ServerContext) ?*llama.api.types.llama_context {
         return self.impl.ctx_tgt;
     }
 

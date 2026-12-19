@@ -63,8 +63,8 @@ pub const Pipeline = struct {
 /// `mul_mat_id` form, the accumulator, and whether it is the Stream-K
 /// variant.
 pub const MatmulPipelineKey = struct {
-    type_a: ggml.impl.ggml_c.ggml_type,
-    type_b: ggml.impl.ggml_c.ggml_type,
+    type_a: ggml.types.ggml_type,
+    type_b: ggml.types.ggml_type,
     mul_mat_id: bool,
     f16acc: bool,
     stream_k: bool = false,

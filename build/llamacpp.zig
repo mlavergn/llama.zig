@@ -1,14 +1,11 @@
-//! Build graph for the vendored llama.cpp reference tree.
+//! The port's build graph: ggml's and libllama's modules, with the backends
+//! the options select, and the helpers every build of them shares.
 //!
-//! Replaces the CMake files under `llama.cpp/` for the macOS arm64
-//! configuration this project targets, and for a CPU-only build off Apple
-//! platforms (see `isApple`). The sources are compiled exactly as
-//! upstream ships them — nothing under `llama.cpp/` is modified — so this file
-//! is a translation of the build description, not of the code.
-//!
-//! The `-D` options that `make buildmacos` passes to CMake are hardcoded here:
-//! static libraries, Metal on with the shader library embedded, Accelerate on,
-//! BLAS and OpenMP off, no curl.
+//! **Not a port.** This is build description. Upstream's own builds -- the
+//! references the gates compare against -- are the sync's
+//! (`testing/build/reference.zig`); what this file still compiles from
+//! `llama.cpp/` is upstream's host layer of a backend whose `-D<backend>-port`
+//! is off, which only the gates ask for.
 
 const std = @import("std");
 const upstream = @import("upstream.zig");
@@ -26,11 +23,10 @@ const quiet = [_][]const u8{
     "-Wno-unused-variable",
 };
 
-const c_flags = [_][]const u8{"-std=c11"} ++ quiet;
-const cxx_flags = [_][]const u8{"-std=c++17"} ++ quiet;
+pub const c_flags = [_][]const u8{"-std=c11"} ++ quiet;
+pub const cxx_flags = [_][]const u8{"-std=c++17"} ++ quiet;
 // Upstream's Metal sources use manual reference counting and bridge freely
 // between void* and Obj-C object pointers, so ARC must stay off.
-const objc_flags = [_][]const u8{"-std=c11"} ++ quiet;
 
 /// Whether the target gets the Apple configuration: Metal, its Obj-C host
 /// layer and embedded kernels, and Accelerate. Every Darwin target -- macOS,
@@ -42,7 +38,7 @@ const objc_flags = [_][]const u8{"-std=c11"} ++ quiet;
 /// - `opts`: the build options; only the target is read.
 ///
 /// Return: true for a Darwin target.
-fn isApple(opts: Options) bool {
+pub fn isApple(opts: Options) bool {
     return opts.target.result.os.tag.isDarwin();
 }
 
@@ -72,7 +68,7 @@ const accelerate_defines = [_][]const u8{
 };
 
 /// Joins the flag lists into one slice owned by the build graph.
-fn flags(b: *std.Build, parts: []const []const []const u8) []const []const u8 {
+pub fn flags(b: *std.Build, parts: []const []const []const u8) []const []const u8 {
     return std.mem.concat(b.allocator, []const u8, parts) catch @panic("OOM");
 }
 
@@ -124,16 +120,6 @@ pub fn writeAppleLibcFile(b: *std.Build, sdk: []const u8) std.Build.LazyPath {
     , .{ sdk, sdk, sdk, sdk }));
 }
 
-/// Translates `src/ggml/c_import.h`, the ggml headers `src/ggml/impl.zig` imports.
-///
-/// Zig 0.17 has no `@cImport`, so the header list that file imported inline is
-/// translated here and added, as `ggml_c`, to every module rooted in `src/ggml/`.
-///
-/// Parameters:
-/// - `b`: the build graph.
-/// - `opts`: target and optimize mode.
-///
-/// Return: the translated module, owned by the build graph.
 /// One `stdlib` module per target and optimize mode, shared by every module of
 /// a build that imports it.
 var stdlib_modules: std.ArrayList(struct {
@@ -167,6 +153,8 @@ pub fn stdlibModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
         // libc unasked.
         .link_libc = true,
     });
+    // `objc.zig` calls the Objective-C runtime, libobjc on Darwin.
+    if (target.result.os.tag.isDarwin()) module.linkSystemLibrary("objc", .{});
     stdlib_modules.append(b.allocator, .{ .target = target, .optimize = optimize, .module = module }) catch @panic("OOM");
     return module;
 }
@@ -181,37 +169,40 @@ pub fn stdlibOf(module: *std.Build.Module) *std.Build.Module {
     return module.import_table.get("stdlib").?;
 }
 
-fn ggmlCModule(b: *std.Build, opts: Options) *std.Build.Module {
-    const translate = b.addTranslateC(.{
-        .root_source_file = b.path("src/ggml/c_import.h"),
-        .target = opts.target,
-        .optimize = opts.optimize,
-    });
-    translate.addIncludePath(b.path(root ++ "/ggml/include"));
-    translate.addIncludePath(b.path(root ++ "/ggml/src"));
-    translate.addIncludePath(b.path(root ++ "/ggml/src/ggml-cpu"));
-    return translate.createModule();
-}
-
-/// Translates `src/llama/c_import.h`, the headers `src/llama/impl.zig` imports.
-///
-/// Zig 0.17 has no `@cImport`; the result is added to libllama's module as
-/// `llama_c`.
+/// Sets `use_llvm` on every compile step in the graph that compiles ggml's
+/// Zig, as `libggml.a` does: its x86 kernels call LLVM's intrinsics by name,
+/// which only the LLVM backend resolves. libllama imports ggml's module, so
+/// every executable and test that compiles libllama's module compiles ggml
+/// too. Call it once the graph is complete.
 ///
 /// Parameters:
-/// - `b`: the build graph.
-/// - `opts`: target and optimize mode.
-///
-/// Return: the translated module, owned by the build graph.
-fn llamaCModule(b: *std.Build, opts: Options) *std.Build.Module {
-    const translate = b.addTranslateC(.{
-        .root_source_file = b.path("src/llama/c_import.h"),
-        .target = opts.target,
-        .optimize = opts.optimize,
-    });
-    translate.addIncludePath(b.path(root ++ "/include"));
-    translate.addIncludePath(b.path(root ++ "/ggml/include"));
-    return translate.createModule();
+/// - `b`: the build graph; its top-level steps are walked.
+pub fn useLlvmWithGgml(b: *std.Build) void {
+    var seen: std.AutoHashMapUnmanaged(*std.Build.Step, void) = .empty;
+    var stack: std.ArrayList(*std.Build.Step) = .empty;
+    for (b.top_level_steps.values()) |tls| stack.append(b.allocator, &tls.step) catch @panic("OOM");
+    while (stack.pop()) |step| {
+        if ((seen.getOrPut(b.allocator, step) catch @panic("OOM")).found_existing) continue;
+        stack.appendSlice(b.allocator, step.dependencies.items) catch @panic("OOM");
+        const compile = step.cast(std.Build.Step.Compile) orelse continue;
+        if (compile.use_llvm == null and importsGgml(b, compile.root_module)) compile.use_llvm = true;
+    }
+}
+
+/// Whether `top`'s module graph contains ggml's root, `src/ggml/module.zig`.
+fn importsGgml(b: *std.Build, top: *std.Build.Module) bool {
+    var seen: std.AutoHashMapUnmanaged(*std.Build.Module, void) = .empty;
+    var stack: std.ArrayList(*std.Build.Module) = .empty;
+    stack.append(b.allocator, top) catch @panic("OOM");
+    while (stack.pop()) |m| {
+        if ((seen.getOrPut(b.allocator, m) catch @panic("OOM")).found_existing) continue;
+        if (m.root_source_file) |lp| switch (lp) {
+            .src_path => |sp| if (std.mem.endsWith(u8, sp.sub_path, "src/ggml/module.zig")) return true,
+            else => {},
+        };
+        stack.appendSlice(b.allocator, m.import_table.values()) catch @panic("OOM");
+    }
+    return false;
 }
 
 /// The Metal kernels embedded into the binary, one shader library per entry.
@@ -232,80 +223,14 @@ const metal_kernels = [_][]const u8{
     "misc",
 };
 
-const ggml_base_sources = [_][]const u8{
-    // Empty: ggml-alloc.c is ported (src/ggml/alloc.zig), ggml.c is ported
-    // (src/ggml/*.zig), and ggml-quants.c is ported (src/ggml/quants/).
-    // Nothing under ggml/src/ is compiled as C any more.
-};
-
-const ggml_cpu_c_sources = [_][]const u8{
-    // Empty: ggml-cpu.c, ggml-cpu/quants.c and ggml-cpu/arch/arm/quants.c are
-    // all ported. **No C compiles anywhere under ggml/src/ any more.**
-};
-
-const ggml_metal_objc_sources = [_][]const u8{
-    "ggml/src/ggml-metal/ggml-metal-device.m",
-    "ggml/src/ggml-metal/ggml-metal-context.m",
-};
-
-// Every translation unit under `src/` is ported to Zig: libllama swapped
-// once, at `llama.h`. `libllama.a` is now the Zig
-// alone -- `src/llama/module.zig`, with `exports.zig` exporting the C API.
-//
-// The stock C++ is still compiled, as `libllama-ref.a`, for the in-process
-// harnesses (`testing/scripts/*-diff`), which link it beside the port and compare.
-// It is the whole of upstream's libllama, the sampler and the grammar
-// included, unmodified.
-const llama_ref_sources = [_][]const u8{
-    "src/llama.cpp",
-    "src/llama-adapter.cpp",
-    "src/llama-arch.cpp",
-    "src/llama-batch.cpp",
-    "src/llama-chat.cpp",
-    "src/llama-context.cpp",
-    "src/llama-cparams.cpp",
-    "src/llama-grammar.cpp",
-    "src/llama-graph.cpp",
-    "src/llama-hparams.cpp",
-    "src/llama-impl.cpp",
-    "src/llama-io.cpp",
-    "src/llama-kv-cache.cpp",
-    "src/llama-kv-cache-iswa.cpp",
-    "src/llama-kv-cache-dsa.cpp",
-    "src/llama-kv-cache-dsa-iswa.cpp",
-    "src/llama-kv-cache-msa.cpp",
-    "src/llama-kv-cache-dsv4.cpp",
-    "src/llama-memory.cpp",
-    "src/llama-moe-cache.cpp",
-    "src/llama-memory-hybrid.cpp",
-    "src/llama-memory-hybrid-iswa.cpp",
-    "src/llama-memory-hybrid-idx.cpp",
-    "src/llama-memory-recurrent.cpp",
-    "src/llama-mmap.cpp",
-    "src/llama-model-loader.cpp",
-    "src/llama-model-saver.cpp",
-    "src/llama-model.cpp",
-    "src/llama-quant.cpp",
-    "src/llama-sampler.cpp",
-    "src/llama-vocab.cpp",
-    "src/unicode-data.cpp",
-    "src/unicode.cpp",
-};
-
-/// Everything the reference build produces, so callers can wire up whichever
-/// pieces they need without reaching back into this file's internals.
+/// The port's two modules, which every consumer compiles from source.
 pub const Artifacts = struct {
-    /// ggml plus its CPU and Metal backends, as one static archive.
-    ggml: *std.Build.Step.Compile,
-    /// libllama, linked against `ggml`: the port, all Zig.
-    llama: *std.Build.Step.Compile,
-    /// Upstream's libllama, the stock C++ unmodified, for the in-process
-    /// harnesses that compare the port against it.
-    llama_ref: *std.Build.Step.Compile,
-    /// The ggml module, exposed so the ported Zig under `src/ggml/` can be
-    /// unit-tested. Tests need the same C sources and frameworks the library
-    /// does, because ported code calls back into the parts still in C.
-    ggml_module: *std.Build.Module,
+    /// ggml, with its CPU, Metal, CUDA, Vulkan and BLAS backends as the
+    /// options select: the port, a module every consumer compiles from
+    /// source.
+    ggml: *std.Build.Module,
+    /// libllama, importing `ggml`: the port, a module.
+    llama: *std.Build.Module,
 };
 
 /// Options that shape the reference build.
@@ -382,21 +307,18 @@ pub const Cuda = struct {
     fa_quants: []const u8 = "all",
 };
 
-/// Declares the ggml and llama static libraries and returns them.
-///
-/// Compiles the vendored sources with the macOS arm64 flag set. Must be called
-/// once per build invocation; the returned artifacts are owned by `b`.
+/// Declares the ggml and llama modules and returns them. Must be called once
+/// per build invocation; the modules are owned by `b`.
 ///
 /// Parameters:
 /// - `b`: the build graph the compile steps are registered on.
 /// - `opts`: target, optimize mode, and macOS SDK path.
 ///
-/// Return: the built libraries; propagates errors from reading `src/models/`.
+/// Return: the modules; propagates errors from reading the CUDA sources.
 pub fn add(b: *std.Build, opts: Options) !Artifacts {
     const ggml = try addGgml(b, opts);
     const llama = addLlama(b, opts, ggml);
-    const llama_ref = try addLlamaRef(b, opts, ggml);
-    return .{ .ggml = ggml, .llama = llama, .llama_ref = llama_ref, .ggml_module = ggml.root_module };
+    return .{ .ggml = ggml, .llama = llama };
 }
 
 /// Builds ggml with its CPU and Metal backends as a single static archive.
@@ -411,7 +333,7 @@ pub fn add(b: *std.Build, opts: Options) !Artifacts {
 /// - `opts`: target, optimize mode, and macOS SDK path.
 ///
 /// Return: the ggml static library; propagates allocation failure.
-fn addGgml(b: *std.Build, opts: Options) !*std.Build.Step.Compile {
+fn addGgml(b: *std.Build, opts: Options) !*std.Build.Module {
     const mod = b.createModule(.{
         // Rooting the module at our Zig barrel is what lets ported code share
         // an archive with the C it replaces: Zig objects and C objects land in
@@ -460,14 +382,11 @@ fn addGgml(b: *std.Build, opts: Options) !*std.Build.Step.Compile {
         options.addOption(bool, f.option, if (opts.vulkan) |vk| hasDefine(vk.features, f.define) else false);
     }
     mod.addOptions("config", options);
-    mod.addImport("ggml_c", ggmlCModule(b, opts));
     mod.addImport("stdlib", stdlibModule(b, opts.target, opts.optimize));
     addVarargsShim(b, mod, opts);
 
-    mod.addIncludePath(b.path(root ++ "/ggml/include"));
-    mod.addIncludePath(b.path(root ++ "/ggml/src"));
-    mod.addIncludePath(b.path(root ++ "/ggml/src/ggml-cpu"));
-    mod.addIncludePath(b.path(root ++ "/ggml/src/ggml-metal"));
+    // `varargs.c` includes `ggml.h`, carried.
+    mod.addIncludePath(b.path(upstream.include_dir));
 
     // Backend selection. Upstream sets these from the -D options; this build
     // targets one configuration per platform, so they are fixed.
@@ -487,24 +406,14 @@ fn addGgml(b: *std.Build, opts: Options) !*std.Build.Step.Compile {
     };
     const defines = flags(b, &.{ &common_defines, if (isApple(opts)) &apple_defines else &.{} });
 
-    mod.addCSourceFiles(.{
-        .root = b.path(root),
-        .files = &ggml_base_sources ++ &ggml_cpu_c_sources,
-        .flags = flags(b, &.{ &c_flags, defines }),
-    });
-
     // ggml.c is ported and swapped out: see src/ggml/{impl,types,context,
     // runtime,ops,graph,quantize}.zig, reached through the module barrel this
     // library is rooted at. Nothing compiles it any more, so the linker's
     // missing-symbol errors are what prove the port is complete.
 
+    // `ggml-metal-device.m` and `ggml-metal-context.m` are ported too
+    // (src/ggml/metal/device.zig, context.zig).
     if (isApple(opts)) {
-        mod.addCSourceFiles(.{
-            .root = b.path(root),
-            .files = &ggml_metal_objc_sources,
-            .flags = flags(b, &.{ &objc_flags, defines }),
-        });
-
         for (metal_kernels) |kind| {
             mod.addAssemblyFile(embedMetalKernel(b, kind));
         }
@@ -520,14 +429,13 @@ fn addGgml(b: *std.Build, opts: Options) !*std.Build.Step.Compile {
     if (opts.vulkan) |vk| try addVulkan(b, mod, vk);
     if (opts.blas) |bl| addBlas(b, mod, bl, defines);
 
-    // LLVM's backend, always. The port calls LLVM intrinsics by name --
-    // `sdot` and `smmla` on ARM, `vcvtps2ph` on x86 -- which only that
-    // backend understands. Zig 0.17's own x86_64 backend, its Debug default,
-    // emits them as undefined external symbols instead. Measured: the x86
-    // Debug link failed on `llvm.x86.vcvtps2ph.256`.
-    const lib = b.addLibrary(.{ .name = "ggml", .root_module = mod, .linkage = .static, .use_llvm = true });
-    lib.setLibCFile(opts.libc_file);
-    return lib;
+    // Every compile step that includes this module needs LLVM's backend:
+    // the port calls LLVM intrinsics by name -- `sdot` and `smmla` on ARM,
+    // `vcvtps2ph` on x86 -- which only that backend understands. Zig 0.17's
+    // own x86_64 backend, its Debug default, emits them as undefined external
+    // symbols instead (measured: `llvm.x86.vcvtps2ph.256`). `useLlvmWithGgml`
+    // sets it once the graph is complete.
+    return mod;
 }
 
 /// The `-D` flags upstream's CMake gives every `ggml-cuda` translation unit
@@ -704,8 +612,8 @@ fn addCuda(b: *std.Build, mod: *std.Build.Module, cuda: Cuda) !void {
 /// - `cuda`: carries `fa_quants`.
 ///
 /// Return: paths relative to the build root; propagates directory errors.
-fn cudaSources(b: *std.Build, cuda: Cuda) ![]const []const u8 {
-    const dir_path = root ++ "/ggml/src/ggml-cuda";
+pub fn cudaSources(b: *std.Build, cuda: Cuda) ![]const []const u8 {
+    const dir_path = upstream.cuda_kernels ++ "/ggml-cuda";
     var files: std.ArrayList([]const u8) = .empty;
     const instance_prefixes = [_][]const u8{ "mmq", "mmf" };
     const fa_combinations = cudaFaCombinations(b, cuda).combinations;
@@ -754,7 +662,7 @@ fn cudaSources(b: *std.Build, cuda: Cuda) ![]const []const u8 {
 }
 
 /// What one `nvcc` run produces.
-const NvccOutput = enum {
+pub const NvccOutput = enum {
     /// `-c`: a host object with the device code registered through cudart.
     /// The reference.
     object,
@@ -772,8 +680,8 @@ const NvccOutput = enum {
 /// - `extra`: further arguments, e.g. the `-D` renames of `addCudaRef`.
 ///
 /// Return: the output file, valid for the build's lifetime.
-fn nvccCompile(b: *std.Build, cuda: Cuda, file: []const u8, kind: NvccOutput, extra: []const []const u8) std.Build.LazyPath {
-    const dir_path = root ++ "/ggml/src/ggml-cuda";
+pub fn nvccCompile(b: *std.Build, cuda: Cuda, file: []const u8, kind: NvccOutput, extra: []const []const u8) std.Build.LazyPath {
+    const dir_path = upstream.cuda_kernels ++ "/ggml-cuda";
     const nvcc = b.pathJoin(&.{ cuda.toolkit, "bin", "nvcc" });
     const gencode = b.fmt("--generate-code=arch=compute_{s},code=[compute_{s},sm_{s}]", .{ cuda.arch, cuda.arch, cuda.arch });
     const mode = switch (kind) {
@@ -784,8 +692,10 @@ fn nvccCompile(b: *std.Build, cuda: Cuda, file: []const u8, kind: NvccOutput, ex
     run.addArgs(&cuda_defines);
     run.addArgs(cudaFaDefines(b, cuda));
     run.addArgs(extra);
-    run.addDirectoryArg2(b.path(root ++ "/ggml/include"), .{ .prefix = "-I" });
-    run.addDirectoryArg2(b.path(root ++ "/ggml/src"), .{ .prefix = "-I" });
+    // Upstream's `-I ggml/include -I ggml/src`: the carried headers, and the
+    // directory that holds `ggml-cuda/` for its qualified includes.
+    run.addDirectoryArg2(b.path(upstream.include_dir), .{ .prefix = "-I" });
+    run.addDirectoryArg2(b.path(upstream.cuda_kernels), .{ .prefix = "-I" });
     run.addDirectoryArg2(b.path(dir_path), .{ .prefix = "-I" });
     // nvcc writes a make-style depfile, so editing a `.cuh` rebuilds
     // exactly the outputs that include it.
@@ -868,9 +778,8 @@ fn addCudaPort(b: *std.Build, mod: *std.Build.Module, cuda: Cuda, files: []const
 /// Translates `src/ggml/cuda/c_import.h`: the driver API, the runtime API
 /// and cuBLAS.
 ///
-/// A second translation beside `ggml_c` is safe here, where it would not be
-/// for a ggml header: none of these headers includes ggml's, so no type
-/// appears in both and none can come out twice incompatibly.
+/// The toolkit's own headers, translated: none of them includes ggml's, so no
+/// type appears both here and in ggml's ported headers.
 ///
 /// Parameters:
 /// - `b`: the build graph.
@@ -886,46 +795,6 @@ fn cudaCModule(b: *std.Build, mod: *std.Build.Module, cuda: Cuda) *std.Build.Mod
     });
     translate.addIncludePath(.{ .cwd_relative = b.pathJoin(&.{ cuda.toolkit, "include" }) });
     return translate.createModule();
-}
-
-/// The `ggml-cuda.h` functions upstream's objects export unmangled --
-/// measured with `nm -g --defined-only` over all 192 objects: these ten, all
-/// in `ggml-cuda.o`, and nothing else.
-pub const cuda_c_exports = [_][]const u8{
-    "ggml_backend_cuda_buffer_type",
-    "ggml_backend_cuda_get_device_count",
-    "ggml_backend_cuda_get_device_description",
-    "ggml_backend_cuda_get_device_memory",
-    "ggml_backend_cuda_host_buffer_type",
-    "ggml_backend_cuda_init",
-    "ggml_backend_cuda_reg",
-    "ggml_backend_cuda_register_host_buffer",
-    "ggml_backend_cuda_unregister_host_buffer",
-    "ggml_backend_is_cuda",
-};
-
-/// Builds upstream's CUDA backend a second time, with `cuda_c_exports`
-/// renamed to `ref_*`, as `libggml-cuda-ref.a`.
-///
-/// For the in-process gates (`cuda-ops-diff`): the reference and the port
-/// are registered side by side in one process and asked the same
-/// questions. Renaming on the command line renames the definitions and
-/// every internal caller alike, which is what `repack-diff` relies on too.
-/// The objects' remaining exports are C++-mangled and the Zig port defines
-/// none of them, so nothing else collides.
-///
-/// Parameters:
-/// - `b`: the build graph.
-/// - `opts`: target and optimize mode; `opts.cuda` must be set.
-///
-/// Return: the library; propagates directory errors.
-pub fn addCudaRef(b: *std.Build, opts: Options) !*std.Build.Step.Compile {
-    const cuda = opts.cuda.?;
-    const mod = b.createModule(.{ .target = opts.target, .optimize = opts.optimize, .link_libc = true });
-    var renames: std.ArrayList([]const u8) = .empty;
-    for (cuda_c_exports) |name| try renames.append(b.allocator, b.fmt("-D{s}=ref_{s}", .{ name, name }));
-    for (try cudaSources(b, cuda)) |file| mod.addObjectFile(nvccCompile(b, cuda, file, .object, renames.items));
-    return b.addLibrary(.{ .name = "ggml-cuda-ref", .root_module = mod, .linkage = .static });
 }
 
 /// Adds the CUDA runtime, cuBLAS, the driver, libstdc++ and libgcc_s to a
@@ -1020,7 +889,7 @@ fn hasDefine(defines: []const []const u8, define: []const u8) bool {
 /// buffer and debug code split out of it, and its multi-device
 /// all-reduce, `ggml-vulkan-comm.cpp` (ggml-vulkan/CMakeLists.txt:62-71
 /// @cd959bae9).
-const vulkan_sources = [_][]const u8{
+pub const vulkan_sources = [_][]const u8{
     "ggml/src/ggml-vulkan/ggml-vulkan.cpp",
     "ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp",
     "ggml/src/ggml-vulkan/ggml-vulkan-comm.cpp",
@@ -1030,7 +899,7 @@ const vulkan_sources = [_][]const u8{
 /// The flags `ggml-vulkan.cpp` compiles with in the reference: ggml's own,
 /// `GGML_USE_VULKAN`, and the extension macros. `NDEBUG` is upstream's
 /// release default, as for CUDA.
-fn vulkanCxxFlags(b: *std.Build, vk: Vulkan, extra: []const []const u8) []const []const u8 {
+pub fn vulkanCxxFlags(b: *std.Build, vk: Vulkan, extra: []const []const u8) []const []const u8 {
     var list: std.ArrayList([]const u8) = .empty;
     list.appendSlice(b.allocator, &cxx_flags) catch @panic("OOM");
     list.appendSlice(b.allocator, &.{ "-DGGML_USE_VULKAN", "-DGGML_SCHED_MAX_COPIES=4", "-DNDEBUG" }) catch @panic("OOM");
@@ -1046,7 +915,7 @@ fn vulkanCxxFlags(b: *std.Build, vk: Vulkan, extra: []const []const u8) []const 
 }
 
 /// What one generation of the shaders produced.
-const VulkanShaders = struct {
+pub const VulkanShaders = struct {
     /// The directory holding `ggml-vulkan-shaders.hpp`.
     header_dir: std.Build.LazyPath,
     /// One generated `.cpp` per shader file, holding its variants' SPIR-V.
@@ -1057,15 +926,17 @@ const VulkanShaders = struct {
 /// it. See `vulkanShaders`.
 var vulkan_shaders_once: ?VulkanShaders = null;
 
-/// Runs upstream's `vulkan-shaders-gen` over every shader file, once per build
+/// Runs the Vulkan shader generator over every shader file, once per build
 /// graph, and returns its output.
 ///
-/// The steps are those of `llama.cpp.zmake`'s `addVulkan`, which replaces
-/// CMake's `ExternalProject` (`ggml-vulkan/CMakeLists.txt:149-259`): the
-/// generator built for the host with the extension macros, run once with no
-/// source for the header and once per `.comp` with `--glslc`. Every `.comp`
-/// and `.glsl` is an input of every run, because `glslc` resolves the
-/// includes and Zig cannot see them.
+/// The generator is `build/vulkan_shaders_gen.zig`, the port of upstream's
+/// `vulkan-shaders-gen.cpp` (held to it by `testing/scripts/vk-gen-diff`),
+/// built for the host with the extension features as `config` options. The
+/// steps are those of `llama.cpp.zmake`'s `addVulkan`, which replaces
+/// CMake's `ExternalProject` (`ggml-vulkan/CMakeLists.txt:149-259`): run once
+/// with no source for the header and once per `.comp` with `--glslc`. Every
+/// `.comp` and `.glsl` is an input of every run, because `glslc` resolves
+/// the includes and Zig cannot see them.
 ///
 /// **Once** is the point: `glslc -O` is not
 /// reproducible on `tri_f16`, so the reference objects and the port's
@@ -1078,21 +949,22 @@ var vulkan_shaders_once: ?VulkanShaders = null;
 ///
 /// Return: the generated header directory and `.cpp` files; propagates
 /// directory-read failures.
-fn vulkanShaders(b: *std.Build, vk: Vulkan) !VulkanShaders {
+pub fn vulkanShaders(b: *std.Build, vk: Vulkan) !VulkanShaders {
     if (vulkan_shaders_once) |done| return done;
-    const shaders_dir = root ++ "/ggml/src/ggml-vulkan/vulkan-shaders";
+    const shaders_dir = upstream.vulkan_shaders;
 
+    const gen_options = b.addOptions();
+    for (vulkan_glslc_features) |f| {
+        gen_options.addOption(bool, f.option, hasDefine(vk.features, f.define));
+    }
     const gen_mod = b.createModule(.{
+        .root_source_file = b.path("build/vulkan_shaders_gen.zig"),
         .target = b.graph.host,
-        .optimize = .fast,
+        .optimize = .ReleaseSafe,
         .link_libc = true,
-        .link_libcpp = true,
-        .sanitize_c = .off,
     });
-    var gen_flags: std.ArrayList([]const u8) = .empty;
-    try gen_flags.appendSlice(b.allocator, &cxx_flags);
-    try gen_flags.appendSlice(b.allocator, vk.features);
-    gen_mod.addCSourceFile(.{ .file = b.path(shaders_dir ++ "/vulkan-shaders-gen.cpp"), .flags = gen_flags.items });
+    gen_mod.addOptions("config", gen_options);
+    gen_mod.addImport("stdlib", stdlibModule(b, b.graph.host, .ReleaseSafe));
     const gen = b.addExecutable(.{ .name = "vulkan-shaders-gen", .root_module = gen_mod });
 
     var comp: std.ArrayList([]const u8) = .empty;
@@ -1169,11 +1041,25 @@ const blas_accelerate_defines = [_][]const u8{
 /// Return: nothing.
 fn addBlas(b: *std.Build, mod: *std.Build.Module, bl: Blas, defines: []const []const u8) void {
     if (bl.port) return;
-    mod.addCSourceFiles(.{
+    // Upstream's translation unit, for the gate, compiled as its own object
+    // against upstream's headers alone: it includes `ggml-blas.h`, which the
+    // port does not carry, and beside the carried `ggml.h` the two would
+    // define every type twice.
+    const ref = b.createModule(.{
+        .target = mod.resolved_target,
+        .optimize = mod.optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+        .sanitize_c = .off,
+    });
+    ref.addIncludePath(b.path(root ++ "/ggml/include"));
+    ref.addIncludePath(b.path(root ++ "/ggml/src"));
+    ref.addCSourceFiles(.{
         .root = b.path(root),
         .files = &.{"ggml/src/ggml-blas/ggml-blas.cpp"},
         .flags = flags(b, &.{ &cxx_flags, defines, &blas_accelerate_defines }),
     });
+    mod.addObject(b.addObject(.{ .name = "ggml-blas-ref", .root_module = ref }));
 }
 
 /// Adds ggml's Vulkan backend to the ggml module.
@@ -1245,86 +1131,6 @@ fn addVulkanPort(b: *std.Build, mod: *std.Build.Module, vk: Vulkan, shaders: Vul
     mod.addImport("vulkan_c", translate.createModule());
 }
 
-/// The functions upstream's `ggml-vulkan.o` exports unmangled, measured with
-/// `nm -g --defined-only`:
-/// `ggml-vulkan.h`'s eight and `vk_conv_block_sizes`, an internal table
-/// missing its `static`.
-pub const vulkan_c_exports = [_][]const u8{
-    "ggml_backend_is_vk",
-    "ggml_backend_vk_buffer_type",
-    "ggml_backend_vk_get_device_count",
-    "ggml_backend_vk_get_device_description",
-    "ggml_backend_vk_get_device_memory",
-    "ggml_backend_vk_host_buffer_type",
-    "ggml_backend_vk_init",
-    "ggml_backend_vk_reg",
-    "vk_conv_block_sizes",
-};
-
-/// Builds upstream's Vulkan backend a second time, with `vulkan_c_exports`
-/// renamed to `ref_*`, as `libggml-vulkan-ref.a`, for the in-process gates
-/// that register it beside the port -- `addCudaRef`'s counterpart.
-///
-/// It carries the shader `.cpp` objects from the build's one generation, so
-/// the reference and the port's table hold the same bytes. Their `*_data`
-/// symbols are the C++'s; the port's table defines no symbol at all, so
-/// nothing collides.
-///
-/// Parameters:
-/// - `b`: the build graph.
-/// - `opts`: target and optimize mode; `opts.vulkan` must be set.
-///
-/// Return: the library; propagates directory errors.
-pub fn addVulkanRef(b: *std.Build, opts: Options) !*std.Build.Step.Compile {
-    const vk = opts.vulkan.?;
-    const shaders = try vulkanShaders(b, vk);
-    const mod = b.createModule(.{
-        .target = opts.target,
-        .optimize = opts.optimize,
-        .link_libc = true,
-        .link_libcpp = true,
-        .sanitize_c = .off,
-    });
-    mod.addIncludePath(b.path(root ++ "/ggml/include"));
-    mod.addIncludePath(b.path(root ++ "/ggml/src"));
-    mod.addIncludePath(shaders.header_dir);
-    var renames: std.ArrayList([]const u8) = .empty;
-    for (vulkan_c_exports) |name| try renames.append(b.allocator, b.fmt("-D{s}=ref_{s}", .{ name, name }));
-    for (shaders.cpps) |cpp| mod.addCSourceFile(.{ .file = cpp, .flags = &cxx_flags });
-    mod.addCSourceFiles(.{
-        .root = b.path(root),
-        .files = &vulkan_sources,
-        .flags = vulkanCxxFlags(b, vk, renames.items),
-    });
-    return b.addLibrary(.{ .name = "ggml-vulkan-ref", .root_module = mod, .linkage = .static });
-}
-
-/// Compiles `testing/harness/vk_push_layout.cpp`, the `static_assert`s
-/// `testing/scripts/gen-vk-push` writes against the push-constant structs of the
-/// real `ggml-vulkan.cpp`, which it includes. Compiling it is the check.
-///
-/// Parameters:
-/// - `b`: the build graph.
-/// - `opts`: target, optimisation and the Vulkan toolchain.
-///
-/// Return: the object; depending on its step runs the check.
-pub fn addVulkanPushLayout(b: *std.Build, opts: Options) !*std.Build.Step.Compile {
-    const vk = opts.vulkan.?;
-    const shaders = try vulkanShaders(b, vk);
-    const mod = b.createModule(.{
-        .target = opts.target,
-        .optimize = opts.optimize,
-        .link_libc = true,
-        .link_libcpp = true,
-        .sanitize_c = .off,
-    });
-    mod.addIncludePath(b.path(root ++ "/ggml/include"));
-    mod.addIncludePath(b.path(root ++ "/ggml/src"));
-    mod.addIncludePath(shaders.header_dir);
-    mod.addCSourceFile(.{ .file = b.path("testing/harness/vk_push_layout.cpp"), .flags = vulkanCxxFlags(b, vk, &.{}) });
-    return b.addObject(.{ .name = "vk_push_layout", .root_module = mod });
-}
-
 /// Adds the Vulkan loader to a module's link: every module that links a
 /// `libggml.a` built with `-Dvulkan` calls this, as `addCudaLibraries`.
 ///
@@ -1366,15 +1172,15 @@ fn embedMetalKernel(b: *std.Build, kind: []const u8) std.Build.LazyPath {
     const out_asm = run.addOutputFileArg2(b.fmt("ggml-metal-embed-{s}.s", .{kind}), .{});
     _ = out_metal;
 
-    const metal = root ++ "/ggml/src/ggml-metal";
-    run.addFileArg(b.path(metal ++ "/../ggml-common.h"));
+    const metal = upstream.metal_kernels;
+    run.addFileArg(b.path(upstream.include_dir ++ "/ggml-common.h"));
     run.addFileArg(b.path(metal ++ "/ggml-metal-impl.h"));
-    run.addFileArg(b.path(metal ++ "/kernels/common.h"));
-    run.addFileArg(b.path(metal ++ "/kernels/dequantize.h"));
-    run.addFileArg(b.path(metal ++ "/kernels/quantize.h"));
-    run.addFileArg(b.path(metal ++ "/kernels/fa_common.metal"));
-    run.addFileArg(b.path(metal ++ "/kernels/fa_vec_common.metal"));
-    run.addFileArg(b.path(b.fmt(metal ++ "/kernels/{s}.metal", .{kind})));
+    run.addFileArg(b.path(metal ++ "/common.h"));
+    run.addFileArg(b.path(metal ++ "/dequantize.h"));
+    run.addFileArg(b.path(metal ++ "/quantize.h"));
+    run.addFileArg(b.path(metal ++ "/fa_common.metal"));
+    run.addFileArg(b.path(metal ++ "/fa_vec_common.metal"));
+    run.addFileArg(b.path(b.fmt(metal ++ "/{s}.metal", .{kind})));
 
     return out_asm;
 }
@@ -1387,78 +1193,6 @@ const ported_test_c_sources = [_][]const u8{
     // Empty: every C translation unit under ggml/src/ is ported. The traits
     // table resolves entirely to Zig.
 };
-
-/// Builds a static library from the ported Zig alone, for verification.
-///
-/// The point is to make the ported constructors *reachable* before `ggml.c` is
-/// swapped in. Linking a driver against `libggml.a` proves nothing today: that
-/// archive still contains `ggml.c`, so a caller reaches the C implementation
-/// and a comparison would be C against C. This library contains only the Zig,
-/// plus the two C translation units it genuinely depends on, so anything that
-/// links it *must* reach the port.
-///
-/// Return: the library; callers link it instead of `libggml.a`.
-pub fn addPortedGgml(b: *std.Build, opts: Options) *std.Build.Step.Compile {
-    const mod = b.createModule(.{
-        .root_source_file = b.path("src/ggml/module.zig"),
-        .target = opts.target,
-        .optimize = opts.optimize,
-        .link_libc = true,
-        .sanitize_c = .off,
-    });
-
-    const options = b.addOptions();
-    // No `-DGGML_USE_METAL` in this archive's define list and no Metal in its
-    // link, exactly as in the ported test root above. The ported registry
-    // must not reference the Metal backend.
-    options.addOption(bool, "use_metal", false);
-    options.addOption(bool, "use_cuda", false);
-    options.addOption(bool, "use_vulkan", false);
-    options.addOption(bool, "vulkan_port", false);
-    options.addOption(bool, "use_blas", false);
-    options.addOption(bool, "blas_port", false);
-    options.addOption(bool, "cuda_port", false);
-    mod.addOptions("config", options);
-    mod.addImport("ggml_c", ggmlCModule(b, opts));
-    mod.addImport("stdlib", stdlibModule(b, opts.target, opts.optimize));
-    addVarargsShim(b, mod, opts);
-
-    mod.addIncludePath(b.path(root ++ "/ggml/include"));
-    mod.addIncludePath(b.path(root ++ "/ggml/src"));
-    // The CPU sources reach their own headers unqualified.
-    mod.addIncludePath(b.path(root ++ "/ggml/src/ggml-cpu"));
-
-    const common_defines = [_][]const u8{
-        "-DGGML_USE_CPU",
-        "-DGGML_SCHED_MAX_COPIES=4",
-        "-DGGML_USE_LLAMAFILE",
-        // Upstream's CMake defaults GGML_CPU_REPACK to ON
-        // (ggml/CMakeLists.txt:152). Without it `ggml-cpu.cpp` never
-        // registers the repack buffer type, the extra-buffer list is
-        // empty, and `repack.cpp` plus `arch/arm/repack.cpp` compile
-        // into the library unreachable -- 5,692 live lines of dead
-        // code. Measured, by panicking on the one entry point.
-        "-DGGML_USE_CPU_REPACK",
-    };
-    const defines = flags(b, &.{ &common_defines, if (isApple(opts)) &accelerate_defines else &.{} });
-
-    mod.addCSourceFiles(.{
-        .root = b.path(root),
-        .files = &ported_test_c_sources,
-        .flags = flags(b, &.{ &c_flags, defines }),
-    });
-
-    if (isApple(opts)) {
-        addSdkPaths(b, mod, opts.sdk);
-        // `-DGGML_USE_ACCELERATE` sends the vector helpers in `ops.cpp` and
-        // `binary-ops.cpp` to vDSP, so the framework has to come with them.
-        mod.linkFramework("Accelerate", .{});
-    }
-    // LLVM's backend, for the intrinsics; see `addGgml`.
-    const lib = b.addLibrary(.{ .name = "ggml-ported", .root_module = mod, .linkage = .static, .use_llvm = true });
-    lib.setLibCFile(opts.libc_file);
-    return lib;
-}
 
 /// Declares a test step for the ported Zig that has not been swapped in yet.
 ///
@@ -1496,14 +1230,11 @@ fn portedTestModuleInner(
     options.addOption(bool, "blas_port", false);
     options.addOption(bool, "cuda_port", false);
     mod.addOptions("config", options);
-    mod.addImport("ggml_c", ggmlCModule(b, opts));
     mod.addImport("stdlib", stdlibModule(b, opts.target, opts.optimize));
     addVarargsShim(b, mod, opts);
 
-    mod.addIncludePath(b.path(root ++ "/ggml/include"));
-    mod.addIncludePath(b.path(root ++ "/ggml/src"));
-    // The CPU sources reach their own headers unqualified.
-    mod.addIncludePath(b.path(root ++ "/ggml/src/ggml-cpu"));
+    // `varargs.c` includes `ggml.h`, carried.
+    mod.addIncludePath(b.path(upstream.include_dir));
 
     const common_defines = [_][]const u8{
         "-DGGML_USE_CPU",
@@ -1542,95 +1273,21 @@ fn portedTestModuleInner(
 /// - `ggml`: the ggml archive it links against.
 ///
 /// Return: the library.
-fn addLlama(b: *std.Build, opts: Options, ggml: *std.Build.Step.Compile) *std.Build.Step.Compile {
+fn addLlama(b: *std.Build, opts: Options, ggml: *std.Build.Module) *std.Build.Module {
     const mod = b.createModule(.{
         .root_source_file = b.path("src/llama/module.zig"),
         .target = opts.target,
         .optimize = opts.optimize,
         .link_libc = true,
     });
-    mod.addImport("llama_c", llamaCModule(b, opts));
     mod.addImport("stdlib", stdlibModule(b, opts.target, opts.optimize));
+    // libllama imports ggml's Zig and calls it directly.
+    mod.addImport("ggml", ggml);
     addSdkPaths(b, mod, opts.sdk);
-    mod.linkLibrary(ggml);
     // Where `libggml` links the Vulkan loader -- its unit tests do -- Zig
     // resolves it again for every library that links `libggml`, and the
     // search path does not travel with it.
     if (opts.vulkan) |vk| for (vk.lib_dirs) |lib_dir| mod.addLibraryPath(.{ .cwd_relative = lib_dir });
     addCudaLibraries(b, mod, opts.cuda);
-
-    const lib = b.addLibrary(.{ .name = "llama", .root_module = mod, .linkage = .static });
-    lib.setLibCFile(opts.libc_file);
-    return lib;
-}
-
-/// Builds upstream's libllama, every translation unit and every
-/// architecture under `src/models/`, as `libllama-ref.a`: the reference the
-/// in-process harnesses link beside the port.
-///
-/// Parameters:
-/// - `b`: the build graph.
-/// - `opts`: target, optimize mode, and SDK.
-/// - `ggml`: the ggml archive it links against.
-///
-/// Return: the library; propagates errors from reading `src/models/`.
-fn addLlamaRef(b: *std.Build, opts: Options, ggml: *std.Build.Step.Compile) !*std.Build.Step.Compile {
-    const mod = b.createModule(.{
-        .target = opts.target,
-        .optimize = opts.optimize,
-        .link_libc = true,
-        .link_libcpp = true,
-        // Upstream is not UBSan-clean -- it relies on pointer arithmetic that
-        // is technically undefined but universally works, and Zig enables the
-        // C sanitizers in Debug by default. This is reference code we compile
-        // as shipped, not code we fix, so the checks come off.
-        .sanitize_c = .off,
-    });
-
-    mod.addIncludePath(b.path(root ++ "/include"));
-    mod.addIncludePath(b.path(root ++ "/src"));
-    mod.addIncludePath(b.path(root ++ "/ggml/include"));
-    mod.addIncludePath(b.path(root ++ "/ggml/src"));
-
-    var files: std.ArrayList([]const u8) = .empty;
-    try files.appendSlice(b.allocator, &llama_ref_sources);
-
-    // Configure is cached, and this listing is not something Zig can see on
-    // its own: a model added or removed upstream must configure again.
-    b.dependOnDirectoryMetadata(b.path(root ++ "/src/models"));
-    var dir = try b.root.openDir(b.graph.io, root ++ "/src/models", .{ .iterate = true });
-    defer dir.close(b.graph.io);
-    var it = dir.iterate();
-    while (try it.next(b.graph.io)) |entry| {
-        if (entry.kind != .file) continue;
-        if (!std.mem.endsWith(u8, entry.name, ".cpp")) continue;
-        try files.append(b.allocator, b.fmt("src/models/{s}", .{entry.name}));
-    }
-
-    // src/CMakeLists.txt:55, configure_file(llama-version.h.in).
-    mod.addConfigHeader(b.addConfigHeader(.{
-        .style = .{ .cmake = b.path(root ++ "/src/llama-version.h.in") },
-        .include_path = "llama-version.h",
-    }, .{ .LLAMA_VERSION = upstream.version, .LLAMA_BUILD_COMMIT = upstream.commit }));
-
-    const common_defines = [_][]const u8{"-DGGML_USE_CPU"};
-    const apple_defines = [_][]const u8{"-DGGML_USE_METAL"};
-
-    mod.addCSourceFiles(.{
-        .root = b.path(root),
-        .files = files.items,
-        .flags = flags(b, &.{ &cxx_flags, &common_defines, if (isApple(opts)) &apple_defines else &.{} }),
-    });
-
-    addSdkPaths(b, mod, opts.sdk);
-    mod.linkLibrary(ggml);
-    // Where `libggml` links the Vulkan loader -- its unit tests do -- Zig
-    // resolves it again for every library that links `libggml`, and the
-    // search path does not travel with it.
-    if (opts.vulkan) |vk| for (vk.lib_dirs) |lib_dir| mod.addLibraryPath(.{ .cwd_relative = lib_dir });
-    addCudaLibraries(b, mod, opts.cuda);
-
-    const lib = b.addLibrary(.{ .name = "llama-ref", .root_module = mod, .linkage = .static });
-    lib.setLibCFile(opts.libc_file);
-    return lib;
+    return mod;
 }

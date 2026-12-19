@@ -37,10 +37,17 @@
 const std = @import("std");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 extern fn ref_detect(p: [*]const u8, n: usize) c_int;
 extern fn ref_from_str(p: [*]const u8, n: usize) c_int;
-extern fn ref_apply(tmpl: c_int, msgs: [*]const llama.impl.llama_c.llama_chat_message, n: usize, add_ass: bool, init: [*:0]const u8, out: *[*]u8, out_len: *usize) i32;
+extern fn ref_apply(tmpl: c_int, msgs: [*]const llama.api.types.llama_chat_message, n: usize, add_ass: bool, init: [*:0]const u8, out: *[*]u8, out_len: *usize) i32;
 extern fn ref_free_buf(p: [*]u8) void;
 
 /// UTF-8 and Latin-1, where `isspace` and `toupper` reach past ASCII, and
@@ -149,7 +156,7 @@ fn checkFromStr(s: []const u8) void {
     if (r != p) fail("from_str '{s}': ref {d} port {d}", .{ esc(s), r, p });
 }
 
-fn describe(conv: []const llama.impl.llama_c.llama_chat_message) []const u8 {
+fn describe(conv: []const llama.api.types.llama_chat_message) []const u8 {
     var out: std.ArrayList(u8) = .empty;
     for (conv) |m| {
         const s = std.fmt.allocPrint(std.heap.c_allocator, "[{s}: {s}] ", .{ esc(std.mem.span(m.role)), esc(std.mem.span(m.content)) }) catch unreachable;
@@ -158,7 +165,7 @@ fn describe(conv: []const llama.impl.llama_c.llama_chat_message) []const u8 {
     return out.items;
 }
 
-fn compareOutput(what: []const u8, conv: []const llama.impl.llama_c.llama_chat_message, add_ass: bool, r: i32, ref_out: []const u8, p: i32, port_out: []const u8) void {
+fn compareOutput(what: []const u8, conv: []const llama.api.types.llama_chat_message, add_ass: bool, r: i32, ref_out: []const u8, p: i32, port_out: []const u8) void {
     checks += 1;
     if (r != p or !std.mem.eql(u8, ref_out, port_out)) {
         const at = std.mem.findDiff(u8, ref_out, port_out) orelse @min(ref_out.len, port_out.len);
@@ -172,7 +179,7 @@ fn compareOutput(what: []const u8, conv: []const llama.impl.llama_c.llama_chat_m
 
 var out_list: std.ArrayList(u8) = .empty;
 
-fn checkApply(t: c_int, conv: []const llama.impl.llama_c.llama_chat_message, add_ass: bool) void {
+fn checkApply(t: c_int, conv: []const llama.api.types.llama_chat_message, add_ass: bool) void {
     var ref_p: [*]u8 = undefined;
     var ref_len: usize = 0;
     const r = ref_apply(t, conv.ptr, conv.len, add_ass, "sentinel", &ref_p, &ref_len);
@@ -187,12 +194,12 @@ fn checkApply(t: c_int, conv: []const llama.impl.llama_c.llama_chat_message, add
 
 /// `llama_chat_apply_template` against what its shim will do: detect, then
 /// apply, -1 for an unknown template.
-fn checkPublic(tmpl: [:0]const u8, conv: []const llama.impl.llama_c.llama_chat_message, add_ass: bool) void {
-    const r = llama.impl.llama_c.llama_chat_apply_template(tmpl.ptr, conv.ptr, conv.len, add_ass, null, 0);
+fn checkPublic(tmpl: [:0]const u8, conv: []const llama.api.types.llama_chat_message, add_ass: bool) void {
+    const r = reference.c("llama_chat_apply_template")(tmpl.ptr, conv.ptr, conv.len, add_ass, null, 0);
     var ref_out: []u8 = &.{};
     if (r > 0) {
         ref_out = std.heap.c_allocator.alloc(u8, @intCast(r + 1)) catch unreachable;
-        const r2 = llama.impl.llama_c.llama_chat_apply_template(tmpl.ptr, conv.ptr, conv.len, add_ass, ref_out.ptr, r + 1);
+        const r2 = reference.c("llama_chat_apply_template")(tmpl.ptr, conv.ptr, conv.len, add_ass, ref_out.ptr, r + 1);
         std.debug.assert(r2 == r);
         ref_out = ref_out[0..@intCast(r)];
     }
@@ -210,7 +217,7 @@ fn checkPublic(tmpl: [:0]const u8, conv: []const llama.impl.llama_c.llama_chat_m
 // Builtin names
 
 fn checkBuiltins() [][:0]const u8 {
-    const ref_n = llama.impl.llama_c.llama_chat_builtin_templates(null, 0);
+    const ref_n = reference.c("llama_chat_builtin_templates")(null, 0);
     const port_n = llama.chat.builtinTemplates(null, 0);
     checks += 1;
     if (ref_n != port_n) fail("builtin count: ref {d} port {d}", .{ ref_n, port_n });
@@ -220,7 +227,7 @@ fn checkBuiltins() [][:0]const u8 {
     for ([_]usize{ 1, 5, n - 1, n, n + 1, 200 }) |len| {
         var ref_arr: [256][*c]const u8 = @splat(sentinel);
         var port_arr: [256]?[*:0]const u8 = @splat(sentinel);
-        const r = llama.impl.llama_c.llama_chat_builtin_templates(&ref_arr, len);
+        const r = reference.c("llama_chat_builtin_templates")(&ref_arr, len);
         const p = llama.chat.builtinTemplates(&port_arr, len);
         checks += 1;
         if (r != p) fail("builtin len {d}: ref {d} port {d}", .{ len, r, p });
@@ -234,7 +241,7 @@ fn checkBuiltins() [][:0]const u8 {
 
     var names: std.ArrayList([:0]const u8) = .empty;
     var arr: [256][*c]const u8 = undefined;
-    _ = llama.impl.llama_c.llama_chat_builtin_templates(&arr, n);
+    _ = reference.c("llama_chat_builtin_templates")(&arr, n);
     for (arr[0..n]) |p| names.append(std.heap.c_allocator, std.mem.span(@as([*:0]const u8, @ptrCast(p)))) catch unreachable;
     return names.items;
 }
@@ -348,17 +355,17 @@ fn checkTemplateSource(name: []const u8, t: []const u8, needles: []const []const
 
 fn templatesFromGguf(path: []const u8, out: *std.ArrayList([:0]const u8)) void {
     const pz = std.heap.c_allocator.dupeSentinel(u8, path, 0) catch unreachable;
-    const ctx = llama.impl.llama_c.gguf_init_from_file(pz.ptr, .{ .no_alloc = true, .ctx = null }) orelse {
+    const ctx = reference.c("gguf_init_from_file")(pz.ptr, .{ .no_alloc = true, .ctx = null }) orelse {
         fail("{s}: gguf_init_from_file failed", .{path});
         return;
     };
-    defer llama.impl.llama_c.gguf_free(ctx);
-    const n: usize = @intCast(llama.impl.llama_c.gguf_get_n_kv(ctx));
+    defer reference.c("gguf_free")(ctx);
+    const n: usize = @intCast(reference.c("gguf_get_n_kv")(ctx));
     for (0..n) |i| {
-        const key = std.mem.span(llama.impl.llama_c.gguf_get_key(ctx, @intCast(i)));
+        const key = std.mem.span(reference.c("gguf_get_key")(ctx, @intCast(i)));
         if (!std.mem.startsWith(u8, key, "tokenizer.chat_template")) continue;
-        if (llama.impl.llama_c.gguf_get_kv_type(ctx, @intCast(i)) != llama.impl.llama_c.GGUF_TYPE_STRING) continue;
-        const v = std.mem.span(llama.impl.llama_c.gguf_get_val_str(ctx, @intCast(i)));
+        if (reference.c("gguf_get_kv_type")(ctx, @intCast(i)) != ggml.gguf.GGUF_TYPE_STRING) continue;
+        const v = std.mem.span(reference.c("gguf_get_val_str")(ctx, @intCast(i)));
         out.append(std.heap.c_allocator, std.heap.c_allocator.dupeSentinel(u8, v, 0) catch unreachable) catch unreachable;
     }
 }
@@ -391,16 +398,16 @@ const contents = [_][:0]const u8{
     "<s>assistant\n",
 };
 
-fn conversation(spec: []const [2][:0]const u8) []llama.impl.llama_c.llama_chat_message {
-    const out = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_chat_message, spec.len) catch unreachable;
+fn conversation(spec: []const [2][:0]const u8) []llama.api.types.llama_chat_message {
+    const out = std.heap.c_allocator.alloc(llama.api.types.llama_chat_message, spec.len) catch unreachable;
     for (spec, out) |s, *m| m.* = .{ .role = s[0].ptr, .content = s[1].ptr };
     return out;
 }
 
 /// Every byte at both edges of a message, for `trim`'s `isspace`, and as a
 /// role's first and last byte and as a one-byte role, for `toupper`.
-fn byteSweep() [][]llama.impl.llama_c.llama_chat_message {
-    var convs: std.ArrayList([]llama.impl.llama_c.llama_chat_message) = .empty;
+fn byteSweep() [][]llama.api.types.llama_chat_message {
+    var convs: std.ArrayList([]llama.api.types.llama_chat_message) = .empty;
     for (1..256) |b| {
         const by: u8 = @intCast(b);
         const edged = std.heap.c_allocator.dupeSentinel(u8, &.{ by, 'x', by }, 0) catch unreachable;
@@ -412,8 +419,8 @@ fn byteSweep() [][]llama.impl.llama_c.llama_chat_message {
     return convs.items;
 }
 
-fn buildConversations(rand: std.Random) [][]llama.impl.llama_c.llama_chat_message {
-    var convs: std.ArrayList([]llama.impl.llama_c.llama_chat_message) = .empty;
+fn buildConversations(rand: std.Random) [][]llama.api.types.llama_chat_message {
+    var convs: std.ArrayList([]llama.api.types.llama_chat_message) = .empty;
     const fixed = [_][]const [2][:0]const u8{
         &.{},
         &.{.{ "user", "Hello" }},
@@ -437,7 +444,7 @@ fn buildConversations(rand: std.Random) [][]llama.impl.llama_c.llama_chat_messag
 
     for (0..2500) |_| {
         const n = rand.uintLessThan(usize, 8);
-        const conv = std.heap.c_allocator.alloc(llama.impl.llama_c.llama_chat_message, n) catch unreachable;
+        const conv = std.heap.c_allocator.alloc(llama.api.types.llama_chat_message, n) catch unreachable;
         for (conv) |*m| {
             const r = if (rand.boolean()) roles[rand.uintLessThan(usize, 4)] else roles[rand.uintLessThan(usize, roles.len)];
             m.* = .{ .role = r.ptr, .content = contents[rand.uintLessThan(usize, contents.len)].ptr };

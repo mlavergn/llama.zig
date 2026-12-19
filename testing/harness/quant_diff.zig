@@ -28,6 +28,13 @@
 const std = @import("std");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
+const ggml = @import("ggml");
+const reference = @import("ref.zig");
+
+// The reference links against this harness's ggml.
+comptime {
+    _ = @import("ggml_api.zig");
+}
 
 var checks: usize = 0;
 var failures: usize = 0;
@@ -41,9 +48,9 @@ fn fail(comptime fmt: []const u8, args: anytype) void {
 // -----------------------------------------------------------------------------
 // The C++ side
 
-extern fn qref_model(desc: *const llama.quant.ModelDesc, err: [*]u8, n_err: usize) ?*llama.impl.llama_c.struct_llama_model;
-extern fn qref_compute(model: *const llama.impl.llama_c.struct_llama_model, params: *const llama.impl.llama_c.llama_model_quantize_params, ftype: c_int, tensors: [*]const *llama.impl.llama_c.ggml_tensor, result: [*]c_int, n: usize, err: [*]u8, n_err: usize) c_int;
-extern fn qref_allows(model: *const llama.impl.llama_c.struct_llama_model, params: *const llama.impl.llama_c.llama_model_quantize_params, t: *const llama.impl.llama_c.ggml_tensor) c_int;
+extern fn qref_model(desc: *const llama.quant.ModelDesc, err: [*]u8, n_err: usize) ?*llama.api.types.llama_model;
+extern fn qref_compute(model: *const llama.api.types.llama_model, params: *const llama.api.types.llama_model_quantize_params, ftype: c_int, tensors: [*]const *ggml.types.ggml_tensor, result: [*]c_int, n: usize, err: [*]u8, n_err: usize) c_int;
+extern fn qref_allows(model: *const llama.api.types.llama_model, params: *const llama.api.types.llama_model_quantize_params, t: *const ggml.types.ggml_tensor) c_int;
 extern fn qref_default_type(ftype: c_int) c_int;
 extern fn qref_layer_size() usize;
 extern fn qref_layer_offset(i: usize) usize;
@@ -54,7 +61,7 @@ extern fn qref_n_layer_offsets() usize;
 
 var rec: ?*std.ArrayList(u8) = null;
 
-fn logCb(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
+fn logCb(level: ggml.types.ggml_log_level, text: [*c]const u8, _: ?*anyopaque) callconv(.c) void {
     const r = rec orelse return;
     r.print(std.heap.c_allocator, "{d}|", .{level}) catch unreachable;
     r.appendSlice(std.heap.c_allocator, std.mem.span(@as([*:0]const u8, @ptrCast(text)))) catch unreachable;
@@ -96,31 +103,31 @@ fn checkLayerWalk() void {
 
 const valid_ftypes = [_]c_int{ 0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 36, 37, 38, 40, 41 };
 
-const Shape = struct { name: []const u8, ne: [4]i64, ty: llama.impl.llama_c.enum_ggml_type = llama.impl.llama_c.GGML_TYPE_F16 };
+const Shape = struct { name: []const u8, ne: [4]i64, ty: ggml.types.ggml_type = ggml.types.GGML_TYPE_F16 };
 
 /// A list of tensors with no data, shaped like a model's.
 const TensorList = struct {
-    ctx: *llama.impl.llama_c.ggml_context,
-    items: std.ArrayList(*llama.impl.llama_c.ggml_tensor) = .empty,
+    ctx: *ggml.types.ggml_context,
+    items: std.ArrayList(*ggml.types.ggml_tensor) = .empty,
 
     fn init() TensorList {
-        return .{ .ctx = llama.impl.llama_c.ggml_init(.{ .mem_size = 64 << 20, .mem_buffer = null, .no_alloc = true }).? };
+        return .{ .ctx = reference.c("ggml_init")(.{ .mem_size = 64 << 20, .mem_buffer = null, .no_alloc = true }).? };
     }
 
     fn deinit(self: *TensorList) void {
         self.items.deinit(std.heap.c_allocator);
-        llama.impl.llama_c.ggml_free(self.ctx);
+        reference.c("ggml_free")(self.ctx);
     }
 
-    fn add(self: *TensorList, name: []const u8, ne: [4]i64, ty: llama.impl.llama_c.enum_ggml_type) void {
-        const t = llama.impl.llama_c.ggml_new_tensor(self.ctx, ty, 4, &ne).?;
+    fn add(self: *TensorList, name: []const u8, ne: [4]i64, ty: ggml.types.ggml_type) void {
+        const t = reference.c("ggml_new_tensor")(self.ctx, ty, 4, &ne);
         var buf: [64]u8 = undefined;
         const z = std.fmt.bufPrintSentinel(&buf, "{s}", .{name}, 0) catch unreachable;
-        _ = llama.impl.llama_c.ggml_set_name(t, z.ptr);
+        _ = reference.c("ggml_set_name")(t, z.ptr);
         self.items.append(std.heap.c_allocator, t) catch unreachable;
     }
 
-    fn addf(self: *TensorList, comptime fmt: []const u8, args: anytype, ne: [4]i64, ty: llama.impl.llama_c.enum_ggml_type) void {
+    fn addf(self: *TensorList, comptime fmt: []const u8, args: anytype, ne: [4]i64, ty: ggml.types.ggml_type) void {
         var buf: [64]u8 = undefined;
         self.add(std.fmt.bufPrint(&buf, fmt, args) catch unreachable, ne, ty);
     }
@@ -132,8 +139,8 @@ fn buildList(v: Variant, n_layer: u32, n_expert: u32) TensorList {
     var l = TensorList.init();
     const e: i64 = @max(2, n_expert);
     const n_embd: i64 = 4096;
-    const h16 = llama.impl.llama_c.GGML_TYPE_F16;
-    const f32_ = llama.impl.llama_c.GGML_TYPE_F32;
+    const h16 = ggml.types.GGML_TYPE_F16;
+    const f32_ = ggml.types.GGML_TYPE_F32;
     // Few enough layers that the 80-layer descriptors stay quick.
     const L: u32 = n_layer;
     switch (v) {
@@ -183,7 +190,7 @@ fn buildList(v: Variant, n_layer: u32, n_expert: u32) TensorList {
                     l.addf("blk.{d}.post_ffw_norm.weight", .{i}, .{ 256, 2, 1, 1 }, f32_);
                     l.addf("blk.{d}.ffn_down.bias", .{i}, .{ 256, 2, 1, 1 }, f32_);
                     l.addf("blk.{d}.attn_output.weight.x", .{i}, .{ 256, 2, 1, 1 }, h16);
-                    l.addf("blk.{d}.int.weight", .{i}, .{ 256, 2, 1, 1 }, llama.impl.llama_c.GGML_TYPE_I32);
+                    l.addf("blk.{d}.int.weight", .{i}, .{ 256, 2, 1, 1 }, ggml.types.GGML_TYPE_I32);
                     // the names GLM5-Next's rules keep at F32 or Q8_0
                     inline for (.{
                         "hc_attn_fn",              "indexer.attn_q_b",       "indexer.attn_k", "indexer.proj",
@@ -254,76 +261,76 @@ fn buildList(v: Variant, n_layer: u32, n_expert: u32) TensorList {
 
 const ParamSet = struct {
     name: []const u8,
-    edit: *const fn (*llama.impl.llama_c.llama_model_quantize_params) void,
+    edit: *const fn (*llama.api.types.llama_model_quantize_params) void,
 };
 
-const tt_main = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
-    .{ .pattern = "attn_v", .type = llama.impl.llama_c.GGML_TYPE_Q8_0 },
-    .{ .pattern = "ffn_down.*\\.weight$", .type = llama.impl.llama_c.GGML_TYPE_Q5_K },
-    .{ .pattern = "blk\\.1\\.", .type = llama.impl.llama_c.GGML_TYPE_IQ4_XS },
+const tt_main = [_]llama.api.types.llama_model_tensor_override{
+    .{ .pattern = "attn_v", .type = ggml.types.GGML_TYPE_Q8_0 },
+    .{ .pattern = "ffn_down.*\\.weight$", .type = ggml.types.GGML_TYPE_Q5_K },
+    .{ .pattern = "blk\\.1\\.", .type = ggml.types.GGML_TYPE_IQ4_XS },
     .{ .pattern = null, .type = 0 },
 };
-const tt_bad = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
-    .{ .pattern = "attn_v", .type = llama.impl.llama_c.GGML_TYPE_Q8_0 },
-    .{ .pattern = "attn_(", .type = llama.impl.llama_c.GGML_TYPE_Q8_0 },
+const tt_bad = [_]llama.api.types.llama_model_tensor_override{
+    .{ .pattern = "attn_v", .type = ggml.types.GGML_TYPE_Q8_0 },
+    .{ .pattern = "attn_(", .type = ggml.types.GGML_TYPE_Q8_0 },
     .{ .pattern = null, .type = 0 },
 };
 // `per_layer_token_embd` follows `token_embedding_type` unless a pattern
 // names it; `^token_embd` names only the other embedding.
-const tt_ple = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
-    .{ .pattern = "per_layer_token_embd", .type = llama.impl.llama_c.GGML_TYPE_Q8_0 },
+const tt_ple = [_]llama.api.types.llama_model_tensor_override{
+    .{ .pattern = "per_layer_token_embd", .type = ggml.types.GGML_TYPE_Q8_0 },
     .{ .pattern = null, .type = 0 },
 };
-const tt_embd = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
-    .{ .pattern = "^token_embd", .type = llama.impl.llama_c.GGML_TYPE_Q6_K },
+const tt_embd = [_]llama.api.types.llama_model_tensor_override{
+    .{ .pattern = "^token_embd", .type = ggml.types.GGML_TYPE_Q6_K },
     .{ .pattern = null, .type = 0 },
 };
 // a type that needs a weight scale, which llama-quantize does not compute:
 // `llama_model_quantize_impl` refuses it (llama-quant.cpp:3425 @1579b0254)
-const tt_scaled = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
-    .{ .pattern = "ffn_up", .type = llama.impl.llama_c.GGML_TYPE_F8_E4M3 },
+const tt_scaled = [_]llama.api.types.llama_model_tensor_override{
+    .{ .pattern = "ffn_up", .type = ggml.types.GGML_TYPE_F8_E4M3 },
     .{ .pattern = null, .type = 0 },
 };
-const tt_same = [_]llama.impl.llama_c.struct_llama_model_tensor_override{
-    .{ .pattern = "ffn_up", .type = llama.impl.llama_c.GGML_TYPE_Q4_K },
-    .{ .pattern = "nothing-matches-this", .type = llama.impl.llama_c.GGML_TYPE_Q2_K },
+const tt_same = [_]llama.api.types.llama_model_tensor_override{
+    .{ .pattern = "ffn_up", .type = ggml.types.GGML_TYPE_Q4_K },
+    .{ .pattern = "nothing-matches-this", .type = ggml.types.GGML_TYPE_Q2_K },
     .{ .pattern = null, .type = 0 },
 };
 
 const Edits = struct {
-    fn none(_: *llama.impl.llama_c.llama_model_quantize_params) void {}
-    fn pure(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+    fn none(_: *llama.api.types.llama_model_quantize_params) void {}
+    fn pure(p: *llama.api.types.llama_model_quantize_params) void {
         p.pure = true;
     }
-    fn outEmb(p: *llama.impl.llama_c.llama_model_quantize_params) void {
-        p.output_tensor_type = llama.impl.llama_c.GGML_TYPE_Q8_0;
-        p.token_embedding_type = llama.impl.llama_c.GGML_TYPE_Q4_K;
+    fn outEmb(p: *llama.api.types.llama_model_quantize_params) void {
+        p.output_tensor_type = ggml.types.GGML_TYPE_Q8_0;
+        p.token_embedding_type = ggml.types.GGML_TYPE_Q4_K;
     }
-    fn outF16(p: *llama.impl.llama_c.llama_model_quantize_params) void {
-        p.output_tensor_type = llama.impl.llama_c.GGML_TYPE_F16;
+    fn outF16(p: *llama.api.types.llama_model_quantize_params) void {
+        p.output_tensor_type = ggml.types.GGML_TYPE_F16;
     }
-    fn noOut(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+    fn noOut(p: *llama.api.types.llama_model_quantize_params) void {
         p.quantize_output_tensor = false;
     }
-    fn tt(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+    fn tt(p: *llama.api.types.llama_model_quantize_params) void {
         p.tt_overrides = &tt_main;
     }
-    fn onlyCopy(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+    fn onlyCopy(p: *llama.api.types.llama_model_quantize_params) void {
         p.only_copy = true;
     }
-    fn ttBad(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+    fn ttBad(p: *llama.api.types.llama_model_quantize_params) void {
         p.tt_overrides = &tt_bad;
     }
-    fn ttSame(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+    fn ttSame(p: *llama.api.types.llama_model_quantize_params) void {
         p.tt_overrides = &tt_same;
         p.pure = true;
     }
-    fn embTtPle(p: *llama.impl.llama_c.llama_model_quantize_params) void {
-        p.token_embedding_type = llama.impl.llama_c.GGML_TYPE_Q4_K;
+    fn embTtPle(p: *llama.api.types.llama_model_quantize_params) void {
+        p.token_embedding_type = ggml.types.GGML_TYPE_Q4_K;
         p.tt_overrides = &tt_ple;
     }
-    fn embTtEmbd(p: *llama.impl.llama_c.llama_model_quantize_params) void {
-        p.token_embedding_type = llama.impl.llama_c.GGML_TYPE_Q4_K;
+    fn embTtEmbd(p: *llama.api.types.llama_model_quantize_params) void {
+        p.token_embedding_type = ggml.types.GGML_TYPE_Q4_K;
         p.tt_overrides = &tt_embd;
     }
 };
@@ -347,7 +354,7 @@ var type_rc = [3]usize{ 0, 0, 0 };
 var type_logged: usize = 0;
 
 /// One `llama_quant_compute_types` on both sides.
-fn computeBoth(name: []const u8, rm: *llama.impl.llama_c.struct_llama_model, pm: *llama.model.Model, params: *const llama.impl.llama_c.llama_model_quantize_params, ftype: c_int, list: *const TensorList) void {
+fn computeBoth(name: []const u8, rm: *llama.api.types.llama_model, pm: *llama.model.Model, params: *const llama.api.types.llama_model_quantize_params, ftype: c_int, list: *const TensorList) void {
     const n = list.items.items.len;
     type_calls += 1;
 
@@ -388,7 +395,7 @@ fn computeBoth(name: []const u8, rm: *llama.impl.llama_c.struct_llama_model, pm:
     if (!std.mem.eql(u8, ref.items, port.items)) _ = firstDiff(name, ref.items, port.items);
 }
 
-fn allowsBoth(name: []const u8, rm: *llama.impl.llama_c.struct_llama_model, pm: *llama.model.Model, params: *const llama.impl.llama_c.llama_model_quantize_params, list: *const TensorList) void {
+fn allowsBoth(name: []const u8, rm: *llama.api.types.llama_model, pm: *llama.model.Model, params: *const llama.api.types.llama_model_quantize_params, list: *const TensorList) void {
     var exc: llama.impl.Exception = .{};
     const qs = llama.quant.quantInit(pm, params, &exc) catch return;
     defer llama.quant.quantFree(qs);
@@ -402,7 +409,7 @@ fn allowsBoth(name: []const u8, rm: *llama.impl.llama_c.struct_llama_model, pm: 
 
 const DescCfg = struct { n_layer: u32, n_head: u32, n_head_kv: u32, n_expert: u32 };
 
-fn makeModels(arch_name: [:0]const u8, d: DescCfg, rm_out: *?*llama.impl.llama_c.struct_llama_model, pm_out: *?*llama.model.Model) bool {
+fn makeModels(arch_name: [:0]const u8, d: DescCfg, rm_out: *?*llama.api.types.llama_model, pm_out: *?*llama.model.Model) bool {
     const desc: llama.quant.ModelDesc = .{
         .architecture = arch_name.ptr,
         .n_embd = 4096,
@@ -432,8 +439,8 @@ fn makeModels(arch_name: [:0]const u8, d: DescCfg, rm_out: *?*llama.impl.llama_c
     return true;
 }
 
-fn freeModels(rm: ?*llama.impl.llama_c.struct_llama_model, pm: ?*llama.model.Model) void {
-    if (rm) |m| llama.impl.llama_c.llama_model_free(m);
+fn freeModels(rm: ?*llama.api.types.llama_model, pm: ?*llama.model.Model) void {
+    if (rm) |m| reference.c("llama_model_free")(m);
     if (pm) |m| {
         m.deinit();
         std.heap.c_allocator.destroy(m);
@@ -449,7 +456,7 @@ fn typeRules(quick: bool) void {
         var n_arch: usize = 0;
         for (llama.arch.archAll()) |a| {
             const an = llama.arch.archName(a);
-            var rm: ?*llama.impl.llama_c.struct_llama_model = null;
+            var rm: ?*llama.api.types.llama_model = null;
             var pm: ?*llama.model.Model = null;
             const ok = makeModels(an, .{ .n_layer = 8, .n_head = 32, .n_head_kv = 8, .n_expert = 0 }, &rm, &pm);
             defer freeModels(rm, pm);
@@ -459,7 +466,7 @@ fn typeRules(quick: bool) void {
                 for ([_]usize{ 0, 1 }) |ps| {
                     for (&lists, 0..) |*l, li| {
                         if (quick and li != 1) continue;
-                        var params = llama.impl.llama_c.llama_model_quantize_default_params();
+                        var params = reference.c("llama_model_quantize_default_params")();
                         param_sets[ps].edit(&params);
                         var nb: [128]u8 = undefined;
                         const nm = std.fmt.bufPrint(&nb, "types {s} ftype {d} {s} list {d}", .{ an, ft, param_sets[ps].name, li }) catch unreachable;
@@ -483,7 +490,7 @@ fn typeRules(quick: bool) void {
             if (quick and nl != 8 and nl != 80) continue;
             for (heads) |h| {
                 for (experts) |ne| {
-                    var rm: ?*llama.impl.llama_c.struct_llama_model = null;
+                    var rm: ?*llama.api.types.llama_model = null;
                     var pm: ?*llama.model.Model = null;
                     const ok = makeModels(an, .{ .n_layer = nl, .n_head = h[0], .n_head_kv = h[1], .n_expert = ne }, &rm, &pm);
                     defer freeModels(rm, pm);
@@ -492,7 +499,7 @@ fn typeRules(quick: bool) void {
                         var l = buildList(v, nl, ne);
                         defer l.deinit();
                         for (param_sets, 0..) |ps, psi| {
-                            var params = llama.impl.llama_c.llama_model_quantize_default_params();
+                            var params = reference.c("llama_model_quantize_default_params")();
                             ps.edit(&params);
                             if (psi == 0 or psi == 4 or psi == 6) {
                                 var nb: [128]u8 = undefined;
@@ -536,7 +543,7 @@ const Rng = struct {
 const FileSpec = struct {
     name: []const u8,
     /// The type 2D weights are stored as; `mixed` varies it per tensor.
-    wtype: llama.impl.llama_c.enum_ggml_type,
+    wtype: ggml.types.ggml_type,
     mixed: bool = false,
     n_head: u32 = 4,
     n_head_kv: u32 = 1,
@@ -561,39 +568,39 @@ fn kvKey(a: llama.arch_table.Arch, kv: llama.arch_table.Kv, buf: *[256]u8) [*:0]
     return @ptrCast(buf);
 }
 
-fn setMeta(g: *llama.impl.llama_c.gguf_context, s: FileSpec) void {
+fn setMeta(g: *ggml.gguf.gguf_context, s: FileSpec) void {
     const a = llama.arch.archFromString(s.arch);
     var b: [256]u8 = undefined;
-    llama.impl.llama_c.gguf_set_val_str(g, "general.architecture", s.arch.ptr);
-    llama.impl.llama_c.gguf_set_val_str(g, "general.name", "synthetic");
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .context_length, &b), 4096);
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .embedding_length, &b), @intCast(n_embd_f));
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .block_count, &b), s.n_layer);
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .feed_forward_length, &b), @intCast(n_ff_f));
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .attention_head_count, &b), s.n_head);
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .attention_head_count_kv, &b), s.n_head_kv);
-    llama.impl.llama_c.gguf_set_val_f32(g, kvKey(a, .attention_layernorm_rms_eps, &b), 1e-6);
+    reference.c("gguf_set_val_str")(g, "general.architecture", s.arch.ptr);
+    reference.c("gguf_set_val_str")(g, "general.name", "synthetic");
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .context_length, &b), 4096);
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .embedding_length, &b), @intCast(n_embd_f));
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .block_count, &b), s.n_layer);
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .feed_forward_length, &b), @intCast(n_ff_f));
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .attention_head_count, &b), s.n_head);
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .attention_head_count_kv, &b), s.n_head_kv);
+    reference.c("gguf_set_val_f32")(g, kvKey(a, .attention_layernorm_rms_eps, &b), 1e-6);
     const sections = [_]i32{ 11, 11, 10, 0 };
-    llama.impl.llama_c.gguf_set_arr_data(g, kvKey(a, .rope_dimension_sections, &b), llama.impl.llama_c.GGUF_TYPE_INT32, &sections, 4);
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .ssm_conv_kernel, &b), 4);
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .ssm_inner_size, &b), 256);
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .ssm_state_size, &b), 32);
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .ssm_time_step_rank, &b), 8);
-    llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .ssm_group_count, &b), 4);
+    reference.c("gguf_set_arr_data")(g, kvKey(a, .rope_dimension_sections, &b), ggml.gguf.GGUF_TYPE_INT32, &sections, 4);
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .ssm_conv_kernel, &b), 4);
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .ssm_inner_size, &b), 256);
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .ssm_state_size, &b), 32);
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .ssm_time_step_rank, &b), 8);
+    reference.c("gguf_set_val_u32")(g, kvKey(a, .ssm_group_count, &b), 4);
     if (s.n_expert > 0) {
-        llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .expert_count, &b), s.n_expert);
-        llama.impl.llama_c.gguf_set_val_u32(g, kvKey(a, .expert_used_count, &b), 2);
+        reference.c("gguf_set_val_u32")(g, kvKey(a, .expert_count, &b), s.n_expert);
+        reference.c("gguf_set_val_u32")(g, kvKey(a, .expert_used_count, &b), 2);
     }
-    llama.impl.llama_c.gguf_set_val_u32(g, "general.file_type", 0);
+    reference.c("gguf_set_val_u32")(g, "general.file_type", 0);
 }
 
-const SynthTensor = struct { name: []const u8, ne: [4]i64, ty: llama.impl.llama_c.enum_ggml_type };
+const SynthTensor = struct { name: []const u8, ne: [4]i64, ty: ggml.types.ggml_type };
 
 fn specTensors(s: FileSpec, out: *std.ArrayList(SynthTensor)) void {
     const w = s.wtype;
-    const f32_ = llama.impl.llama_c.GGML_TYPE_F32;
+    const f32_ = ggml.types.GGML_TYPE_F32;
     const add = struct {
-        fn f(o: *std.ArrayList(SynthTensor), name: []const u8, ne: [4]i64, ty: llama.impl.llama_c.enum_ggml_type) void {
+        fn f(o: *std.ArrayList(SynthTensor), name: []const u8, ne: [4]i64, ty: ggml.types.ggml_type) void {
             o.append(std.heap.c_allocator, .{ .name = std.heap.c_allocator.dupe(u8, name) catch unreachable, .ne = ne, .ty = ty }) catch unreachable;
         }
     }.f;
@@ -605,11 +612,11 @@ fn specTensors(s: FileSpec, out: *std.ArrayList(SynthTensor)) void {
     add(out, "position_embd.weight", .{ n_embd_f, 8, 1, 1 }, w);
     var i: u32 = 0;
     while (i < s.n_layer) : (i += 1) {
-        const mixed_ty: llama.impl.llama_c.enum_ggml_type = if (!s.mixed) w else switch (i % 4) {
-            0 => llama.impl.llama_c.GGML_TYPE_Q8_0,
-            1 => llama.impl.llama_c.GGML_TYPE_Q4_K,
-            2 => llama.impl.llama_c.GGML_TYPE_F16,
-            else => llama.impl.llama_c.GGML_TYPE_BF16,
+        const mixed_ty: ggml.types.ggml_type = if (!s.mixed) w else switch (i % 4) {
+            0 => ggml.types.GGML_TYPE_Q8_0,
+            1 => ggml.types.GGML_TYPE_Q4_K,
+            2 => ggml.types.GGML_TYPE_F16,
+            else => ggml.types.GGML_TYPE_BF16,
         };
         add(out, std.fmt.bufPrint(&nb, "blk.{d}.attn_norm.weight", .{i}) catch unreachable, .{ n_embd_f, 1, 1, 1 }, f32_);
         if (i == 1) {
@@ -628,7 +635,7 @@ fn specTensors(s: FileSpec, out: *std.ArrayList(SynthTensor)) void {
         add(out, std.fmt.bufPrint(&nb, "blk.{d}.ffn_gate.weight", .{i}) catch unreachable, .{ n_embd_f, n_ff_f, 1, 1 }, mixed_ty);
         add(out, std.fmt.bufPrint(&nb, "blk.{d}.ffn_up.weight", .{i}) catch unreachable, .{ n_embd_f, n_ff_f, 1, 1 }, mixed_ty);
         // n_ff is a multiple of 32 and not of 256: every K-type falls back.
-        add(out, std.fmt.bufPrint(&nb, "blk.{d}.ffn_down.weight", .{i}) catch unreachable, .{ n_ff_f, n_embd_f, 1, 1 }, if (s.mixed) llama.impl.llama_c.GGML_TYPE_F16 else w);
+        add(out, std.fmt.bufPrint(&nb, "blk.{d}.ffn_down.weight", .{i}) catch unreachable, .{ n_ff_f, n_embd_f, 1, 1 }, if (s.mixed) ggml.types.GGML_TYPE_F16 else w);
         if (i == 2) {
             add(out, std.fmt.bufPrint(&nb, "blk.{d}.ssm_conv1d.weight", .{i}) catch unreachable, .{ 4, 256, 1, 1 }, f32_);
             // A multiple of 32 and not of 256; with `odd_shape` not even of
@@ -640,17 +647,17 @@ fn specTensors(s: FileSpec, out: *std.ArrayList(SynthTensor)) void {
     if (s.four_d) add(out, "blk.1.ffn_up_4d.weight", .{ n_embd_f, 4, 2, 3 }, w);
 }
 
-fn writeTensorData(t: *llama.impl.llama_c.ggml_tensor, rng: *Rng) void {
-    const n: usize = @intCast(llama.impl.llama_c.ggml_nelements(t));
+fn writeTensorData(t: *ggml.types.ggml_tensor, rng: *Rng) void {
+    const n: usize = @intCast(reference.c("ggml_nelements")(t));
     const tmp = std.heap.c_allocator.alloc(f32, n) catch unreachable;
     defer std.heap.c_allocator.free(tmp);
     for (tmp) |*x| x.* = rng.float();
     switch (t.type) {
-        llama.impl.llama_c.GGML_TYPE_F32 => @memcpy(@as([*]f32, @ptrCast(@alignCast(t.data)))[0..n], tmp),
-        llama.impl.llama_c.GGML_TYPE_F16 => llama.impl.llama_c.ggml_fp32_to_fp16_row(tmp.ptr, @ptrCast(@alignCast(t.data)), @intCast(n)),
-        llama.impl.llama_c.GGML_TYPE_BF16 => llama.impl.llama_c.ggml_fp32_to_bf16_row(tmp.ptr, @ptrCast(@alignCast(t.data)), @intCast(n)),
-        llama.impl.llama_c.GGML_TYPE_I32 => @memset(@as([*]u8, @ptrCast(t.data))[0..llama.impl.llama_c.ggml_nbytes(t)], 1),
-        else => _ = llama.impl.llama_c.ggml_quantize_chunk(t.type, tmp.ptr, t.data, 0, llama.impl.llama_c.ggml_nrows(t), t.ne[0], null),
+        ggml.types.GGML_TYPE_F32 => @memcpy(@as([*]f32, @ptrCast(@alignCast(t.data)))[0..n], tmp),
+        ggml.types.GGML_TYPE_F16 => reference.c("ggml_fp32_to_fp16_row")(tmp.ptr, @ptrCast(@alignCast(t.data)), @intCast(n)),
+        ggml.types.GGML_TYPE_BF16 => reference.c("ggml_fp32_to_bf16_row")(tmp.ptr, @ptrCast(@alignCast(t.data)), @intCast(n)),
+        ggml.types.GGML_TYPE_I32 => @memset(@as([*]u8, @ptrCast(t.data))[0..reference.c("ggml_nbytes")(t)], 1),
+        else => _ = reference.c("ggml_quantize_chunk")(t.type, tmp.ptr, t.data, 0, reference.c("ggml_nrows")(t), t.ne[0], null),
     }
 }
 
@@ -664,45 +671,45 @@ fn writeSpec(dir: []const u8, s: FileSpec, n_split: u32) [:0]const u8 {
     specTensors(s, &tl);
     var rng: Rng = .{ .s = std.hash.Wyhash.hash(0, s.name) };
 
-    const ctx = llama.impl.llama_c.ggml_init(.{ .mem_size = 256 << 20, .mem_buffer = null, .no_alloc = false }).?;
-    defer llama.impl.llama_c.ggml_free(ctx);
-    var tensors: std.ArrayList(*llama.impl.llama_c.ggml_tensor) = .empty;
+    const ctx = reference.c("ggml_init")(.{ .mem_size = 256 << 20, .mem_buffer = null, .no_alloc = false }).?;
+    defer reference.c("ggml_free")(ctx);
+    var tensors: std.ArrayList(*ggml.types.ggml_tensor) = .empty;
     defer tensors.deinit(std.heap.c_allocator);
     for (tl.items) |st| {
-        const t = llama.impl.llama_c.ggml_new_tensor(ctx, st.ty, 4, &st.ne).?;
+        const t = reference.c("ggml_new_tensor")(ctx, st.ty, 4, &st.ne);
         var nb: [64]u8 = undefined;
-        _ = llama.impl.llama_c.ggml_set_name(t, (std.fmt.bufPrintSentinel(&nb, "{s}", .{st.name}, 0) catch unreachable).ptr);
+        _ = reference.c("ggml_set_name")(t, (std.fmt.bufPrintSentinel(&nb, "{s}", .{st.name}, 0) catch unreachable).ptr);
         writeTensorData(t, &rng);
         tensors.append(std.heap.c_allocator, t) catch unreachable;
     }
 
     if (n_split <= 1) {
-        const g = llama.impl.llama_c.gguf_init_empty().?;
-        defer llama.impl.llama_c.gguf_free(g);
+        const g = reference.c("gguf_init_empty")().?;
+        defer reference.c("gguf_free")(g);
         setMeta(g, s);
-        for (tensors.items) |t| llama.impl.llama_c.gguf_add_tensor(g, t);
+        for (tensors.items) |t| reference.c("gguf_add_tensor")(g, t);
         const path = std.heap.c_allocator.printSentinel("{s}/{s}.gguf", .{ dir, s.name }, 0) catch unreachable;
-        if (!llama.impl.llama_c.gguf_write_to_file(g, path.ptr, false)) @panic("cannot write a synthetic file");
+        if (!reference.c("gguf_write_to_file")(g, path.ptr, false)) @panic("cannot write a synthetic file");
         return path;
     }
 
     var first: [:0]const u8 = undefined;
     for (0..n_split) |i| {
-        const g = llama.impl.llama_c.gguf_init_empty().?;
-        defer llama.impl.llama_c.gguf_free(g);
+        const g = reference.c("gguf_init_empty")().?;
+        defer reference.c("gguf_free")(g);
         if (i == 0) setMeta(g, s);
-        llama.impl.llama_c.gguf_set_val_u16(g, "split.no", @intCast(i));
-        llama.impl.llama_c.gguf_set_val_u16(g, "split.count", @intCast(n_split));
-        llama.impl.llama_c.gguf_set_val_i32(g, "split.tensors.count", @intCast(tensors.items.len));
+        reference.c("gguf_set_val_u16")(g, "split.no", @intCast(i));
+        reference.c("gguf_set_val_u16")(g, "split.count", @intCast(n_split));
+        reference.c("gguf_set_val_i32")(g, "split.tensors.count", @intCast(tensors.items.len));
         // Tensors are dealt to the splits in turn, so every split holds
         // tensors from every part of the model.
-        for (tensors.items, 0..) |t, k| if (k % n_split == i) llama.impl.llama_c.gguf_add_tensor(g, t);
+        for (tensors.items, 0..) |t, k| if (k % n_split == i) reference.c("gguf_add_tensor")(g, t);
         var buf: [1024]u8 = undefined;
         const prefix = std.heap.c_allocator.printSentinel("{s}/{s}", .{ dir, s.name }, 0) catch unreachable;
         defer std.heap.c_allocator.free(prefix);
-        const n = llama.impl.llama_c.llama_split_path(&buf, buf.len, prefix.ptr, @intCast(i), @intCast(n_split));
+        const n = reference.c("llama_split_path")(&buf, buf.len, prefix.ptr, @intCast(i), @intCast(n_split));
         const path = std.heap.c_allocator.dupeSentinel(u8, buf[0..@intCast(n)], 0) catch unreachable;
-        if (!llama.impl.llama_c.gguf_write_to_file(g, path.ptr, false)) @panic("cannot write a split");
+        if (!reference.c("gguf_write_to_file")(g, path.ptr, false)) @panic("cannot write a split");
         if (i == 0) first = path else std.heap.c_allocator.free(path);
     }
     return first;
@@ -711,19 +718,19 @@ fn writeSpec(dir: []const u8, s: FileSpec, n_split: u32) [:0]const u8 {
 /// Synthesized importance data for every tensor of a file: one positive
 /// value per column (per expert).
 const Imatrix = struct {
-    entries: std.ArrayList(llama.impl.llama_c.struct_llama_model_imatrix_data) = .empty,
+    entries: std.ArrayList(llama.api.types.llama_model_imatrix_data) = .empty,
     names: std.ArrayList([:0]u8) = .empty,
     data: std.ArrayList([]f32) = .empty,
 
     fn fromFile(path: [:0]const u8, edit: ?*const fn (*Imatrix) void) Imatrix {
         var self: Imatrix = .{};
-        var ctx: ?*llama.impl.llama_c.ggml_context = null;
-        const g = llama.impl.llama_c.gguf_init_from_file(path.ptr, .{ .no_alloc = true, .ctx = &ctx }).?;
-        defer llama.impl.llama_c.gguf_free(g);
-        defer llama.impl.llama_c.ggml_free(ctx);
+        var ctx: ?*ggml.types.ggml_context = null;
+        const g = reference.c("gguf_init_from_file")(path.ptr, .{ .no_alloc = true, .ctx = &ctx }).?;
+        defer reference.c("gguf_free")(g);
+        defer reference.c("ggml_free")(ctx);
         var rng: Rng = .{ .s = 7 };
-        var t: ?*llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_first_tensor(ctx);
-        while (t) |tt| : (t = llama.impl.llama_c.ggml_get_next_tensor(ctx, tt)) {
+        var t: ?*ggml.types.ggml_tensor = reference.c("ggml_get_first_tensor")(ctx.?);
+        while (t) |tt| : (t = reference.c("ggml_get_next_tensor")(ctx.?, tt)) {
             const n: usize = @intCast(tt.ne[0] * tt.ne[2] * tt.ne[3]);
             const d = std.heap.c_allocator.alloc(f32, n) catch unreachable;
             for (d) |*x| x.* = @abs(rng.float()) + 0.01;
@@ -783,13 +790,13 @@ const Imatrix = struct {
 var file_runs: usize = 0;
 
 fn fileBytes(path: [:0]const u8) ?[]u8 {
-    const f = llama.impl.llama_c.fopen(path.ptr, "rb") orelse return null;
-    defer _ = llama.impl.llama_c.fclose(f);
-    _ = llama.impl.llama_c.fseeko(f, 0, llama.impl.llama_c.SEEK_END);
-    const size: usize = @intCast(llama.impl.llama_c.ftello(f));
-    _ = llama.impl.llama_c.fseeko(f, 0, llama.impl.llama_c.SEEK_SET);
+    const f = stdlib.libc.fopen(path.ptr, "rb") orelse return null;
+    defer _ = stdlib.libc.fclose(f);
+    _ = stdlib.libc.fseeko(f, 0, std.c.SEEK.END);
+    const size: usize = @intCast(stdlib.libc.ftello(f));
+    _ = stdlib.libc.fseeko(f, 0, std.c.SEEK.SET);
     const buf = std.heap.c_allocator.alloc(u8, size) catch unreachable;
-    if (size > 0 and llama.impl.llama_c.fread(buf.ptr, 1, size, f) != size) @panic("short read");
+    if (size > 0 and stdlib.libc.fread(buf.ptr, 1, size, f) != size) @panic("short read");
     return buf;
 }
 
@@ -828,13 +835,13 @@ fn outputPaths(base: [:0]const u8, out: *std.ArrayList([:0]u8)) void {
         var i: u32 = 0;
         while (i < n) : (i += 1) {
             var buf: [1024]u8 = undefined;
-            const k = llama.impl.llama_c.llama_split_path(&buf, buf.len, base.ptr, @intCast(i), @intCast(n));
+            const k = reference.c("llama_split_path")(&buf, buf.len, base.ptr, @intCast(i), @intCast(n));
             out.append(std.heap.c_allocator, std.heap.c_allocator.dupeSentinel(u8, buf[0..@intCast(k)], 0) catch unreachable) catch unreachable;
         }
     }
 }
 
-fn runQuant(dir: []const u8, name: []const u8, inp: [:0]const u8, params: *const llama.impl.llama_c.llama_model_quantize_params, out_override: ?[:0]const u8) void {
+fn runQuant(dir: []const u8, name: []const u8, inp: [:0]const u8, params: *const llama.api.types.llama_model_quantize_params, out_override: ?[:0]const u8) void {
     file_runs += 1;
     const ref_out = out_override orelse (std.heap.c_allocator.printSentinel("{s}/out-ref.gguf", .{dir}, 0) catch unreachable);
     const port_out = if (out_override) |o| o else (std.heap.c_allocator.printSentinel("{s}/out-port.gguf", .{dir}, 0) catch unreachable);
@@ -857,7 +864,7 @@ fn runQuant(dir: []const u8, name: []const u8, inp: [:0]const u8, params: *const
     defer port.deinit(std.heap.c_allocator);
 
     rec = &ref;
-    const rc_ref = llama.impl.llama_c.llama_model_quantize(inp.ptr, ref_out.ptr, params);
+    const rc_ref = reference.c("llama_model_quantize")(inp.ptr, ref_out.ptr, params);
     ref.print(std.heap.c_allocator, "\nrc {d}", .{rc_ref}) catch unreachable;
     // A path the C++ could not write is not there for the port to fail on
     // either; keep both outputs apart only where they can be.
@@ -905,22 +912,22 @@ fn runQuant(dir: []const u8, name: []const u8, inp: [:0]const u8, params: *const
 }
 
 const kv_overrides = blk: {
-    var o: [6]llama.impl.llama_c.struct_llama_model_kv_override = @splat(std.mem.zeroes(llama.impl.llama_c.struct_llama_model_kv_override));
+    var o: [6]llama.api.types.llama_model_kv_override = @splat(std.mem.zeroes(llama.api.types.llama_model_kv_override));
     const set = struct {
-        fn key(x: *llama.impl.llama_c.struct_llama_model_kv_override, k: []const u8) void {
+        fn key(x: *llama.api.types.llama_model_kv_override, k: []const u8) void {
             @memcpy(x.key[0..k.len], k);
         }
     };
-    o[0].tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_FLOAT;
+    o[0].tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_FLOAT;
     set.key(&o[0], "general.some_float");
     o[0].unnamed_0.val_f64 = 0.1;
-    o[1].tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_INT;
+    o[1].tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_INT;
     set.key(&o[1], "general.some_int");
     o[1].unnamed_0.val_i64 = -5000000000;
-    o[2].tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_BOOL;
+    o[2].tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_BOOL;
     set.key(&o[2], "general.some_bool");
     o[2].unnamed_0.val_bool = true;
-    o[3].tag = llama.impl.llama_c.LLAMA_KV_OVERRIDE_TYPE_STR;
+    o[3].tag = llama.api.types.LLAMA_KV_OVERRIDE_TYPE_STR;
     set.key(&o[3], "general.name");
     @memcpy(o[3].unnamed_0.val_str[0..8], "override");
     o[4].tag = 77;
@@ -934,13 +941,13 @@ const prune_first = [_]i32{ 0, -1 };
 
 fn fileRuns(dir: []const u8, quick: bool) void {
     const specs = [_]FileSpec{
-        .{ .name = "f32-gqa4-tied", .wtype = llama.impl.llama_c.GGML_TYPE_F32 },
-        .{ .name = "f16-gqa1-untied-moe8", .wtype = llama.impl.llama_c.GGML_TYPE_F16, .n_head_kv = 4, .n_expert = 8, .tied = false },
-        .{ .name = "bf16-gqa4-untied", .wtype = llama.impl.llama_c.GGML_TYPE_BF16, .tied = false },
-        .{ .name = "mixed-gqa1", .wtype = llama.impl.llama_c.GGML_TYPE_F32, .mixed = true, .n_head_kv = 4, .tied = false },
-        .{ .name = "f32-four-d", .wtype = llama.impl.llama_c.GGML_TYPE_F32, .four_d = true },
+        .{ .name = "f32-gqa4-tied", .wtype = ggml.types.GGML_TYPE_F32 },
+        .{ .name = "f16-gqa1-untied-moe8", .wtype = ggml.types.GGML_TYPE_F16, .n_head_kv = 4, .n_expert = 8, .tied = false },
+        .{ .name = "bf16-gqa4-untied", .wtype = ggml.types.GGML_TYPE_BF16, .tied = false },
+        .{ .name = "mixed-gqa1", .wtype = ggml.types.GGML_TYPE_F32, .mixed = true, .n_head_kv = 4, .tied = false },
+        .{ .name = "f32-four-d", .wtype = ggml.types.GGML_TYPE_F32, .four_d = true },
         // an F8_E4M3 source dequantizes like a quantized one
-        .{ .name = "f8-gqa4-untied", .wtype = llama.impl.llama_c.GGML_TYPE_F8_E4M3, .tied = false },
+        .{ .name = "f8-gqa4-untied", .wtype = ggml.types.GGML_TYPE_F8_E4M3, .tied = false },
     };
     var paths: [specs.len][:0]const u8 = undefined;
     for (specs, 0..) |s, i| paths[i] = writeSpec(dir, s, 1);
@@ -954,7 +961,7 @@ fn fileRuns(dir: []const u8, quick: bool) void {
         defer im.deinit();
         for (valid_ftypes) |ft| {
             if (quick and ft != 15 and ft != 19 and ft != 38) continue;
-            var params = llama.impl.llama_c.llama_model_quantize_default_params();
+            var params = reference.c("llama_model_quantize_default_params")();
             params.ftype = @intCast(ft);
             params.nthread = 4;
             params.allow_requantize = true;
@@ -968,7 +975,7 @@ fn fileRuns(dir: []const u8, quick: bool) void {
     // thing for the types that need none.
     const p0 = paths[0];
     for (valid_ftypes) |ft| {
-        var params = llama.impl.llama_c.llama_model_quantize_default_params();
+        var params = reference.c("llama_model_quantize_default_params")();
         params.ftype = @intCast(ft);
         params.nthread = 2;
         params.dry_run = true;
@@ -983,66 +990,66 @@ fn fileRuns(dir: []const u8, quick: bool) void {
     }
 
     // Parameters, each on a few file types.
-    const Case = struct { name: []const u8, edit: *const fn (*llama.impl.llama_c.llama_model_quantize_params) void, imatrix: bool = true };
+    const Case = struct { name: []const u8, edit: *const fn (*llama.api.types.llama_model_quantize_params) void, imatrix: bool = true };
     const E = struct {
-        fn pure(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn pure(p: *llama.api.types.llama_model_quantize_params) void {
             p.pure = true;
         }
-        fn outEmb(p: *llama.impl.llama_c.llama_model_quantize_params) void {
-            p.output_tensor_type = llama.impl.llama_c.GGML_TYPE_Q8_0;
-            p.token_embedding_type = llama.impl.llama_c.GGML_TYPE_Q4_K;
+        fn outEmb(p: *llama.api.types.llama_model_quantize_params) void {
+            p.output_tensor_type = ggml.types.GGML_TYPE_Q8_0;
+            p.token_embedding_type = ggml.types.GGML_TYPE_Q4_K;
         }
-        fn outF16(p: *llama.impl.llama_c.llama_model_quantize_params) void {
-            p.output_tensor_type = llama.impl.llama_c.GGML_TYPE_F16;
-            p.token_embedding_type = llama.impl.llama_c.GGML_TYPE_IQ2_XXS;
+        fn outF16(p: *llama.api.types.llama_model_quantize_params) void {
+            p.output_tensor_type = ggml.types.GGML_TYPE_F16;
+            p.token_embedding_type = ggml.types.GGML_TYPE_IQ2_XXS;
         }
-        fn noOut(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn noOut(p: *llama.api.types.llama_model_quantize_params) void {
             p.quantize_output_tensor = false;
         }
-        fn onlyCopy(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn onlyCopy(p: *llama.api.types.llama_model_quantize_params) void {
             p.only_copy = true;
         }
-        fn tt(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn tt(p: *llama.api.types.llama_model_quantize_params) void {
             p.tt_overrides = &tt_main;
         }
-        fn ttBad(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn ttBad(p: *llama.api.types.llama_model_quantize_params) void {
             p.tt_overrides = &tt_bad;
         }
-        fn ttScaled(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn ttScaled(p: *llama.api.types.llama_model_quantize_params) void {
             p.tt_overrides = &tt_scaled;
         }
-        fn kv(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn kv(p: *llama.api.types.llama_model_quantize_params) void {
             p.kv_overrides = &kv_overrides;
         }
-        fn pruneMid(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn pruneMid(p: *llama.api.types.llama_model_quantize_params) void {
             p.prune_layers = &prune_mid;
         }
-        fn pruneLast(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn pruneLast(p: *llama.api.types.llama_model_quantize_params) void {
             p.prune_layers = &prune_last;
         }
-        fn pruneFirst(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn pruneFirst(p: *llama.api.types.llama_model_quantize_params) void {
             p.prune_layers = &prune_first;
         }
-        fn noRequant(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn noRequant(p: *llama.api.types.llama_model_quantize_params) void {
             p.allow_requantize = false;
         }
-        fn oneThread(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn oneThread(p: *llama.api.types.llama_model_quantize_params) void {
             p.nthread = 1;
         }
-        fn allThreads(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn allThreads(p: *llama.api.types.llama_model_quantize_params) void {
             p.nthread = 0;
         }
         // `max_buf_size` small enough that every tensor goes in several
         // slabs, at a size no row size divides; and at one byte, which
         // leaves one row a slab.
-        fn maxBuf(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn maxBuf(p: *llama.api.types.llama_model_quantize_params) void {
             p.max_buf_size = 4099;
         }
-        fn maxBuf1(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn maxBuf1(p: *llama.api.types.llama_model_quantize_params) void {
             p.max_buf_size = 1;
         }
         // Zero is the default, 8 GiB.
-        fn maxBuf0(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+        fn maxBuf0(p: *llama.api.types.llama_model_quantize_params) void {
             p.max_buf_size = 0;
         }
     };
@@ -1067,7 +1074,7 @@ fn fileRuns(dir: []const u8, quick: bool) void {
         .{ .name = "maxBuf1", .edit = E.maxBuf1 },
         .{ .name = "maxBuf0", .edit = E.maxBuf0 },
         .{ .name = "maxBuf-onlyCopy", .edit = struct {
-            fn f(p: *llama.impl.llama_c.llama_model_quantize_params) void {
+            fn f(p: *llama.api.types.llama_model_quantize_params) void {
                 p.max_buf_size = 4099;
                 p.only_copy = true;
             }
@@ -1080,7 +1087,7 @@ fn fileRuns(dir: []const u8, quick: bool) void {
             defer im.deinit();
             for (case_ftypes) |ft| {
                 if (quick and ft != 15) continue;
-                var params = llama.impl.llama_c.llama_model_quantize_default_params();
+                var params = reference.c("llama_model_quantize_default_params")();
                 params.ftype = @intCast(ft);
                 params.nthread = 4;
                 params.allow_requantize = true;
@@ -1101,7 +1108,7 @@ fn fileRuns(dir: []const u8, quick: bool) void {
             for ([_]c_int{ 1, 3 }) |nt| {
                 for ([_]c_int{ 15, 19, 7 }) |ft| {
                     if (quick and ft != 15) continue;
-                    var params = llama.impl.llama_c.llama_model_quantize_default_params();
+                    var params = reference.c("llama_model_quantize_default_params")();
                     params.ftype = @intCast(ft);
                     params.nthread = nt;
                     params.allow_requantize = true;
@@ -1123,7 +1130,7 @@ fn fileRuns(dir: []const u8, quick: bool) void {
         var im = Imatrix.fromFile(p0, e[1]);
         defer im.deinit();
         for ([_]c_int{ 19, 15 }) |ft| {
-            var params = llama.impl.llama_c.llama_model_quantize_default_params();
+            var params = reference.c("llama_model_quantize_default_params")();
             params.ftype = @intCast(ft);
             params.nthread = 2;
             params.imatrix = im.entries.items.ptr;
@@ -1133,12 +1140,12 @@ fn fileRuns(dir: []const u8, quick: bool) void {
 
     // Errors before any tensor.
     for ([_]c_int{ 4, 5, 33, 39, 42, 1024, -1 }) |ft| {
-        var params = llama.impl.llama_c.llama_model_quantize_default_params();
+        var params = reference.c("llama_model_quantize_default_params")();
         params.ftype = @bitCast(ft);
         runQuant(dir, std.fmt.bufPrint(&nb, "invalid ftype {d}", .{ft}) catch unreachable, p0, &params, null);
     }
     {
-        var params = llama.impl.llama_c.llama_model_quantize_default_params();
+        var params = reference.c("llama_model_quantize_default_params")();
         const missing = std.heap.c_allocator.printSentinel("{s}/does-not-exist.gguf", .{dir}, 0) catch unreachable;
         defer std.heap.c_allocator.free(missing);
         runQuant(dir, "missing input", missing, &params, null);
@@ -1151,9 +1158,9 @@ fn fileRuns(dir: []const u8, quick: bool) void {
     {
         // An IQ2 token embedding with no importance data: nothing checks,
         // and ggml_quantize_chunk asserts.
-        var params = llama.impl.llama_c.llama_model_quantize_default_params();
-        params.ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q4_K_M;
-        params.token_embedding_type = llama.impl.llama_c.GGML_TYPE_IQ2_XXS;
+        var params = reference.c("llama_model_quantize_default_params")();
+        params.ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q4_K_M;
+        params.token_embedding_type = ggml.types.GGML_TYPE_IQ2_XXS;
         const out = std.heap.c_allocator.printSentinel("{s}/death.gguf", .{dir}, 0) catch unreachable;
         defer std.heap.c_allocator.free(out);
         const job: QuantJob = .{ .inp = p0, .out = out, .params = &params };
@@ -1162,19 +1169,19 @@ fn fileRuns(dir: []const u8, quick: bool) void {
     }
     {
         // An unknown architecture.
-        const s: FileSpec = .{ .name = "unknown-arch", .wtype = llama.impl.llama_c.GGML_TYPE_F32, .arch = "no-such-arch", .n_layer = 2 };
+        const s: FileSpec = .{ .name = "unknown-arch", .wtype = ggml.types.GGML_TYPE_F32, .arch = "no-such-arch", .n_layer = 2 };
         const p = writeSpec(dir, s, 1);
         defer std.heap.c_allocator.free(p);
-        var params = llama.impl.llama_c.llama_model_quantize_default_params();
+        var params = reference.c("llama_model_quantize_default_params")();
         runQuant(dir, "unknown arch", p, &params, null);
     }
     {
         // A block number past INT_MAX, with and without pruning.
-        const s: FileSpec = .{ .name = "huge-blk", .wtype = llama.impl.llama_c.GGML_TYPE_F32, .n_layer = 3, .huge_blk = true };
+        const s: FileSpec = .{ .name = "huge-blk", .wtype = ggml.types.GGML_TYPE_F32, .n_layer = 3, .huge_blk = true };
         const p = writeSpec(dir, s, 1);
         defer std.heap.c_allocator.free(p);
-        var params = llama.impl.llama_c.llama_model_quantize_default_params();
-        params.ftype = llama.impl.llama_c.LLAMA_FTYPE_MOSTLY_Q8_0;
+        var params = reference.c("llama_model_quantize_default_params")();
+        params.ftype = llama.api.types.LLAMA_FTYPE_MOSTLY_Q8_0;
         runQuant(dir, "huge blk", p, &params, null);
         params.prune_layers = &prune_first;
         runQuant(dir, "huge blk pruned", p, &params, null);
@@ -1182,13 +1189,13 @@ fn fileRuns(dir: []const u8, quick: bool) void {
     {
         // A row length no 32-block type divides: F16 for the K and IQ
         // types, a throw for the rest.
-        const s: FileSpec = .{ .name = "odd-shape", .wtype = llama.impl.llama_c.GGML_TYPE_F32, .n_layer = 3, .odd_shape = true };
+        const s: FileSpec = .{ .name = "odd-shape", .wtype = ggml.types.GGML_TYPE_F32, .n_layer = 3, .odd_shape = true };
         const p = writeSpec(dir, s, 1);
         defer std.heap.c_allocator.free(p);
         var im = Imatrix.fromFile(p, null);
         defer im.deinit();
         for (valid_ftypes) |ft| {
-            var params = llama.impl.llama_c.llama_model_quantize_default_params();
+            var params = reference.c("llama_model_quantize_default_params")();
             params.ftype = @intCast(ft);
             params.imatrix = im.entries.items.ptr;
             runQuant(dir, std.fmt.bufPrint(&nb, "odd shape ftype {d}", .{ft}) catch unreachable, p, &params, null);
@@ -1196,14 +1203,14 @@ fn fileRuns(dir: []const u8, quick: bool) void {
     }
     {
         // Splits, kept and merged.
-        const s: FileSpec = .{ .name = "split", .wtype = llama.impl.llama_c.GGML_TYPE_F16, .tied = false };
+        const s: FileSpec = .{ .name = "split", .wtype = ggml.types.GGML_TYPE_F16, .tied = false };
         const p = writeSpec(dir, s, 3);
         defer std.heap.c_allocator.free(p);
         var im = Imatrix.fromFile(paths[0], null);
         defer im.deinit();
         for ([_]bool{ false, true }) |keep| {
             for ([_]c_int{ 15, 7, 10 }) |ft| {
-                var params = llama.impl.llama_c.llama_model_quantize_default_params();
+                var params = reference.c("llama_model_quantize_default_params")();
                 params.ftype = @intCast(ft);
                 params.nthread = 4;
                 params.keep_split = keep;
@@ -1211,7 +1218,7 @@ fn fileRuns(dir: []const u8, quick: bool) void {
                 runQuant(dir, std.fmt.bufPrint(&nb, "split keep={} ftype {d}", .{ keep, ft }) catch unreachable, p, &params, null);
             }
         }
-        var params = llama.impl.llama_c.llama_model_quantize_default_params();
+        var params = reference.c("llama_model_quantize_default_params")();
         params.keep_split = true;
         params.dry_run = true;
         runQuant(dir, "split keep dry", p, &params, null);
@@ -1228,13 +1235,13 @@ fn bigRuns(dir: []const u8, models: []const [:0]const u8) void {
         else
             &.{ .{ .ft = 12, .dry = false }, .{ .ft = 17, .dry = true } };
         for (runs) |r| {
-            var params = llama.impl.llama_c.llama_model_quantize_default_params();
+            var params = reference.c("llama_model_quantize_default_params")();
             params.ftype = @intCast(r.ft);
             params.allow_requantize = true;
             params.dry_run = r.dry;
-            const t0 = llama.impl.llama_c.ggml_time_ms();
+            const t0 = reference.c("ggml_time_ms")();
             runQuant(dir, std.fmt.bufPrint(&nb, "{s} ftype {d}{s}", .{ m, r.ft, if (r.dry) " dry" else "" }) catch unreachable, m, &params, null);
-            std.debug.print("  {s} ftype {d}{s}: {d} s\n", .{ m, r.ft, if (r.dry) " dry" else "", @divTrunc(llama.impl.llama_c.ggml_time_ms() - t0, 1000) });
+            std.debug.print("  {s} ftype {d}{s}: {d} s\n", .{ m, r.ft, if (r.dry) " dry" else "", @divTrunc(reference.c("ggml_time_ms")() - t0, 1000) });
         }
     }
 }
@@ -1290,11 +1297,11 @@ fn sameDeath(name: []const u8, ref: *const fn (*const anyopaque) void, port: *co
     if (!std.mem.eql(u8, da.?, db.?)) fail("{s}: death differs:\n    ref  '{s}'\n    port '{s}'", .{ name, da.?, db.? });
 }
 
-const QuantJob = struct { inp: [:0]const u8, out: [:0]const u8, params: *const llama.impl.llama_c.llama_model_quantize_params };
+const QuantJob = struct { inp: [:0]const u8, out: [:0]const u8, params: *const llama.api.types.llama_model_quantize_params };
 
 fn refQuantJob(p: *const anyopaque) void {
     const j: *const QuantJob = @ptrCast(@alignCast(p));
-    _ = llama.impl.llama_c.llama_model_quantize(j.inp.ptr, j.out.ptr, j.params);
+    _ = reference.c("llama_model_quantize")(j.inp.ptr, j.out.ptr, j.params);
 }
 
 fn portQuantJob(p: *const anyopaque) void {
@@ -1302,11 +1309,11 @@ fn portQuantJob(p: *const anyopaque) void {
     _ = llama.api.quant.llama_model_quantize(j.inp.ptr, j.out.ptr, j.params);
 }
 
-const SaveJob = struct { rm: *llama.impl.llama_c.struct_llama_model, pm: *llama.model.Model, out: [:0]const u8 };
+const SaveJob = struct { rm: *llama.api.types.llama_model, pm: *llama.model.Model, out: [:0]const u8 };
 
 fn refSaveJob(p: *const anyopaque) void {
     const j: *const SaveJob = @ptrCast(@alignCast(p));
-    llama.impl.llama_c.llama_model_save_to_file(j.rm, j.out.ptr);
+    reference.c("llama_model_save_to_file")(j.rm, j.out.ptr);
 }
 
 fn portSaveJob(p: *const anyopaque) void {
@@ -1332,24 +1339,26 @@ fn saverRuns(dir: []const u8, models: []const [:0]const u8, vocab_files: []const
 }
 
 fn hasCharsmap(path: [:0]const u8) bool {
-    const g = llama.impl.llama_c.gguf_init_from_file(path.ptr, .{ .no_alloc = true, .ctx = null }) orelse return false;
-    defer llama.impl.llama_c.gguf_free(g);
-    return llama.impl.llama_c.gguf_find_key(g, "tokenizer.ggml.precompiled_charsmap") >= 0;
+    const g = reference.c("gguf_init_from_file")(path.ptr, .{ .no_alloc = true, .ctx = null }) orelse return false;
+    defer reference.c("gguf_free")(g);
+    return reference.c("gguf_find_key")(g, "tokenizer.ggml.precompiled_charsmap") >= 0;
 }
 
 fn saveBoth(dir: []const u8, m: [:0]const u8, ngl: i32, vocab_only: bool) void {
     {
-        var mp = llama.impl.llama_c.llama_model_default_params();
+        var mp = reference.c("llama_model_default_params")();
         mp.n_gpu_layers = ngl;
         mp.vocab_only = vocab_only;
         // CPU_REPACK buffers cannot be read back, and the C++ saver
-        // crashes on them; keep CPU weights in plain buffers.
-        if (ngl == 0) mp.use_extra_bufts = false;
-        const rm = llama.impl.llama_c.llama_model_load_from_file(m.ptr, mp) orelse {
+        // crashes on them; keep CPU weights in plain buffers. Not only for
+        // ngl 0: with no GPU device (the GB10 built -Dcuda=false), ngl -1
+        // leaves the weights on the CPU too.
+        mp.use_extra_bufts = false;
+        const rm = reference.c("llama_model_load_from_file")(m.ptr, mp) orelse {
             fail("the C++ cannot load {s}", .{m});
             return;
         };
-        defer llama.impl.llama_c.llama_model_free(rm);
+        defer reference.c("llama_model_free")(rm);
         var splits: std.ArrayList([:0]const u8) = .empty;
         defer {
             for (splits.items) |s| std.heap.c_allocator.free(s);
@@ -1385,7 +1394,7 @@ fn saveBoth(dir: []const u8, m: [:0]const u8, ngl: i32, vocab_only: bool) void {
         const dbg = std.c.getenv("QUANT_DIFF_VERBOSE") != null;
         if (dbg) std.debug.print("    loaded {s} ngl {d}\n", .{ m, ngl });
         rec = &ref;
-        llama.impl.llama_c.llama_model_save_to_file(rm, ref_out.ptr);
+        reference.c("llama_model_save_to_file")(rm, ref_out.ptr);
         if (dbg) std.debug.print("    ref saved\n", .{});
         rec = &port;
         llama.api.quant.llama_model_save_to_file(@ptrCast(pm), port_out.ptr);
@@ -1396,11 +1405,11 @@ fn saveBoth(dir: []const u8, m: [:0]const u8, ngl: i32, vocab_only: bool) void {
         _ = firstDiff(name, ref.items, port.items);
         compareFiles(name, ref_out, port_out);
         // The written file must load: its metadata is what was saved.
-        const f = llama.impl.llama_c.gguf_init_from_file(ref_out.ptr, .{ .no_alloc = true, .ctx = null });
+        const f = reference.c("gguf_init_from_file")(ref_out.ptr, .{ .no_alloc = true, .ctx = null });
         checks += 1;
         if (f == null) fail("{s}: the saved file does not parse", .{name}) else {
-            std.debug.print("  {s}: {d} keys, {d} tensors\n", .{ name, llama.impl.llama_c.gguf_get_n_kv(f), llama.impl.llama_c.gguf_get_n_tensors(f) });
-            llama.impl.llama_c.gguf_free(f);
+            std.debug.print("  {s}: {d} keys, {d} tensors\n", .{ name, reference.c("gguf_get_n_kv")(f), reference.c("gguf_get_n_tensors")(f) });
+            reference.c("gguf_free")(f);
         }
         removePath(ref_out);
         removePath(port_out);
@@ -1445,18 +1454,18 @@ pub fn main(init: std.process.Init) !void {
         }
     }.f;
 
-    llama.impl.llama_c.llama_log_set(logCb, null);
+    reference.c("llama_log_set")(logCb, null);
 
     llama.api.impl.llama_log_set(logCb, null);
-    llama.impl.llama_c.ggml_log_set(logCb, null);
-    llama.impl.llama_c.llama_backend_init();
+    reference.c("ggml_log_set")(logCb, null);
+    reference.c("llama_backend_init")();
 
     // The default parameters, byte for byte.
     {
-        const a = llama.impl.llama_c.llama_model_quantize_default_params();
+        const a = reference.c("llama_model_quantize_default_params")();
         const b = llama.api.quant.llama_model_quantize_default_params();
         // Field by field: the padding after `dry_run` is unspecified.
-        inline for (@typeInfo(llama.impl.llama_c.llama_model_quantize_params).@"struct".field_names) |f| {
+        inline for (@typeInfo(llama.api.types.llama_model_quantize_params).@"struct".field_names) |f| {
             checks += 1;
             if (!std.mem.eql(u8, std.mem.asBytes(&@field(a, f)), std.mem.asBytes(&@field(b, f)))) fail("llama_model_quantize_default_params.{s} differs", .{f});
         }

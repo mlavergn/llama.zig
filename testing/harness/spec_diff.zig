@@ -11,6 +11,7 @@ const std = @import("std");
 const stdlib = @import("stdlib");
 const llama = @import("llama");
 const tools_common = @import("tools_common");
+const ggml = @import("ggml");
 
 comptime {
     // libllama, compiled in (see `build/tools.zig`).
@@ -27,7 +28,7 @@ fn fnv(bytes: []const u8, h0: u64) u64 {
 }
 const fnv0: u64 = 1469598103934665603;
 
-fn printTokens(label: [*:0]const u8, v: []const llama.impl.llama_c.llama_token) void {
+fn printTokens(label: [*:0]const u8, v: []const llama.api.types.llama_token) void {
     _ = stdlib.libc.printf("%s [", label);
     for (v, 0..) |t, i| _ = stdlib.libc.printf(if (i != 0) ",%d" else "%d", t);
     _ = stdlib.libc.printf("]");
@@ -39,8 +40,8 @@ const StreamGen = struct {
         self.x = self.x *% 1103515245 +% 12345;
         return (self.x >> 16) & 0x7fff;
     }
-    fn make(self: *StreamGen, n: usize, vocab: u32, rep: u32) []llama.impl.llama_c.llama_token {
-        var v: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+    fn make(self: *StreamGen, n: usize, vocab: u32, rep: u32) []llama.api.types.llama_token {
+        var v: std.ArrayList(llama.api.types.llama_token) = .empty;
         while (v.items.len < n) {
             if (v.items.len > 8 and self.next() % 100 < rep) {
                 const len = 2 + self.next() % 10;
@@ -212,7 +213,7 @@ fn apiNgramMap() void {
         _ = stdlib.libc.printf("map %d n=%d m=%d key_only=%d hits=%d\n", k, @as(c_int, m.size_key), @as(c_int, m.size_value), @as(c_int, @intFromBool(key_only)), @as(c_int, m.min_hits));
         var step: u32 = 0;
         while (step < 40 and len + 1 < all.len) : (step += 1) {
-            var d: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+            var d: std.ArrayList(llama.api.types.llama_token) = .empty;
             defer d.deinit(std.heap.c_allocator);
             tools_common.ngram_map.draft(&m, all[0..len], all[len], &d) catch unreachable;
             _ = stdlib.libc.printf("  step %d len %zu", step, len);
@@ -270,7 +271,7 @@ fn apiNgramCache(dir: []const u8) void {
         tools_common.ngram_cache.update(&ctx, tools_common.ngram_cache.ngram_min, tools_common.ngram_cache.ngram_max, a, @intCast(a.len), false) catch unreachable;
         tools_common.ngram_cache.update(&sta, 2, 2, b, @intCast(b.len), false) catch unreachable;
         const more = g.make(30, 6 + k * 4, 55);
-        const a2 = std.mem.concat(std.heap.c_allocator, llama.impl.llama_c.llama_token, &.{ a, more }) catch unreachable;
+        const a2 = std.mem.concat(std.heap.c_allocator, llama.api.types.llama_token, &.{ a, more }) catch unreachable;
         tools_common.ngram_cache.update(&ctx, tools_common.ngram_cache.ngram_min, tools_common.ngram_cache.ngram_max, a2, @intCast(more.len), false) catch unreachable;
         tools_common.ngram_cache.update(&dyn, tools_common.ngram_cache.ngram_min, tools_common.ngram_cache.ngram_max, b, @intCast(b.len), false) catch unreachable;
         _ = stdlib.libc.printf("cache %d\n", k);
@@ -279,7 +280,7 @@ fn apiNgramCache(dir: []const u8) void {
         var d: u32 = 0;
         while (d < 20) : (d += 1) {
             const inp = a2[0 .. 10 + (d * 37) % (a2.len - 10)];
-            var draft: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+            var draft: std.ArrayList(llama.api.types.llama_token) = .empty;
             defer draft.deinit(std.heap.c_allocator);
             draft.append(std.heap.c_allocator, inp[inp.len - 1]) catch unreachable;
             tools_common.ngram_cache.draft(inp, &draft, std.heap.c_allocator, @intCast(1 + d % 9), tools_common.ngram_cache.ngram_min, tools_common.ngram_cache.ngram_max, &ctx, &dyn, &sta) catch unreachable;
@@ -325,12 +326,12 @@ fn rbState(s: tools_common.reasoning_budget.State) [*:0]const u8 {
     };
 }
 
-fn rbPrint(label: [*:0]const u8, s: ?*llama.impl.llama_c.llama_sampler) void {
+fn rbPrint(label: [*:0]const u8, s: ?*llama.api.types.llama_sampler) void {
     _ = stdlib.libc.printf("  %s %s", label, rbState(tools_common.reasoning_budget.getState(s)));
     if (tools_common.reasoning_budget.getEndMatch(s)) |em| printTokens(" end", em);
-    var d: [12]llama.impl.llama_c.llama_token_data = undefined;
+    var d: [12]llama.api.types.llama_token_data = undefined;
     for (&d, 0..) |*x, i| x.* = .{ .id = @intCast(i), .logit = 1.0 + @as(f32, @floatFromInt(i)), .p = 0.0 };
-    var a: llama.impl.llama_c.llama_token_data_array = .{ .data = &d, .size = 12, .selected = -1, .sorted = false };
+    var a: llama.api.types.llama_token_data_array = .{ .data = &d, .size = 12, .selected = -1, .sorted = false };
     llama.sampler.core.llama_sampler_apply(s, &a);
     _ = stdlib.libc.printf(" apply:");
     for (d, 0..) |x, i| {
@@ -339,9 +340,9 @@ fn rbPrint(label: [*:0]const u8, s: ?*llama.impl.llama_c.llama_sampler) void {
     _ = stdlib.libc.printf("\n");
 }
 
-fn apiReasoningBudget(vocab: ?*const llama.impl.llama_c.llama_vocab) void {
+fn apiReasoningBudget(vocab: ?*const llama.api.types.llama_vocab) void {
     var g: StreamGen = .{ .x = 19 };
-    const T = llama.impl.llama_c.llama_token;
+    const T = llama.api.types.llama_token;
     const starts = [_][]const []const T{ &.{&.{ 1, 2 }}, &.{ &.{1}, &.{ 1, 2 }, &.{}, &.{1} }, &.{ &.{ 9, 1, 2 }, &.{2} } };
     const ends = [_][]const []const T{ &.{ &.{ 3, 4 }, &.{5} }, &.{&.{4}}, &.{ &.{ 3, 4, 5 }, &.{ 4, 5 }, &.{ 3, 4 } } };
     const forced = [_][]const T{ &.{ 7, 3, 4 }, &.{}, &.{ 8, 5 } };
@@ -354,7 +355,7 @@ fn apiReasoningBudget(vocab: ?*const llama.impl.llama_c.llama_vocab) void {
                 const use_vocab = n % 3 != 0;
                 const s = tools_common.reasoning_budget.init(if (use_vocab) vocab else null, starts[si], ends[si], forced[si], budget, @fromBackingInt(@intCast(st))) catch unreachable;
                 _ = stdlib.libc.printf("rb %d start=%zu budget=%d init=%s vocab=%d name=%s\n", n, si, budget, rbState(@fromBackingInt(@intCast(st))), @as(c_int, @intFromBool(use_vocab)), llama.sampler.core.llama_sampler_name(s));
-                var cl: ?*llama.impl.llama_c.llama_sampler = null;
+                var cl: ?*llama.api.types.llama_sampler = null;
                 const toks = g.make(60, 12, 20);
                 for (toks, 0..) |tk, i| {
                     const t: T = if (i % 11 == 10 and use_vocab) @intCast(100000 + (g.next() % 50000)) else tk;
@@ -456,7 +457,7 @@ fn printSamplingLists(s: *const tools_common.params.Sampling) void {
     _ = stdlib.libc.printf("\n");
 }
 
-fn apiSamplingLists(vocab: ?*const llama.impl.llama_c.llama_vocab) void {
+fn apiSamplingLists(vocab: ?*const llama.api.types.llama_vocab) void {
     if (vocab == null) return;
     const pres = [_][]const u8{ "<think>", "</think>", "hello world", "<|im_start|>", "", "<tool_call>", "</think>", " the", "the" };
     var k: usize = 0;
@@ -515,8 +516,8 @@ fn apiSpec() void {
         };
         _ = stdlib.libc.printf(" -> %s n_max=%d\n", @as([*:0]const u8, if (spec != null) "yes" else "null"), tools_common.speculative.nMax(spec));
         const sp = spec orelse continue;
-        var all: [2][]llama.impl.llama_c.llama_token = undefined;
-        var draft: [2]std.ArrayList(llama.impl.llama_c.llama_token) = .{ .empty, .empty };
+        var all: [2][]llama.api.types.llama_token = undefined;
+        var draft: [2]std.ArrayList(llama.api.types.llama_token) = .{ .empty, .empty };
         var len = [2]usize{ 40, 52 };
         for (0..2) |s| {
             all[s] = g.make(700, @intCast(6 + ci + s), 75);
@@ -558,7 +559,7 @@ fn apiSpec() void {
     }
 }
 
-fn runApi(vocab: ?*const llama.impl.llama_c.llama_vocab) void {
+fn runApi(vocab: ?*const llama.api.types.llama_vocab) void {
     apiTypes();
     apiNMax();
     apiSynth();
@@ -580,9 +581,9 @@ fn runApi(vocab: ?*const llama.impl.llama_c.llama_vocab) void {
     apiSpec();
 }
 
-fn promptTokens(ctx: ?*llama.impl.llama_c.llama_context, text: []const u8) []llama.impl.llama_c.llama_token {
+fn promptTokens(ctx: ?*llama.api.types.llama_context, text: []const u8) []llama.api.types.llama_token {
     if (std.mem.startsWith(u8, text, "#ids:")) {
-        var r: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var r: std.ArrayList(llama.api.types.llama_token) = .empty;
         const z = std.heap.c_allocator.dupeSentinel(u8, text[5..], 0) catch unreachable;
         var p: [*:0]u8 = z.ptr;
         while (p[0] != 0) {
@@ -605,12 +606,12 @@ fn printCands(smpl: *tools_common.sampling.Sampler, s: c_int) void {
     _ = stdlib.libc.printf("\n");
 }
 
-fn noLog(_: llama.impl.llama_c.ggml_log_level, _: [*c]const u8, _: ?*anyopaque) callconv(.c) void {}
+fn noLog(_: ggml.types.ggml_log_level, _: [*c]const u8, _: ?*anyopaque) callconv(.c) void {}
 
-fn tokEnv(ctx: ?*llama.impl.llama_c.llama_context, env: [*:0]const u8, def: []const u8) std.ArrayList(llama.impl.llama_c.llama_token) {
+fn tokEnv(ctx: ?*llama.api.types.llama_context, env: [*:0]const u8, def: []const u8) std.ArrayList(llama.api.types.llama_token) {
     const v: []const u8 = if (std.c.getenv(env)) |x| std.mem.span(x) else def;
     const t = tools_common.common.tokenize(std.heap.c_allocator, llama.api.model.llama_model_get_vocab(llama.api.context.llama_get_model(ctx)), v, false, true) catch unreachable;
-    return std.ArrayList(llama.impl.llama_c.llama_token).fromOwnedSlice(t);
+    return std.ArrayList(llama.api.types.llama_token).fromOwnedSlice(t);
 }
 
 fn runDecode(params: *tools_common.params.Params) !u8 {
@@ -663,7 +664,7 @@ fn runDecode(params: *tools_common.params.Params) !u8 {
     const ctx_dft = params.speculative.draft.ctx_dft;
 
     const n_seq: usize = @intCast(@max(1, params.n_parallel));
-    const inp = try std.heap.c_allocator.alloc([]llama.impl.llama_c.llama_token, n_seq);
+    const inp = try std.heap.c_allocator.alloc([]llama.api.types.llama_token, n_seq);
     {
         var parts: std.ArrayList([]const u8) = .empty;
         var it = std.mem.splitScalar(u8, params.prompt, '|');
@@ -759,8 +760,8 @@ fn runDecode(params: *tools_common.params.Params) !u8 {
                     i += 1;
                     r += 1;
                 }) {
-                    const p: llama.impl.llama_c.llama_pos = @intCast(i);
-                    const pos = [4]llama.impl.llama_c.llama_pos{ p, p, p, 0 };
+                    const p: llama.api.types.llama_pos = @intCast(i);
+                    const pos = [4]llama.api.types.llama_pos{ p, p, p, 0 };
                     _ = b.addEmbd(.{ .data = embd.ptr + r * n_embd, .n_rows = 1, .n_embd = n_embd }, &pos, @intCast(s), false);
                 }
             }
@@ -773,17 +774,17 @@ fn runDecode(params: *tools_common.params.Params) !u8 {
                 while (i + 1 < inp[s].len) : (i += 1) _ = b.add(inp[s][i], @intCast(i), @intCast(s), last_out and i + 2 == inp[s].len);
             }
         }
-        const rc = llama.api.context.llama_process(ctx_tgt, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, b.get());
+        const rc = llama.api.context.llama_process(ctx_tgt, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, b.get());
         _ = stdlib.libc.printf("prefill rc=%d\n", rc);
         _ = stdlib.libc.printf("process prefill %d\n", @as(c_int, @intFromBool(tools_common.speculative.process(spec, &b))));
     }
 
-    const id_last = try std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, n_seq);
-    const prompt_tgt = try std.heap.c_allocator.alloc(std.ArrayList(llama.impl.llama_c.llama_token), n_seq);
+    const id_last = try std.heap.c_allocator.alloc(llama.api.types.llama_token, n_seq);
+    const prompt_tgt = try std.heap.c_allocator.alloc(std.ArrayList(llama.api.types.llama_token), n_seq);
     const n_past = try std.heap.c_allocator.alloc(c_int, n_seq);
     const n_gen = try std.heap.c_allocator.alloc(c_int, n_seq);
     const done = try std.heap.c_allocator.alloc(bool, n_seq);
-    const draft = try std.heap.c_allocator.alloc(std.ArrayList(llama.impl.llama_c.llama_token), n_seq);
+    const draft = try std.heap.c_allocator.alloc(std.ArrayList(llama.api.types.llama_token), n_seq);
     for (0..n_seq) |s| {
         id_last[s] = inp[s][inp[s].len - 1];
         prompt_tgt[s] = .empty;
@@ -838,7 +839,7 @@ fn runDecode(params: *tools_common.params.Params) !u8 {
         for (0..n_seq) |s| {
             idxs[s] = .empty;
             if (done[s]) continue;
-            const sid: llama.impl.llama_c.llama_seq_id = @intCast(s);
+            const sid: llama.api.types.llama_seq_id = @intCast(s);
             _ = stdlib.libc.printf("it %d seq %d pos %d last %d", it, sid, n_past[s], id_last[s]);
             printTokens(" draft", draft[s].items);
             if (reject) {
@@ -859,7 +860,7 @@ fn runDecode(params: *tools_common.params.Params) !u8 {
                 _ = batch_tgt.add(d, n_past[s] + 1 + @as(c_int, @intCast(i)), sid, true);
             }
         }
-        const rc = llama.api.context.llama_process(ctx_tgt, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch_tgt.get());
+        const rc = llama.api.context.llama_process(ctx_tgt, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch_tgt.get());
         if (rc != 0) {
             _ = stdlib.libc.printf("decode rc=%d\n", rc);
             break;
@@ -871,12 +872,12 @@ fn runDecode(params: *tools_common.params.Params) !u8 {
 
         for (0..n_seq) |s| {
             if (done[s]) continue;
-            const sid: llama.impl.llama_c.llama_seq_id = @intCast(s);
+            const sid: llama.api.types.llama_seq_id = @intCast(s);
             const keep: ?*tools_common.sampling.Sampler = if (@mod(it, 3) == 1) smpl[s].clone() else null;
             // the server's rule: rejection only over candidates for every drafted token
             const use_rejection = reject and draft_q[s].items.len != 0 and draft_q[s].items.len == draft[s].items.len;
             const ids = if (use_rejection) blk: {
-                const qs = try std.heap.c_allocator.alloc([]const llama.impl.llama_c.llama_token_data, draft_q[s].items.len);
+                const qs = try std.heap.c_allocator.alloc([]const llama.api.types.llama_token_data, draft_q[s].items.len);
                 defer std.heap.c_allocator.free(qs);
                 for (qs, draft_q[s].items) |*d, q| d.* = q.items;
                 break :blk try smpl[s].sampleAndAcceptNRejection(std.heap.c_allocator, ctx_tgt, idxs[s].items, draft[s].items, qs, false);
@@ -889,7 +890,7 @@ fn runDecode(params: *tools_common.params.Params) !u8 {
                 for (ids) |t| k.accept(t, true);
                 tools_common.sampling.Sampler.copy(k, smpl[s]);
                 k.destroy();
-                if (llama.api.vocab.llama_vocab_type(vocab) != llama.impl.llama_c.LLAMA_VOCAB_TYPE_NONE) {
+                if (llama.api.vocab.llama_vocab_type(vocab) != llama.api.types.LLAMA_VOCAB_TYPE_NONE) {
                     const ps = try smpl[s].prevStr(std.heap.c_allocator, ctx_tgt, 6);
                     _ = stdlib.libc.printf("  prev '%.*s'\n", @as(c_int, @intCast(ps.len)), ps.ptr);
                 }

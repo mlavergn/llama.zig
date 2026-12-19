@@ -53,9 +53,10 @@ gate_cpu_check() {
 
 echo "GATE_CPU=$GATE_CPU ($GATE_CPU_EXPECT)"
 
-# gate_cpu_probe <side> <libggml.a>: link a five-line program against one
-# side's ggml and check what it reports, for the gates whose own driver
-# does not print it (node-diff, parity-port).
+# gate_cpu_probe <side> <libggml.a | port>: link a five-line program against
+# one side's ggml -- `port` compiles it with the port from source for
+# GATE_CPU (`port_exe`) -- and check what it reports, for the gates whose
+# own driver does not print it (node-diff, parity-port).
 gate_cpu_probe() {
     local dir; dir="$(mktemp -d)"
     cat > "$dir/probe.c" <<'PROBE'
@@ -68,8 +69,14 @@ int main(void) {
 }
 PROBE
     platform_libs cc
-    if ! zig cc -mcpu="$GATE_CPU" "$dir/probe.c" -o "$dir/probe" -I llama.cpp/ggml/include "$2" -lc++ \
-            ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$dir/err"; then
+    if [ "$2" = port ]; then
+        port_exe "$dir/probe" ggml -mcpu "$GATE_CPU" -OReleaseFast -I llama.cpp/ggml/include \
+            -cflags -std=c11 -- "$dir/probe.c" ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$dir/err"
+    else
+        zig cc -mcpu="$GATE_CPU" "$dir/probe.c" -o "$dir/probe" -I llama.cpp/ggml/include "$2" -lc++ \
+            ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$dir/err"
+    fi
+    if [ $? -ne 0 ]; then
         echo "FAIL: cannot link the CPU probe against $2" >&2; head -5 "$dir/err" >&2; rm -rf "$dir"; return 1
     fi
     local line; line="$("$dir/probe")"

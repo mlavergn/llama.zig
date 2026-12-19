@@ -25,6 +25,7 @@
 
 const std = @import("std");
 const mod = @import("module.zig");
+const ggml = @import("ggml");
 
 fn oom() noreturn {
     mod.impl.abort("llama-memory-recurrent.cpp", 0, "out of memory");
@@ -76,16 +77,16 @@ pub const MemoryRecurrent = struct {
     rs_z: i32 = -1,
 
     cells: std.ArrayList(MemCell) = .empty,
-    r_l: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
-    s_l: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
+    r_l: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
+    s_l: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
     /// A second conv history, PLE's, which must stay replicated across
     /// devices and so cannot share the r row.
-    p_l: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
+    p_l: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
     /// `rs_replay`'s pending gated-delta-net inputs: k, v, and the gates
     /// then the betas.
-    spk_l: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
-    spv_l: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
-    spgb_l: std.ArrayList(?*mod.impl.llama_c.ggml_tensor) = .empty,
+    spk_l: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
+    spv_l: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
+    spgb_l: std.ArrayList(?*ggml.types.ggml_tensor) = .empty,
 
     hparams: *const mod.hparams.Hparams,
     n_seq_max: u32 = 1,
@@ -102,8 +103,8 @@ pub const MemoryRecurrent = struct {
     pub fn create(
         model: *const mod.model.Model,
         no_alloc: bool,
-        type_r: mod.impl.llama_c.enum_ggml_type,
-        type_s: mod.impl.llama_c.enum_ggml_type,
+        type_r: ggml.types.ggml_type,
+        type_s: ggml.types.ggml_type,
         offload: bool,
         mem_size: u32,
         n_seq_max: u32,
@@ -128,10 +129,10 @@ pub const MemoryRecurrent = struct {
         self.cells.appendNTimes(std.heap.c_allocator, .{}, mem_size) catch oom();
 
         // One context per buffer type, ordered by the buffer type's name.
-        var ctx_map: std.ArrayList(struct { buft: mod.impl.llama_c.ggml_backend_buffer_type_t, ctx: *mod.impl.llama_c.ggml_context }) = .empty;
+        var ctx_map: std.ArrayList(struct { buft: ggml.backend.ggml_backend_buffer_type_t, ctx: *ggml.types.ggml_context }) = .empty;
         var n_moved: usize = 0;
         defer {
-            for (ctx_map.items[n_moved..]) |e| mod.impl.llama_c.ggml_free(e.ctx);
+            for (ctx_map.items[n_moved..]) |e| ggml.context.ggml_free(e.ctx);
             ctx_map.deinit(std.heap.c_allocator);
         }
 
@@ -149,11 +150,11 @@ pub const MemoryRecurrent = struct {
                 continue;
             }
             var dev_name: [*:0]const u8 = "CPU";
-            var buft = mod.impl.llama_c.ggml_backend_cpu_buffer_type();
+            var buft = ggml.backend.ggml_backend_cpu_buffer_type();
             if (offload) {
                 const dev = model.devLayer(@intCast(i));
-                buft = mod.impl.llama_c.ggml_backend_dev_buffer_type(dev);
-                dev_name = mod.impl.llama_c.ggml_backend_dev_name(dev);
+                buft = ggml.backend.ggml_backend_dev_buffer_type(dev);
+                dev_name = ggml.backend.ggml_backend_dev_name(dev);
             }
             mod.impl.logDebug("%s, layer %3d: dev = %s\n", .{ func, i, dev_name });
 
@@ -168,10 +169,10 @@ pub const MemoryRecurrent = struct {
             const n_embd_r: i64 = if (self.rs_replay) n_ch * (@as(i64, hparams.ssm_d_conv -% 1) + n_pend) else hparams.nEmbdR();
 
             const n_rows: i64 = @as(u32, mem_size *% (if (self.rs_replay) 1 else 1 +% n_rs_seq));
-            const r = mod.impl.llama_c.ggml_new_tensor_2d(ctx, type_r, n_embd_r, n_rows);
-            const s = mod.impl.llama_c.ggml_new_tensor_2d(ctx, type_s, hparams.nEmbdS(), n_rows);
-            _ = mod.impl.llama_c.ggml_format_name(r, "cache_r_l%d", i);
-            _ = mod.impl.llama_c.ggml_format_name(s, "cache_s_l%d", i);
+            const r = ggml.context.ggml_new_tensor_2d(ctx, type_r, n_embd_r, n_rows);
+            const s = ggml.context.ggml_new_tensor_2d(ctx, type_s, hparams.nEmbdS(), n_rows);
+            _ = ggml.context.ggml_format_name(r, "cache_r_l%d", i);
+            _ = ggml.context.ggml_format_name(s, "cache_s_l%d", i);
             self.r_l.items[@intCast(i)] = r;
             self.s_l.items[@intCast(i)] = s;
 
@@ -182,12 +183,12 @@ pub const MemoryRecurrent = struct {
                 const n_k: i64 = if (kda) @as(i64, hparams.n_embd_head_kda) * hparams.nHead(0) else @as(i64, hparams.ssm_d_state) * hparams.ssm_n_group;
                 const n_v: i64 = if (kda) n_k else hparams.ssm_d_inner;
                 const n_gb: i64 = if (kda) n_k else hparams.ssm_dt_rank;
-                const spk = mod.impl.llama_c.ggml_new_tensor_2d(ctx, type_s, n_k * n_pend, mem_size);
-                const spv = mod.impl.llama_c.ggml_new_tensor_2d(ctx, type_s, n_v * n_pend, mem_size);
-                const spgb = mod.impl.llama_c.ggml_new_tensor_2d(ctx, type_s, n_gb * 2 * n_pend, mem_size);
-                _ = mod.impl.llama_c.ggml_format_name(spk, "cache_spk_l%d", i);
-                _ = mod.impl.llama_c.ggml_format_name(spv, "cache_spv_l%d", i);
-                _ = mod.impl.llama_c.ggml_format_name(spgb, "cache_spgb_l%d", i);
+                const spk = ggml.context.ggml_new_tensor_2d(ctx, type_s, n_k * n_pend, mem_size);
+                const spv = ggml.context.ggml_new_tensor_2d(ctx, type_s, n_v * n_pend, mem_size);
+                const spgb = ggml.context.ggml_new_tensor_2d(ctx, type_s, n_gb * 2 * n_pend, mem_size);
+                _ = ggml.context.ggml_format_name(spk, "cache_spk_l%d", i);
+                _ = ggml.context.ggml_format_name(spv, "cache_spv_l%d", i);
+                _ = ggml.context.ggml_format_name(spgb, "cache_spgb_l%d", i);
                 self.spk_l.items[@intCast(i)] = spk;
                 self.spv_l.items[@intCast(i)] = spv;
                 self.spgb_l.items[@intCast(i)] = spgb;
@@ -200,8 +201,8 @@ pub const MemoryRecurrent = struct {
                 const n_win_p: i64 = @as(i64, hparams.ple_conv_kernel -% 1) * hparams.ple_ngram_size;
                 const n_embd_p: i64 = if (self.rs_replay) @divTrunc(@as(i64, hparams.pleConvState()), n_win_p) * (n_win_p + n_pend) else hparams.pleConvState();
 
-                const p = mod.impl.llama_c.ggml_new_tensor_2d(ctx, type_r, n_embd_p, n_rows);
-                _ = mod.impl.llama_c.ggml_format_name(p, "cache_ple_r_l%d", i);
+                const p = ggml.context.ggml_new_tensor_2d(ctx, type_r, n_embd_p, n_rows);
+                _ = ggml.context.ggml_format_name(p, "cache_ple_r_l%d", i);
                 self.p_l.items[@intCast(i)] = p;
             }
         }
@@ -211,7 +212,7 @@ pub const MemoryRecurrent = struct {
         for (ctx_map.items) |e| {
             const buf = try self.ctxs_bufs.emplace(e.ctx, e.buft, "rs cache", exc);
             n_moved += 1;
-            mod.impl.logInfo("%s: %10s RS buffer size = %8.2f MiB\n", .{ func, mod.impl.llama_c.ggml_backend_buffer_name(buf), @as(f64, @floatFromInt(mod.impl.llama_c.ggml_backend_buffer_get_size(buf))) / 1024.0 / 1024.0 });
+            mod.impl.logInfo("%s: %10s RS buffer size = %8.2f MiB\n", .{ func, ggml.backend.ggml_backend_buffer_name(buf), @as(f64, @floatFromInt(ggml.backend.ggml_backend_buffer_get_size(buf))) / 1024.0 / 1024.0 });
         }
 
         var n_rs_seq_shown = n_rs_seq;
@@ -236,11 +237,11 @@ pub const MemoryRecurrent = struct {
                 n_seq_max,
                 n_rs_seq_shown,
                 @as([*:0]const u8, if (rs_replay_shown) " replay" else ""),
-                mod.impl.llama_c.ggml_type_name(type_r),
+                ggml.types.ggml_type_name(type_r),
                 @as(f64, @as(f32, @floatFromInt(memory_size_r)) / (1024.0 * 1024.0)),
-                mod.impl.llama_c.ggml_type_name(type_s),
+                ggml.types.ggml_type_name(type_s),
                 @as(f64, @as(f32, @floatFromInt(memory_size_s)) / (1024.0 * 1024.0)),
-                mod.impl.llama_c.ggml_type_name(type_r),
+                ggml.types.ggml_type_name(type_r),
                 @as(f64, @as(f32, @floatFromInt(memory_size_p)) / (1024.0 * 1024.0)),
             });
         }
@@ -249,16 +250,16 @@ pub const MemoryRecurrent = struct {
 
     /// `ctx_for_buft`: r and s per layer, the three pending rows of
     /// `rs_replay`, plus the separate PLE conv row where the model has one.
-    fn ctxForBuft(map: anytype, buft: mod.impl.llama_c.ggml_backend_buffer_type_t, n_layer: i32, has_ple: bool) ?*mod.impl.llama_c.ggml_context {
-        const name = std.mem.span(mod.impl.llama_c.ggml_backend_buft_name(buft));
+    fn ctxForBuft(map: anytype, buft: ggml.backend.ggml_backend_buffer_type_t, n_layer: i32, has_ple: bool) ?*ggml.types.ggml_context {
+        const name = std.mem.span(ggml.backend.ggml_backend_buft_name(buft));
         var pos: usize = 0;
         while (pos < map.items.len) : (pos += 1) {
-            const order = std.mem.order(u8, std.mem.span(mod.impl.llama_c.ggml_backend_buft_name(map.items[pos].buft)), name);
+            const order = std.mem.order(u8, std.mem.span(ggml.backend.ggml_backend_buft_name(map.items[pos].buft)), name);
             if (order == .eq) return map.items[pos].ctx;
             if (order == .gt) break;
         }
         const n_per_layer: usize = if (has_ple) 6 else 5;
-        const ctx = mod.impl.llama_c.ggml_init(.{ .mem_size = n_per_layer * @as(usize, @intCast(n_layer)) * mod.impl.llama_c.ggml_tensor_overhead(), .mem_buffer = null, .no_alloc = true }) orelse return null;
+        const ctx = ggml.context.ggml_init(.{ .mem_size = n_per_layer * @as(usize, @intCast(n_layer)) * ggml.types.ggml_tensor_overhead(), .mem_buffer = null, .no_alloc = true }) orelse return null;
         map.insert(std.heap.c_allocator, pos, .{ .buft = buft, .ctx = ctx }) catch oom();
         return ctx;
     }
@@ -291,7 +292,7 @@ pub const MemoryRecurrent = struct {
         self.head = 0;
         self.used = 0;
         if (data) {
-            for (self.ctxs_bufs.bufs.items) |e| mod.impl.llama_c.ggml_backend_buffer_clear(e.buf, 0);
+            for (self.ctxs_bufs.bufs.items) |e| ggml.backend.ggml_backend_buffer_clear(e.buf, 0);
         }
         @memset(self.rs_idx.items, 0);
     }
@@ -760,7 +761,7 @@ pub const MemoryRecurrent = struct {
     /// Ports `llama_memory_recurrent`'s `total_size` (llama-memory-recurrent.cpp:792 @1579b0254).
     pub fn totalSize(self: *const MemoryRecurrent) usize {
         var size: usize = 0;
-        for (self.ctxs_bufs.bufs.items) |e| size += mod.impl.llama_c.ggml_backend_buffer_get_size(e.buf);
+        for (self.ctxs_bufs.bufs.items) |e| size += ggml.backend.ggml_backend_buffer_get_size(e.buf);
         return size;
     }
 
@@ -768,7 +769,7 @@ pub const MemoryRecurrent = struct {
     fn sizeRBytes(self: *const MemoryRecurrent) usize {
         var size: usize = 0;
         for (self.r_l.items) |r| if (r) |t| {
-            size += mod.impl.llama_c.ggml_nbytes(t);
+            size += ggml.types.ggml_nbytes(t);
         };
         return size;
     }
@@ -778,11 +779,11 @@ pub const MemoryRecurrent = struct {
     fn sizeSBytes(self: *const MemoryRecurrent) usize {
         var size: usize = 0;
         for (self.s_l.items) |s| if (s) |t| {
-            size += mod.impl.llama_c.ggml_nbytes(t);
+            size += ggml.types.ggml_nbytes(t);
         };
-        for ([_][]const ?*mod.impl.llama_c.ggml_tensor{ self.spk_l.items, self.spv_l.items, self.spgb_l.items }) |sp| {
+        for ([_][]const ?*ggml.types.ggml_tensor{ self.spk_l.items, self.spv_l.items, self.spgb_l.items }) |sp| {
             for (sp) |s| if (s) |t| {
-                size += mod.impl.llama_c.ggml_nbytes(t);
+                size += ggml.types.ggml_nbytes(t);
             };
         }
         return size;
@@ -792,7 +793,7 @@ pub const MemoryRecurrent = struct {
     fn sizePBytes(self: *const MemoryRecurrent) usize {
         var size: usize = 0;
         for (self.p_l.items) |p| if (p) |t| {
-            size += mod.impl.llama_c.ggml_nbytes(t);
+            size += ggml.types.ggml_nbytes(t);
         };
         return size;
     }
@@ -849,7 +850,7 @@ pub const MemoryRecurrent = struct {
         }
         if (cell_range_begin != size) cell_ranges.append(std.heap.c_allocator, .{ cell_range_begin, size }) catch oom();
 
-        if (flags & mod.impl.llama_c.LLAMA_STATE_SEQ_FLAGS_ON_DEVICE != 0 and cell_ranges.items.len > 1) {
+        if (flags & mod.api.types.LLAMA_STATE_SEQ_FLAGS_ON_DEVICE != 0 and cell_ranges.items.len > 1) {
             mod.impl.abort("llama-memory-recurrent.cpp", 905, "cannot save/load multiple ranges of cells to/from device memory\n");
         }
 
@@ -907,15 +908,15 @@ pub const MemoryRecurrent = struct {
         for (0..n_layer) |il| {
             if (self.r_l.items[il]) |t| {
                 const row = t.nb[1];
-                mod.impl.llama_c.ggml_backend_tensor_memset(t, 0, cell_head * row, cell_count * row);
+                ggml.backend.ggml_backend_tensor_memset(t, 0, cell_head * row, cell_count * row);
             }
             if (self.s_l.items[il]) |t| {
-                const row = mod.impl.llama_c.ggml_row_size(t.type, self.hparams.nEmbdS());
-                mod.impl.llama_c.ggml_backend_tensor_memset(t, 0, cell_head * row, cell_count * row);
+                const row = ggml.types.ggml_row_size(t.type, self.hparams.nEmbdS());
+                ggml.backend.ggml_backend_tensor_memset(t, 0, cell_head * row, cell_count * row);
             }
             if (self.p_l.items[il]) |t| {
                 const row = t.nb[1];
-                mod.impl.llama_c.ggml_backend_tensor_memset(t, 0, cell_head * row, cell_count * row);
+                ggml.backend.ggml_backend_tensor_memset(t, 0, cell_head * row, cell_count * row);
             }
         }
     }
@@ -974,7 +975,7 @@ pub const MemoryRecurrent = struct {
             const s = sl orelse continue;
             const s_type_i: i32 = @intCast(s.type);
             try w.writeValue(s_type_i, exc);
-            const s_size_row: u64 = mod.impl.llama_c.ggml_row_size(s.type, self.hparams.nEmbdS());
+            const s_size_row: u64 = ggml.types.ggml_row_size(s.type, self.hparams.nEmbdS());
             try w.writeValue(s_size_row, exc);
             for (cell_ranges) |range| {
                 const range_size: usize = range[1] - range[0];
@@ -985,7 +986,7 @@ pub const MemoryRecurrent = struct {
         // rs_replay pending inputs travel with their cells
         if (self.rs_replay) {
             for (0..n_layer) |il| {
-                for ([_]?*mod.impl.llama_c.ggml_tensor{ self.spk_l.items[il], self.spv_l.items[il], self.spgb_l.items[il] }) |tn| {
+                for ([_]?*ggml.types.ggml_tensor{ self.spk_l.items[il], self.spv_l.items[il], self.spgb_l.items[il] }) |tn| {
                     const t = tn orelse continue;
                     const size_row: u64 = t.nb[1];
                     try w.writeValue(size_row, exc);
@@ -1145,7 +1146,7 @@ pub const MemoryRecurrent = struct {
                 return false;
             }
             const s_size_row_ref = try r.readValue(u64, exc);
-            const s_size_row = mod.impl.llama_c.ggml_row_size(t.type, self.hparams.nEmbdS());
+            const s_size_row = ggml.types.ggml_row_size(t.type, self.hparams.nEmbdS());
             if (s_size_row != s_size_row_ref) {
                 mod.impl.logError("%s: mismatched s row size (%zu != %zu, layer %d)\n", .{ func, s_size_row, @as(usize, @intCast(s_size_row_ref)), @as(c_int, @intCast(il)) });
                 return false;
@@ -1155,7 +1156,7 @@ pub const MemoryRecurrent = struct {
 
         if (self.rs_replay) {
             for (0..n_layer) |il| {
-                for ([_]?*mod.impl.llama_c.ggml_tensor{ self.spk_l.items[il], self.spv_l.items[il], self.spgb_l.items[il] }) |tn| {
+                for ([_]?*ggml.types.ggml_tensor{ self.spk_l.items[il], self.spv_l.items[il], self.spgb_l.items[il] }) |tn| {
                     const t = tn orelse continue;
                     const size_row_ref = try r.readValue(u64, exc);
                     if (size_row_ref != t.nb[1]) {
@@ -1374,37 +1375,37 @@ pub const RecurrentContext = struct {
     }
 
     /// Ports `llama_memory_recurrent_context`'s `get_r_l` (llama-memory-recurrent.cpp:1484 @1579b0254).
-    pub fn getRL(self: *const RecurrentContext, il: i32) *mod.impl.llama_c.ggml_tensor {
+    pub fn getRL(self: *const RecurrentContext, il: i32) *ggml.types.ggml_tensor {
         return self.mem.?.r_l.items[@intCast(il)].?;
     }
 
     /// Ports `llama_memory_recurrent_context`'s `get_s_l` (llama-memory-recurrent.cpp:1488 @1579b0254).
-    pub fn getSL(self: *const RecurrentContext, il: i32) *mod.impl.llama_c.ggml_tensor {
+    pub fn getSL(self: *const RecurrentContext, il: i32) *ggml.types.ggml_tensor {
         return self.mem.?.s_l.items[@intCast(il)].?;
     }
 
     /// Ports `llama_memory_recurrent_context`'s `get_p_l` (llama-memory-recurrent.cpp:1492
     /// @1579b0254): the layer's PLE conv history row, null where it has none.
-    pub fn getPL(self: *const RecurrentContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getPL(self: *const RecurrentContext, il: i32) ?*ggml.types.ggml_tensor {
         return self.mem.?.p_l.items[@intCast(il)];
     }
 
     /// Ports `llama_memory_recurrent_context`'s `get_spk_l` (llama-memory-recurrent.cpp:1496
     /// @1579b0254): the layer's pending k rows under `rs_replay`, else null.
-    pub fn getSpkL(self: *const RecurrentContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getSpkL(self: *const RecurrentContext, il: i32) ?*ggml.types.ggml_tensor {
         return self.mem.?.spk_l.items[@intCast(il)];
     }
 
     /// Ports `llama_memory_recurrent_context`'s `get_spv_l` (llama-memory-recurrent.cpp:1500
     /// @1579b0254): the layer's pending v rows under `rs_replay`, else null.
-    pub fn getSpvL(self: *const RecurrentContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getSpvL(self: *const RecurrentContext, il: i32) ?*ggml.types.ggml_tensor {
         return self.mem.?.spv_l.items[@intCast(il)];
     }
 
     /// Ports `llama_memory_recurrent_context`'s `get_spgb_l` (llama-memory-recurrent.cpp:1504
     /// @1579b0254): the layer's pending gate and beta rows under
     /// `rs_replay`, else null.
-    pub fn getSpgbL(self: *const RecurrentContext, il: i32) ?*mod.impl.llama_c.ggml_tensor {
+    pub fn getSpgbL(self: *const RecurrentContext, il: i32) ?*ggml.types.ggml_tensor {
         return self.mem.?.spgb_l.items[@intCast(il)];
     }
 

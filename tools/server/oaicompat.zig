@@ -519,7 +519,7 @@ pub const ServerChatParams = struct {
 /// Return: owned by `a`.
 /// - `out_session`: replaced by the request's session, owned by the
 ///   session's allocator; the caller deinits it.
-pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.impl.llama_c.llama_vocab, body: *json.Value, opt: *const ServerChatParams, out_files: *std.ArrayList([]u8), out_session: *common_chat.session.Session) common_chat.exception.Error!json.Value {
+pub fn oaicompatChatParamsParse(a: std.mem.Allocator, vocab: ?*const llama.api.types.llama_vocab, body: *json.Value, opt: *const ServerChatParams, out_files: *std.ArrayList([]u8), out_session: *common_chat.session.Session) common_chat.exception.Error!json.Value {
     var arena_state = std.heap.ArenaAllocator.init(a);
     defer arena_state.deinit();
     const ar = arena_state.allocator();
@@ -820,7 +820,7 @@ fn oaicompatContentLoadMedia(a: std.mem.Allocator, ar: std.mem.Allocator, conten
 /// Return: owned by `gpa`.
 pub fn tokenizeOaiContentArray(
     gpa: std.mem.Allocator,
-    vocab: ?*const llama.impl.llama_c.llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
     mctx: ?*mtmd.mtmd.Context,
     opt: *const ServerChatParams,
     content_in: *const json.Value,

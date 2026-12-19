@@ -14,8 +14,8 @@
 # capabilities. See testing/harness/jinja_diff.zig.
 #
 # Usage: testing/scripts/jinja-diff [template name substring]
-#   Requires: zig build reference --release=fast (for libggml.a, which
-#   common/json.cpp reaches for GGML_ASSERT)
+#   Requires: testing/scripts/sync-build reference --release=fast (llama-ref.o; the port's
+#   ggml compiles in, for common/json.cpp's GGML_ASSERT too)
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
@@ -58,30 +58,27 @@ mkdir "$tmp/inputs"
     echo '};'
 } > "$tmp/inputs/inputs.zig"
 
-[ -f "$GATE_GGML" ] || { echo "missing $GATE_GGML -- run 'zig build reference --release=fast'" >&2; exit 2; }
 
-[ -f "$GATE_LLAMA_REF" ] || { echo "missing $GATE_LLAMA_REF -- run 'zig build reference --release=fast'" >&2; exit 2; }
+[ -f "$GATE_LLAMA_REF" ] || { echo "missing $GATE_LLAMA_REF -- run 'testing/scripts/sync-build reference --release=fast'" >&2; exit 2; }
 
-# `chat.zig` imports llama.h through `c.zig`, and `cli/common_chat` reaches
-# libllama's module (`peg` and the chat input's tokenizer import it), as
-# build.zig wires them; one translation serves as both `llama_h` and
-# libllama's `llama_c`. Nothing here calls into libllama.
-zig translate-c "${GATE_TC[@]}" -I llama.cpp/include -I llama.cpp/ggml/include \
-    src/llama/c_import.h >"$tmp/llama_h.zig" 2>"$tmp/terr" \
-    || { echo "FAIL: cannot translate llama.h" >&2; head -10 "$tmp/terr" >&2; exit 1; }
+# `cli/common_chat` reaches libllama's module (`peg` and the chat input's
+# tokenizer import it), as build.zig wires them. Nothing here calls into
+# libllama.
+. testing/scripts/platform-libs
+gate_ggml_module "$tmp"
 
 # zigjinja as build.zig.zon takes it: the sibling checkout, by path.
 # libllama-ref for the two C helpers the port's model loader calls by name.
 zig build-exe "${GATE_EXE[@]}" -femit-bin="$tmp/jinja_diff$GATE_SUFFIX" "${JINJA_DIFF_O:--Ofast}" -lc \
-    --dep chat --dep zigjinja --dep inputs --dep common_chat --dep json -Mroot=testing/harness/jinja_diff.zig \
-    --dep zigjinja --dep llama_h=llama_c -Mchat=cli/chat.zig \
+    --dep chat --dep zigjinja --dep inputs --dep common_chat --dep json --dep ggml -Mroot=testing/harness/jinja_diff.zig \
+    --dep zigjinja -Mchat=cli/chat.zig \
     --dep json --dep peg --dep llama --dep zigjinja --dep stdlib -Mcommon_chat=cli/common_chat/module.zig \
     --dep json --dep llama --dep stdlib -Mpeg=cli/peg/module.zig \
-    --dep llama --dep stdlib -Mjson=cli/json/module.zig \
+    --dep llama --dep ggml --dep stdlib -Mjson=cli/json/module.zig \
     -Mzigjinja=../zigjinja/src/root.zig \
-    --dep llama_c --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig -Mllama_c="$tmp/llama_h.zig" \
+    --dep ggml --dep stdlib -Mllama=src/llama/module.zig -Mstdlib=stdlib/module.zig "${GGML_MODULE[@]}" \
     -Minputs="$tmp/inputs/inputs.zig" \
-    "${OBJS[@]}" "$GATE_LLAMA_REF" "$GATE_GGML" -lc++ \
+    "${OBJS[@]}" "$GATE_LLAMA_REF" -lc++ \
     ${PLATFORM_LIBS[@]+"${PLATFORM_LIBS[@]}"} 2>"$tmp/berr" \
     || { echo "FAIL: could not build the harness" >&2; head -30 "$tmp/berr" >&2; exit 1; }
 

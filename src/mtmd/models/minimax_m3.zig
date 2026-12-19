@@ -9,6 +9,7 @@
 const std = @import("std");
 const llama = @import("llama");
 const mtmd = @import("../module.zig");
+const ggml = @import("ggml");
 
 /// Ports `apply_rope` (mtmd/models/minimax-m3.cpp:3 @1579b0254), a member of
 /// `mtmd_graph_minimax_m3`. The head is laid out [t, h, w, pad]: t and pad
@@ -22,11 +23,11 @@ pub fn applyRope(g: *mtmd.graph.Graph, x_in: mtmd.graph.T, pos_h: mtmd.graph.T, 
 
     const th = g.hparams.rope_theta;
 
-    var x = llama.impl.llama_c.ggml_rope_ext(ctx0, x_in, pos_h, null, axd, llama.impl.llama_c.GGML_ROPE_TYPE_NEOX, 0, th, 1.0, 0.0, 1.0, 0.0, 0.0);
-    x = llama.impl.llama_c.ggml_rope_set_offset(x, axd);
+    var x = ggml.ops.ggml_rope_ext(ctx0.?, x_in.?, pos_h.?, null, axd, ggml.types.GGML_ROPE_TYPE_NEOX, 0, th, 1.0, 0.0, 1.0, 0.0, 0.0);
+    x = ggml.ops.ggml_rope_set_offset(x, axd);
 
-    x = llama.impl.llama_c.ggml_rope_ext(ctx0, x, pos_w, null, axd, llama.impl.llama_c.GGML_ROPE_TYPE_NEOX, 0, th, 1.0, 0.0, 1.0, 0.0, 0.0);
-    x = llama.impl.llama_c.ggml_rope_set_offset(x, 2 * axd);
+    x = ggml.ops.ggml_rope_ext(ctx0.?, x, pos_w.?, null, axd, ggml.types.GGML_ROPE_TYPE_NEOX, 0, th, 1.0, 0.0, 1.0, 0.0, 0.0);
+    x = ggml.ops.ggml_rope_set_offset(x, 2 * axd);
 
     return x;
 }
@@ -45,7 +46,7 @@ const AddPos = struct {
 };
 
 /// Ports `build` (mtmd/models/minimax-m3.cpp:23 @1579b0254), a member of `mtmd_graph_minimax_m3`.
-pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*llama.impl.llama_c.ggml_cgraph {
+pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.clip.Error!?*ggml.types.ggml_cgraph {
     _ = params;
     const ctx0 = g.ctx0;
     const model = g.model;
@@ -64,24 +65,24 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
 
     // patch embedding
     const inp_raw = g.buildInpRaw(3);
-    var inp = llama.impl.llama_c.ggml_add(ctx0, llama.impl.llama_c.ggml_conv_2d(ctx0, model.patch_embeddings_0, inp_raw, patch_size, patch_size, 0, 0, 1, 1), llama.impl.llama_c.ggml_conv_2d(ctx0, model.patch_embeddings_1, inp_raw, patch_size, patch_size, 0, 0, 1, 1));
+    var inp = ggml.ops.ggml_add(ctx0.?, ggml.ops.ggml_conv_2d(ctx0.?, model.patch_embeddings_0.?, inp_raw.?, patch_size, patch_size, 0, 0, 1, 1), ggml.ops.ggml_conv_2d(ctx0.?, model.patch_embeddings_1.?, inp_raw.?, patch_size, patch_size, 0, 0, 1, 1));
 
     // spatial merge
     {
-        inp = llama.impl.llama_c.ggml_permute(ctx0, inp, 1, 2, 0, 3);
-        inp = llama.impl.llama_c.ggml_cont_4d(ctx0, inp, n_embd * merge, @divTrunc(g.n_patches_x, merge), g.n_patches_y, batch_size);
-        inp = llama.impl.llama_c.ggml_reshape_4d(ctx0, inp, n_embd * merge, @divTrunc(g.n_patches_x, merge), merge, batch_size * @divTrunc(g.n_patches_y, merge));
-        inp = llama.impl.llama_c.ggml_permute(ctx0, inp, 0, 2, 1, 3);
-        inp = llama.impl.llama_c.ggml_cont_3d(ctx0, inp, n_embd, g.n_patches_x * g.n_patches_y, batch_size);
+        inp = ggml.ops.ggml_permute(ctx0.?, inp, 1, 2, 0, 3);
+        inp = ggml.ops.ggml_cont_4d(ctx0.?, inp, n_embd * merge, @divTrunc(g.n_patches_x, merge), g.n_patches_y, batch_size);
+        inp = ggml.ops.ggml_reshape_4d(ctx0.?, inp, n_embd * merge, @divTrunc(g.n_patches_x, merge), merge, batch_size * @divTrunc(g.n_patches_y, merge));
+        inp = ggml.ops.ggml_permute(ctx0.?, inp, 0, 2, 1, 3);
+        inp = ggml.ops.ggml_cont_3d(ctx0.?, inp, n_embd, g.n_patches_x * g.n_patches_y, batch_size);
     }
 
     // t (time axis) is always 0 for now, so we leave it unrotated
-    const pos_h = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, n_pos);
-    _ = llama.impl.llama_c.ggml_set_name(pos_h, "minimax_pos_h");
-    llama.impl.llama_c.ggml_set_input(pos_h);
-    const pos_w = llama.impl.llama_c.ggml_new_tensor_1d(ctx0, llama.impl.llama_c.GGML_TYPE_I32, n_pos);
-    _ = llama.impl.llama_c.ggml_set_name(pos_w, "minimax_pos_w");
-    llama.impl.llama_c.ggml_set_input(pos_w);
+    const pos_h = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, n_pos);
+    _ = ggml.context.ggml_set_name(pos_h, "minimax_pos_h");
+    ggml.ops.ggml_set_input(pos_h);
+    const pos_w = ggml.context.ggml_new_tensor_1d(ctx0.?, ggml.types.GGML_TYPE_I32, n_pos);
+    _ = ggml.context.ggml_set_name(pos_w, "minimax_pos_w");
+    ggml.ops.ggml_set_input(pos_w);
 
     var rope: AddPos = .{ .pos_h = pos_h, .pos_w = pos_w };
     const inpL = g.buildVit(inp, n_pos, .normal, .gelu_erf, null, .{ .ctx = &rope, .f = AddPos.addPos }, .{});
@@ -91,11 +92,11 @@ pub fn build(g: *mtmd.graph.Graph, params: ?*const mtmd.clip.EncodeParams) mtmd.
     emb = g.buildFfn(emb, model.mm_1_w, model.mm_1_b, null, null, model.mm_2_w, model.mm_2_b, .gelu_erf, -1);
 
     const proj = mtmd.graph.ne(emb, 0);
-    emb = llama.impl.llama_c.ggml_reshape_2d(ctx0, emb, proj * merge * merge, @divTrunc(n_pos, merge * merge));
+    emb = ggml.ops.ggml_reshape_2d(ctx0.?, emb.?, proj * merge * merge, @divTrunc(n_pos, merge * merge));
 
     emb = g.buildFfn(emb, model.mm_merger_fc1_w, model.mm_merger_fc1_b, null, null, model.mm_merger_fc2_w, model.mm_merger_fc2_b, .gelu_erf, -1);
 
-    llama.impl.llama_c.ggml_build_forward_expand(g.gf, emb);
+    ggml.graph.ggml_build_forward_expand(g.gf.?, emb.?);
     return g.gf;
 }
 

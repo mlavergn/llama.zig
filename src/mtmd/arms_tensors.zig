@@ -20,6 +20,7 @@ const std = @import("std");
 const llama = @import("llama");
 const mod = @import("module.zig");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
 const W: [*:0]const u8 = "weight";
 const B: [*:0]const u8 = "bias";
@@ -102,7 +103,7 @@ fn getFmt(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) m
 fn hasFmt(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) bool {
     var buf: [256]u8 = undefined;
     const name = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return false;
-    return llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
+    return ggml.gguf.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
 }
 
 /// Ports `load_tensors`'s `load_snake_vae` lambda (mtmd-model.cpp:1870
@@ -153,12 +154,12 @@ fn getFmtOpt(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype
 /// @1579b0254): an F32 tensor of at most two dimensions, of the given shape,
 /// read from the file into `dst`.
 fn readHostShaped(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32), ne0: i64, ne1: i64) mod.clip.Error!void {
-    const t = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
-    if (t == null or t.*.type != llama.impl.llama_c.GGML_TYPE_F32 or t.*.ne[0] != ne0 or t.*.ne[1] != ne1 or llama.impl.llama_c.ggml_n_dims(t) > 2) {
+    const t = ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, name);
+    if (t == null or t.?.*.type != ggml.types.GGML_TYPE_F32 or t.?.*.ne[0] != ne0 or t.?.*.ne[1] != ne1 or ggml.types.ggml_n_dims(t.?) > 2) {
         return mod.clip.throwErr("%s: invalid or missing tensor %s\n", .{ "operator()", name });
     }
-    try dst.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
-    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+    try dst.resize(std.heap.c_allocator, @intCast(ggml.types.ggml_nelements(t.?)));
+    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..ggml.types.ggml_nbytes(t.?)])) {
         return mod.clip.throwErr("%s: failed to read %s\n", .{ "operator()", name });
     }
 }
@@ -277,7 +278,7 @@ fn loadMusic3Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 fn hasFmtC(tl: *mod.clip.TensorLoader, comptime fmt: [*:0]const u8, prefix: [*:0]const u8, il: c_int) bool {
     var buf: [256]u8 = undefined;
     _ = stdlib.libc.snprintf(&buf, buf.len, fmt, prefix, il, W);
-    return llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, @ptrCast(&buf)) >= 0;
+    return ggml.gguf.gguf_find_tensor(tl.loader.ctx_gguf, @ptrCast(&buf)) >= 0;
 }
 
 /// Ports `load_tensors`'s `load_mimi_decoder` lambda
@@ -479,7 +480,7 @@ fn cbxLoadCamBlock(tl: *mod.clip.TensorLoader, bp: []const u8, tp: []const u8, b
     var li: c_int = 1;
     while (true) : (li += 1) {
         const probe = std.fmt.bufPrintSentinel(&nbuf, "{s}.tdnnd{d}.linear1.weight", .{ bp, li }, 0) catch unreachable;
-        if (llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, probe.ptr) < 0) break;
+        if (ggml.gguf.gguf_find_tensor(tl.loader.ctx_gguf, probe.ptr) < 0) break;
         const p = std.fmt.bufPrint(&pbuf, "{s}.tdnnd{d}", .{ bp, li }) catch unreachable;
         var l: mod.model.Chatterbox.SpkCamLayer = .{};
         try cbxLoadBn(tl, std.fmt.bufPrint(&nbuf, "{s}.nonlinear1.batchnorm", .{p}) catch unreachable, &l.nl1_bn);
@@ -501,7 +502,7 @@ fn cbxLoadCamBlock(tl: *mod.clip.TensorLoader, bp: []const u8, tp: []const u8, b
 fn cbxHas(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) bool {
     var buf: [256]u8 = undefined;
     const name = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return false;
-    return llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
+    return ggml.gguf.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
 }
 
 /// The `load_enc_layer` lambda of the CHATTERBOX arm (mtmd-model.cpp:3362
@@ -610,7 +611,7 @@ fn cbxGet(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) m
 }
 
 /// `model.cbx_tensors[name] = get_tensor(name)`, the key owned by the map.
-fn putCbx(tl: *mod.clip.TensorLoader, t: *llama.impl.llama_c.ggml_tensor) mod.clip.Error!void {
+fn putCbx(tl: *mod.clip.TensorLoader, t: *ggml.types.ggml_tensor) mod.clip.Error!void {
     const name = std.mem.sliceTo(&t.name, 0);
     const loaded = try tl.getTensor(@ptrCast(&t.name), true);
     const gop = try tl.model.cbx_tensors.getOrPut(std.heap.c_allocator, name);
@@ -624,8 +625,8 @@ fn putCbx(tl: *mod.clip.TensorLoader, t: *llama.impl.llama_c.ggml_tensor) mod.cl
 /// pipeline reads the row it needs.
 fn loadKokoro(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     const model = tl.model;
-    var t: ?*llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_first_tensor(tl.loader.ctx_meta);
-    while (t != null) : (t = llama.impl.llama_c.ggml_get_next_tensor(tl.loader.ctx_meta, t)) {
+    var t: ?*ggml.types.ggml_tensor = ggml.context.ggml_get_first_tensor(tl.loader.ctx_meta.?);
+    while (t != null) : (t = ggml.context.ggml_get_next_tensor(tl.loader.ctx_meta.?, t.?)) {
         const name = std.mem.sliceTo(&t.?.name, 0);
         if (std.mem.startsWith(u8, name, "a.gen.")) {
             try putCbx(tl, t.?);
@@ -642,12 +643,12 @@ fn loadKokoro(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 /// `[ne0, ne1]` read from the file into `dst`.
 fn tinyVocaReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32), ne0: i64, ne1: i64) mod.clip.Error!void {
     // `__func__` inside a lambda is the closure's call operator's name
-    const t: ?*const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
-    if (t == null or t.?.type != llama.impl.llama_c.GGML_TYPE_F32 or t.?.ne[0] != ne0 or t.?.ne[1] != ne1 or llama.impl.llama_c.ggml_n_dims(t) > 2) {
+    const t: ?*const ggml.types.ggml_tensor = ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, name);
+    if (t == null or t.?.type != ggml.types.GGML_TYPE_F32 or t.?.ne[0] != ne0 or t.?.ne[1] != ne1 or ggml.types.ggml_n_dims(t.?) > 2) {
         return mod.clip.throwErr("%s: invalid or missing tensor %s\n", .{ "operator()", name });
     }
-    try dst.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
-    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+    try dst.resize(std.heap.c_allocator, @intCast(ggml.types.ggml_nelements(t.?)));
+    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..ggml.types.ggml_nbytes(t.?)])) {
         return mod.clip.throwErr("%s: failed to read %s\n", .{ "operator()", name });
     }
 }
@@ -684,7 +685,7 @@ fn loadTinyVoca(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     }
 
     const n_embd: i64 = hparams.n_embd;
-    const tok: ?*const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, "a.gen.tok_embd.weight");
+    const tok: ?*const ggml.types.ggml_tensor = ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, "a.gen.tok_embd.weight");
     if (tok == null) return mod.clip.throwErr("%s: tiny_voca: missing token table\n", .{func});
     try tinyVocaReadHost(tl, "a.gen.token_class", &tv.token_class, tok.?.ne[1], 1);
     try tinyVocaReadHost(tl, "a.gen.frame_pos.weight", &tv.frame_pos_w, 3, n_embd);
@@ -695,8 +696,8 @@ fn loadTinyVoca(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     try tinyVocaReadHost(tl, "a.gen.prosody_proj.bias", &tv.prosody_proj_b, n_embd, 1);
 
     // unknown-word model, optional
-    if (@as(?*const llama.impl.llama_c.ggml_tensor, llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, "a.gen.g2p.embed.weight"))) |e| {
-        const hh: ?*const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, "a.gen.g2p.gru.weight_hh_l0");
+    if (@as(?*const ggml.types.ggml_tensor, ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, "a.gen.g2p.embed.weight"))) |e| {
+        const hh: ?*const ggml.types.ggml_tensor = ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, "a.gen.g2p.gru.weight_hh_l0");
         if (hh == null or e.ne[1] != g.n_g2p_letter + 1) {
             return mod.clip.throwErr("%s: tiny_voca: unexpected g2p model\n", .{func});
         }
@@ -730,8 +731,8 @@ fn loadTinyVoca(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
         if (!gop.found_existing) gop.key_ptr.* = try std.heap.c_allocator.dupe(u8, key);
         gop.value_ptr.* = loaded;
     }
-    var t: ?*llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_first_tensor(tl.loader.ctx_meta);
-    while (t != null) : (t = llama.impl.llama_c.ggml_get_next_tensor(tl.loader.ctx_meta, t)) {
+    var t: ?*ggml.types.ggml_tensor = ggml.context.ggml_get_first_tensor(tl.loader.ctx_meta.?);
+    while (t != null) : (t = ggml.context.ggml_get_next_tensor(tl.loader.ctx_meta.?, t.?)) {
         const name = std.mem.sliceTo(&t.?.name, 0);
         if (std.mem.startsWith(u8, name, "voice.")) {
             if (t.?.ne[0] != 2 * n_embd) {
@@ -864,8 +865,8 @@ fn loadChatterbox(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     cb.s3tok_down_b = try tl.getTensor("a.s3tok.quantizer._codebook.project_down.bias", true);
 
     // read on the host: embedding tables, source module
-    var t: ?*llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_first_tensor(tl.loader.ctx_meta);
-    while (t != null) : (t = llama.impl.llama_c.ggml_get_next_tensor(tl.loader.ctx_meta, t)) {
+    var t: ?*ggml.types.ggml_tensor = ggml.context.ggml_get_first_tensor(tl.loader.ctx_meta.?);
+    while (t != null) : (t = ggml.context.ggml_get_next_tensor(tl.loader.ctx_meta.?, t.?)) {
         const name = std.mem.sliceTo(&t.?.name, 0);
         if (std.mem.startsWith(u8, name, "a.gen.code.") or std.mem.startsWith(u8, name, "a.gen.t3.") or
             std.mem.startsWith(u8, name, "a.gen.hift.m_source."))
@@ -884,38 +885,38 @@ fn loadChatterbox(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     var ids: std.ArrayList(f32) = .empty; // the converter stores 1D tensors as F32, ids are exact
     defer ids.deinit(std.heap.c_allocator);
     var it: i64 = 0;
-    while (it < llama.impl.llama_c.gguf_get_n_tensors(ctx_gguf)) : (it += 1) {
-        const name_z = llama.impl.llama_c.gguf_get_tensor_name(ctx_gguf, it);
+    while (it < ggml.gguf.gguf_get_n_tensors(ctx_gguf)) : (it += 1) {
+        const name_z = ggml.gguf.gguf_get_tensor_name(ctx_gguf, it);
         const name = std.mem.span(name_z);
         if (!std.mem.startsWith(u8, name, "voice.")) continue;
-        const vt: *llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name_z);
+        const vt: *ggml.types.ggml_tensor = ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, name_z).?;
         var voice: []const u8 = name[6..];
         ids.clearRetainingCapacity();
         var dst: []f32 = &.{};
         var ok = false;
-        const n_el: usize = @intCast(llama.impl.llama_c.ggml_nelements(vt));
+        const n_el: usize = @intCast(ggml.types.ggml_nelements(vt));
         if (cbxTake(&voice, ".ref_tokens")) {
             try ids.resize(std.heap.c_allocator, n_el);
             dst = ids.items;
-            ok = vt.type == llama.impl.llama_c.GGML_TYPE_F32;
+            ok = vt.type == ggml.types.GGML_TYPE_F32;
         } else if (cbxTake(&voice, ".ref_feat")) {
             const v = &(try model.gen_voices.getOrPut(voice)).ref.feat;
             try v.resize(std.heap.c_allocator, n_el);
             dst = v.items;
-            ok = vt.type == llama.impl.llama_c.GGML_TYPE_F32 and vt.ne[0] == 80;
+            ok = vt.type == ggml.types.GGML_TYPE_F32 and vt.ne[0] == 80;
         } else if (cbxTake(&voice, ".ref_spk")) {
             const v = &(try model.gen_voices.getOrPut(voice)).ref.spk;
             try v.resize(std.heap.c_allocator, n_el);
             dst = v.items;
-            ok = vt.type == llama.impl.llama_c.GGML_TYPE_F32 and vt.ne[0] == 192;
+            ok = vt.type == ggml.types.GGML_TYPE_F32 and vt.ne[0] == 192;
         } else {
             const v = &(try model.gen_voices.getOrPut(voice)).rows;
             try v.resize(std.heap.c_allocator, n_el);
             dst = v.items;
-            ok = vt.type == llama.impl.llama_c.GGML_TYPE_F32 and llama.impl.llama_c.ggml_n_dims(vt) <= 2 and vt.ne[0] == n_embd_talker;
+            ok = vt.type == ggml.types.GGML_TYPE_F32 and ggml.types.ggml_n_dims(vt) <= 2 and vt.ne[0] == n_embd_talker;
         }
         if (!ok) return mod.clip.throwErr("%s: invalid voice tensor %s\n", .{ func, name_z });
-        if (!tl.readTensorBytes(name, std.mem.sliceAsBytes(dst)[0..llama.impl.llama_c.ggml_nbytes(vt)])) {
+        if (!tl.readTensorBytes(name, std.mem.sliceAsBytes(dst)[0..ggml.types.ggml_nbytes(vt)])) {
             return mod.clip.throwErr("%s: failed to read %s\n", .{ func, name_z });
         }
         if (ids.items.len != 0) {
@@ -1128,22 +1129,22 @@ fn zonos3LoadConvnext(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args
 fn zonos3Has(tl: *mod.clip.TensorLoader, comptime fmt: []const u8, args: anytype) mod.clip.Error!bool {
     var buf: [256]u8 = undefined;
     const name = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return mod.clip.throwStr("tensor name too long");
-    return llama.impl.llama_c.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
+    return ggml.gguf.gguf_find_tensor(tl.loader.ctx_gguf, name.ptr) >= 0;
 }
 
 /// Ports the `PROJECTOR_TYPE_ZONOS3_GEN` arm of `load_tensors`,
 /// its `read_host` lambda (mtmd-model.cpp:3083 @1579b0254): a 2D F32 tensor read
 /// from the file into `dst`; returns its meta tensor.
-fn zonos3ReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32)) mod.clip.Error!*const llama.impl.llama_c.ggml_tensor {
-    const t = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
-    if (t == null or t.*.type != llama.impl.llama_c.GGML_TYPE_F32 or llama.impl.llama_c.ggml_n_dims(t) != 2) {
+fn zonos3ReadHost(tl: *mod.clip.TensorLoader, name: [*:0]const u8, dst: *std.ArrayList(f32)) mod.clip.Error!*const ggml.types.ggml_tensor {
+    const t = ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, name);
+    if (t == null or t.?.*.type != ggml.types.GGML_TYPE_F32 or ggml.types.ggml_n_dims(t.?) != 2) {
         return mod.clip.throwErr("%s: invalid or missing tensor %s\n", .{ "operator()", name });
     }
-    try dst.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
-    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+    try dst.resize(std.heap.c_allocator, @intCast(ggml.types.ggml_nelements(t.?)));
+    if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(dst.items)[0..ggml.types.ggml_nbytes(t.?)])) {
         return mod.clip.throwErr("%s: failed to read %s\n", .{ "operator()", name });
     }
-    return t;
+    return t.?;
 }
 
 /// Ports `load_tensors`'s `PROJECTOR_TYPE_ZONOS3_GEN` arm
@@ -1162,18 +1163,18 @@ fn loadZonos3Gen(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
     // voice.<name>: the voice rows of the prompt
     const ctx_gguf = tl.loader.ctx_gguf;
     var i: i64 = 0;
-    while (i < llama.impl.llama_c.gguf_get_n_tensors(ctx_gguf)) : (i += 1) {
-        const name = llama.impl.llama_c.gguf_get_tensor_name(ctx_gguf, i);
+    while (i < ggml.gguf.gguf_get_n_tensors(ctx_gguf)) : (i += 1) {
+        const name = ggml.gguf.gguf_get_tensor_name(ctx_gguf, i);
         if (!std.mem.startsWith(u8, std.mem.span(name), "voice.")) continue;
-        const t: *const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
-        if (t.type != llama.impl.llama_c.GGML_TYPE_F32 or llama.impl.llama_c.ggml_n_dims(t) > 2 or t.ne[0] != model.gen_code_out_embd_w.?.ne[0]) {
+        const t: *const ggml.types.ggml_tensor = ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, name).?;
+        if (t.type != ggml.types.GGML_TYPE_F32 or ggml.types.ggml_n_dims(t) > 2 or t.ne[0] != model.gen_code_out_embd_w.?.ne[0]) {
             return mod.clip.throwErr("%s: invalid voice tensor %s\n", .{ "load_tensors", name });
         }
         const embd = &(try model.gen_voices.getOrPut(std.mem.span(name + 6))).rows;
         const old_len = embd.items.len;
-        try embd.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
+        try embd.resize(std.heap.c_allocator, @intCast(ggml.types.ggml_nelements(t)));
         if (embd.items.len > old_len) @memset(embd.items[old_len..], 0);
-        if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(embd.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+        if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(embd.items)[0..ggml.types.ggml_nbytes(t)])) {
             return mod.clip.throwErr("%s: failed to read %s\n", .{ "load_tensors", name });
         }
     }
@@ -1377,7 +1378,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.rope_freqs = try tl.getTensor(mod.names.TN_ROPE_FREQS, true);
             const d_head: c_int = if (hparams.n_head > 0) @divTrunc(hparams.n_embd, hparams.n_head) else 0;
             if (d_head <= 0 or d_head * hparams.n_head != hparams.n_embd or @rem(d_head, 32) != 0 or
-                model.rope_freqs.?.type != llama.impl.llama_c.GGML_TYPE_F32 or llama.impl.llama_c.ggml_nelements(model.rope_freqs) != d_head)
+                model.rope_freqs.?.type != ggml.types.GGML_TYPE_F32 or ggml.types.ggml_nelements(model.rope_freqs.?) != d_head)
             {
                 return mod.clip.throwErr("%s: hparams do not match the tensor shapes\n", .{func});
             }
@@ -1478,7 +1479,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                     // the receptive field in load_hparams assumes these kernel sizes
                     const k_expected: i64 = if (i == 0 or i == n_stage) hparams.audio_conv_kernel_size else 2 * @as(i64, hparams.audio_patch_sizes.items[i]);
                     if (mod.graph.ne(enc.conv_w.items[i], 0) != k_expected) {
-                        return mod.clip.throwErr("%s: %s has kernel %lld, expected %lld\n", .{ func, llama.impl.llama_c.ggml_get_name(enc.conv_w.items[i]), @as(c_longlong, mod.graph.ne(enc.conv_w.items[i], 0)), @as(c_longlong, k_expected) });
+                        return mod.clip.throwErr("%s: %s has kernel %lld, expected %lld\n", .{ func, ggml.context.ggml_get_name(enc.conv_w.items[i].?), @as(c_longlong, mod.graph.ne(enc.conv_w.items[i], 0)), @as(c_longlong, k_expected) });
                     }
                 }
                 try resizeList(mod.model.Layer, &enc.blocks, @intCast(hparams.n_layer));
@@ -1494,8 +1495,8 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
                     layer.ff_down_w = try get(tl, mod.names.TN_A_CNX_FFN_DOWN, .{ e, il, W }, true);
                     layer.ff_down_b = try get(tl, mod.names.TN_A_CNX_FFN_DOWN, .{ e, il, B }, true);
                     layer.ls_2_w = try get(tl, mod.names.TN_A_CNX_LS2, .{ e, il, W }, true);
-                    if (mod.graph.ne(layer.conv_w, 0) != hparams.audio_conv_kernel_size or layer.conv_w.?.type != llama.impl.llama_c.GGML_TYPE_F32) {
-                        return mod.clip.throwErr("%s: %s must be F32 with kernel %d\n", .{ func, llama.impl.llama_c.ggml_get_name(layer.conv_w), hparams.audio_conv_kernel_size });
+                    if (mod.graph.ne(layer.conv_w, 0) != hparams.audio_conv_kernel_size or layer.conv_w.?.type != ggml.types.GGML_TYPE_F32) {
+                        return mod.clip.throwErr("%s: %s must be F32 with kernel %d\n", .{ func, ggml.context.ggml_get_name(layer.conv_w.?), hparams.audio_conv_kernel_size });
                     }
                 }
             }
@@ -1990,8 +1991,8 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             try cbxLoadBn(tl, "a.spk.xvector.dense.nonlinear.batchnorm", &cb.spk_dense_bn);
 
             // read on the host: voice encoder lstm, conditioning encoder
-            var t: ?*llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_first_tensor(tl.loader.ctx_meta);
-            while (t != null) : (t = llama.impl.llama_c.ggml_get_next_tensor(tl.loader.ctx_meta, t)) {
+            var t: ?*ggml.types.ggml_tensor = ggml.context.ggml_get_first_tensor(tl.loader.ctx_meta.?);
+            while (t != null) : (t = ggml.context.ggml_get_next_tensor(tl.loader.ctx_meta.?, t.?)) {
                 const name = std.mem.sliceTo(&t.?.name, 0);
                 if (std.mem.startsWith(u8, name, "a.ve.") or std.mem.startsWith(u8, name, "a.cenc.")) {
                     const loaded = try tl.getTensor(@ptrCast(&t.?.name), true);
@@ -2072,18 +2073,18 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
 
             const ctx_gguf = tl.loader.ctx_gguf;
             var i: i64 = 0;
-            while (i < llama.impl.llama_c.gguf_get_n_tensors(ctx_gguf)) : (i += 1) {
-                const name = llama.impl.llama_c.gguf_get_tensor_name(ctx_gguf, i);
+            while (i < ggml.gguf.gguf_get_n_tensors(ctx_gguf)) : (i += 1) {
+                const name = ggml.gguf.gguf_get_tensor_name(ctx_gguf, i);
                 if (!std.mem.startsWith(u8, std.mem.span(name), "voice.")) continue;
-                const t: *const llama.impl.llama_c.ggml_tensor = llama.impl.llama_c.ggml_get_tensor(tl.loader.ctx_meta, name);
-                if (t.type != llama.impl.llama_c.GGML_TYPE_F32 or llama.impl.llama_c.ggml_n_dims(t) > 2 or t.ne[0] != model.gen_input_lin_w.?.ne[1]) {
+                const t: *const ggml.types.ggml_tensor = ggml.context.ggml_get_tensor(tl.loader.ctx_meta.?, name).?;
+                if (t.type != ggml.types.GGML_TYPE_F32 or ggml.types.ggml_n_dims(t) > 2 or t.ne[0] != model.gen_input_lin_w.?.ne[1]) {
                     return mod.clip.throwErr("%s: invalid voice tensor %s\n", .{ "load_tensors", name });
                 }
                 const embd = &(try model.gen_voices.getOrPut(std.mem.span(name + 6))).rows;
                 const old_len = embd.items.len;
-                try embd.resize(std.heap.c_allocator, @intCast(llama.impl.llama_c.ggml_nelements(t)));
+                try embd.resize(std.heap.c_allocator, @intCast(ggml.types.ggml_nelements(t)));
                 if (embd.items.len > old_len) @memset(embd.items[old_len..], 0);
-                if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(embd.items)[0..llama.impl.llama_c.ggml_nbytes(t)])) {
+                if (!tl.readTensorBytes(std.mem.span(name), std.mem.sliceAsBytes(embd.items)[0..ggml.types.ggml_nbytes(t)])) {
                     return mod.clip.throwErr("%s: failed to read %s\n", .{ "load_tensors", name });
                 }
             }
@@ -2235,8 +2236,8 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             // the graph reads the tensors by name
             const ctx_gguf = tl.loader.ctx_gguf;
             var i: i64 = 0;
-            while (i < llama.impl.llama_c.gguf_get_n_tensors(ctx_gguf)) : (i += 1) {
-                const name = llama.impl.llama_c.gguf_get_tensor_name(ctx_gguf, i);
+            while (i < ggml.gguf.gguf_get_n_tensors(ctx_gguf)) : (i += 1) {
+                const name = ggml.gguf.gguf_get_tensor_name(ctx_gguf, i);
                 if (std.mem.startsWith(u8, std.mem.span(name), "a.spk.")) {
                     const t = try tl.getTensor(name, true);
                     const gop = try model.zonos3_spk.getOrPut(std.heap.c_allocator, std.mem.span(name));
@@ -2367,7 +2368,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.image_newline = try tl.getTensor(mod.names.TN_IMAGE_NEWLINE, true);
             model.view_seperator = try tl.getTensor(mod.names.TN_IMAGE_SEPERATOR, false);
             // the position embedding is resampled on the host as F32
-            if (model.position_embeddings == null or model.position_embeddings.?.type != llama.impl.llama_c.GGML_TYPE_F32 or !llama.impl.llama_c.ggml_is_matrix(model.position_embeddings) or model.position_embeddings.?.ne[0] != hparams.n_embd) {
+            if (model.position_embeddings == null or model.position_embeddings.?.type != ggml.types.GGML_TYPE_F32 or !ggml.types.ggml_is_matrix(model.position_embeddings.?) or model.position_embeddings.?.ne[0] != hparams.n_embd) {
                 var pb: [256]u8 = undefined;
                 return mod.clip.throwErr("%s: HunyuanVL requires a 2D F32 %s\n", .{ func, mod.clip.fmtKey(&pb, mod.names.TN_POS_EMBD, prefix) });
             }
@@ -2380,7 +2381,7 @@ pub fn load(tl: *mod.clip.TensorLoader) mod.clip.Error!void {
             model.mm_1_b = try get(tl, mod.names.TN_LLAVA_PROJ, .{ ci(2), B }, true);
             model.mm_pre_norm_w = try get(tl, mod.names.TN_MM_PRE_NORM, .{W}, true);
             model.image_newline = try tl.getTensor(mod.names.TN_IMAGE_NEWLINE, true);
-            if (model.position_embeddings == null or model.position_embeddings.?.type != llama.impl.llama_c.GGML_TYPE_F32 or !llama.impl.llama_c.ggml_is_matrix(model.position_embeddings) or mod.graph.ne(model.position_embeddings, 0) != hparams.n_embd) {
+            if (model.position_embeddings == null or model.position_embeddings.?.type != ggml.types.GGML_TYPE_F32 or !ggml.types.ggml_is_matrix(model.position_embeddings.?) or mod.graph.ne(model.position_embeddings, 0) != hparams.n_embd) {
                 var pb: [256]u8 = undefined;
                 return mod.clip.throwErr("%s: %s requires a 2D F32 %s\n", .{ func, @as([*:0]const u8, if (mod.names.projectorTypeName(model.proj_type)) |n| n.ptr else ""), mod.clip.fmtKey(&pb, mod.names.TN_POS_EMBD, prefix) });
             }

@@ -19,7 +19,7 @@ const ggml = @import("../module.zig");
 ///   microseconds.
 ///
 /// Return: nothing.
-pub fn opSleep(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
+pub fn opSleep(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
     // `1000*(uint64_t) ggml_get_op_params_i32(dst, 0)`: the int32 widens
     // with its sign, then the product wraps.
     const us: i32 = ggml.impl.getOpParamsI32(dst, 0);

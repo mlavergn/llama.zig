@@ -56,7 +56,7 @@ fn plane(comptime T: type, p: ?*const anyopaque, j3: i64, nb3: usize) usize {
 /// Ports `concat_cuda` (concat.cu:233 @1579b0254) with its
 /// `launch_kernel` lambda, whose flat arm (`concat_non_cont_flat`, new at
 /// v1.1.1) takes rows of at most half a block.
-fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1: *const ggml.impl.ggml_c.ggml_tensor, dst: *ggml.impl.ggml_c.ggml_tensor, dim: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
+fn concatCuda(comptime T: type, src0: *const ggml.types.ggml_tensor, src1: *const ggml.types.ggml_tensor, dst: *ggml.types.ggml_tensor, dim: c_int, stream: ggml.cuda.common.cuda_c.cudaStream_t) void {
     if (dim != 3 and ggml.types.ggml_is_contiguous_to_3(src0) and ggml.types.ggml_is_contiguous_to_3(src1)) {
         var j3: i64 = 0;
         while (j3 < dst.ne[3]) : (j3 += 1) {
@@ -110,7 +110,7 @@ fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1:
             };
             switch (dim) {
                 inline 0...3 => |d| ggml.cuda.kernels.launch(ggml.cuda.kernels.get("concat", comptime ggml.cuda.kernels.tmpl("concat_non_cont_flat", &.{ t, ggml.cuda.kernels.int(d) })), p, args),
-                else => ggml.impl.ggml_c.ggml_abort(@src().file.ptr, @intCast(@src().line), "Invalid dim: %d", dim),
+                else => ggml.runtime.ggml_abort(@src().file.ptr, @intCast(@src().line), "Invalid dim: %d", dim),
             }
             return;
         }
@@ -133,15 +133,15 @@ fn concatCuda(comptime T: type, src0: *const ggml.impl.ggml_c.ggml_tensor, src1:
         };
         switch (dim) {
             inline 0...3 => |d| ggml.cuda.kernels.launch(ggml.cuda.kernels.get("concat", comptime ggml.cuda.kernels.tmpl("concat_non_cont", &.{ t, ggml.cuda.kernels.int(d) })), p, args),
-            else => ggml.impl.ggml_c.ggml_abort(@src().file.ptr, @intCast(@src().line), "Invalid dim: %d", dim),
+            else => ggml.runtime.ggml_abort(@src().file.ptr, @intCast(@src().line), "Invalid dim: %d", dim),
         }
     }
 }
 
 /// Ports `ggml_cuda_op_concat` (concat.cu:306 @1579b0254).
-pub fn opConcat(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tensor) void {
-    const src0 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[0]);
-    const src1 = ggml.impl.one(ggml.impl.ggml_c.ggml_tensor, dst.src[1]);
+pub fn opConcat(ctx: *ggml.cuda.common.Context, dst: *ggml.types.ggml_tensor) void {
+    const src0 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[0]);
+    const src1 = ggml.impl.one(ggml.types.ggml_tensor, dst.src[1]);
 
     const stream = ctx.stream();
 
@@ -172,7 +172,7 @@ pub fn opConcat(ctx: *ggml.cuda.common.Context, dst: *ggml.impl.ggml_c.ggml_tens
             2 => concatCuda(u16, src0, src1, dst, dim, stream),
             4 => concatCuda(u32, src0, src1, dst, dim, stream),
             8 => concatCuda(u64, src0, src1, dst, dim, stream),
-            else => ggml.impl.ggml_c.ggml_abort(@src().file.ptr, @intCast(@src().line), "Unsupported type size: %zu", ggml.types.ggml_type_size(src0.type)),
+            else => ggml.runtime.ggml_abort(@src().file.ptr, @intCast(@src().line), "Unsupported type size: %zu", ggml.types.ggml_type_size(src0.type)),
         }
     }
 }

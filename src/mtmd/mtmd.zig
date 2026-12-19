@@ -30,8 +30,9 @@ const std = @import("std");
 const mod = @import("module.zig");
 const llama = @import("llama");
 const stdlib = @import("stdlib");
+const ggml = @import("ggml");
 
-const token_null: llama.impl.llama_c.llama_token = -1; // LLAMA_TOKEN_NULL
+const token_null: llama.api.types.llama_token = -1; // LLAMA_TOKEN_NULL
 
 // chatterbox's host voice encoder and perceiver (cbx_ref_cond)
 
@@ -47,7 +48,7 @@ const serialization_version_min: u64 = 2;
 
 /// Ports `mtmd_input_chunk_type` (mtmd.h:54 @1579b0254).
 pub const ChunkType = enum(c_int) { text, image, audio, _ };
-const chunk_type_count: u32 = 3;
+pub const chunk_type_count: u32 = 3;
 
 /// Ports `mtmd_input_text` (mtmd.h:78 @1579b0254).
 pub const InputText = extern struct {
@@ -69,16 +70,16 @@ pub const ProgressCallback = ?*const fn (f32, ?*anyopaque) callconv(.c) bool;
 /// Ports `mtmd_context_params` (mtmd.h:108 @1579b0254).
 pub const ContextParams = extern struct {
     use_gpu: bool,
-    device: llama.impl.llama_c.ggml_backend_dev_t,
+    device: ggml.backend.ggml_backend_dev_t,
     print_timings: bool,
     n_threads: c_int,
     image_marker: ?[*:0]const u8, // deprecated, use media_marker instead
     media_marker: ?[*:0]const u8,
-    flash_attn_type: llama.impl.llama_c.enum_llama_flash_attn_type,
+    flash_attn_type: llama.api.types.llama_flash_attn_type,
     warmup: bool, // whether to run a warmup encode pass after initialization
     image_min_tokens: c_int,
     image_max_tokens: c_int,
-    cb_eval: llama.impl.llama_c.ggml_backend_sched_eval_callback,
+    cb_eval: ggml.backend.ggml_backend_sched_eval_callback,
     cb_eval_user_data: ?*anyopaque,
     batch_max_tokens: i32,
     progress_callback: ProgressCallback,
@@ -697,7 +698,7 @@ pub const AudioTokens = struct {
 /// Ports `mtmd_input_chunk` (mtmd.cpp:459 @1579b0254).
 pub const InputChunk = struct {
     type: ChunkType = .text,
-    tokens_text: std.ArrayList(llama.impl.llama_c.llama_token) = .empty,
+    tokens_text: std.ArrayList(llama.api.types.llama_token) = .empty,
     tokens_image: ?*ImageTokens = null,
     tokens_audio: ?*AudioTokens = null,
 
@@ -751,7 +752,7 @@ pub const InputChunk = struct {
         const n_tokens_text = try ser.read(u64);
         // reject before resize() so a tiny corrupted/malicious buffer can't force a huge allocation
         if (n_tokens_text > ser.remaining() / @sizeOf(i32)) return mod.clip.throwStr("tokens_text length exceeds buffer size");
-        try resizeZero(llama.impl.llama_c.llama_token, &self.tokens_text, @intCast(n_tokens_text));
+        try resizeZero(llama.api.types.llama_token, &self.tokens_text, @intCast(n_tokens_text));
         for (self.tokens_text.items) |*t| t.* = try ser.read(i32);
 
         if (try ser.read(bool)) {
@@ -823,11 +824,11 @@ pub fn mtmd_default_marker() callconv(.c) [*:0]const u8 {
 }
 
 /// Ports `mtmd_to_flash_attn_type` (mtmd.cpp:583 @1579b0254).
-fn toFlashAttnType(t: llama.impl.llama_c.enum_llama_flash_attn_type) mod.impl.FlashAttnType {
+fn toFlashAttnType(t: llama.api.types.llama_flash_attn_type) mod.impl.FlashAttnType {
     return switch (t) {
-        llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO => .auto,
-        llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_DISABLED => .disabled,
-        llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_ENABLED => .enabled,
+        llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO => .auto,
+        llama.api.types.LLAMA_FLASH_ATTN_TYPE_DISABLED => .disabled,
+        llama.api.types.LLAMA_FLASH_ATTN_TYPE_ENABLED => .enabled,
         else => .auto,
     };
 }
@@ -841,7 +842,7 @@ pub fn mtmd_context_params_default() callconv(.c) ContextParams {
         .n_threads = 4,
         .image_marker = null,
         .media_marker = mtmd_default_marker(),
-        .flash_attn_type = llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO,
+        .flash_attn_type = llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO,
         .warmup = true,
         .image_min_tokens = -1,
         .image_max_tokens = -1,
@@ -898,11 +899,11 @@ const OwnedLlamaSource = struct {
 /// tensor libllama creates by itself a neutral value (scale = 1, dense_2 =
 /// identity, others = 0). Any other missing tensor is an error: a weight left
 /// at 0 gives wrong output without any error.
-fn ownedLlamaSetTensorData(t: ?*llama.impl.llama_c.ggml_tensor, user_data: ?*anyopaque) callconv(.c) void {
+fn ownedLlamaSetTensorData(t: ?*ggml.types.ggml_tensor, user_data: ?*anyopaque) callconv(.c) void {
     const src: *OwnedLlamaSource = @ptrCast(@alignCast(user_data.?));
     if (src.failed) return;
     const tensor = t.?;
-    const nbytes = llama.impl.llama_c.ggml_nbytes(tensor);
+    const nbytes = ggml.types.ggml_nbytes(tensor);
     const buf = std.heap.c_allocator.alloc(u8, nbytes) catch oom();
     defer std.heap.c_allocator.free(buf);
     @memset(buf, 0);
@@ -924,12 +925,12 @@ fn ownedLlamaSetTensorData(t: ?*llama.impl.llama_c.ggml_tensor, user_data: ?*any
             std.mem.eql(u8, name, "cls.output.weight") or // Qwen3 reranking head, unused by YuE2 NAR
             std.mem.eql(u8, name, "rope_freqs.weight") or // granite, voxcpm2 residual LM
             std.mem.eql(u8, name, "token_embd.weight") or std.mem.eql(u8, name, "output.weight"); // inputs are embedding rows, outputs are hidden states
-        if (!optional or tensor.type != llama.impl.llama_c.GGML_TYPE_F32) {
+        if (!optional or tensor.type != ggml.types.GGML_TYPE_F32) {
             src.fail("tensor %s is missing from the mmproj", .{&tensor.name});
             return;
         }
         const w: [*]f32 = @ptrCast(@alignCast(buf.ptr));
-        const n: usize = @intCast(llama.impl.llama_c.ggml_nelements(tensor));
+        const n: usize = @intCast(ggml.types.ggml_nelements(tensor));
         if (std.mem.endsWith(u8, name, "scale") or std.mem.eql(u8, name, "rope_freqs.weight")) {
             @memset(w[0..n], 1.0);
         } else if (std.mem.eql(u8, name, "dense_2.weight")) {
@@ -938,7 +939,7 @@ fn ownedLlamaSetTensorData(t: ?*llama.impl.llama_c.ggml_tensor, user_data: ?*any
             for (0..ne0) |i| w[i * ne0 + i] = 1.0;
         }
     }
-    llama.impl.llama_c.ggml_backend_tensor_set(tensor, buf.ptr, 0, buf.len);
+    ggml.backend.ggml_backend_tensor_set(tensor, buf.ptr, 0, buf.len);
 }
 
 /// `llama_arch_kv_name(arch, kv).c_str()`: the arch-resolved GGUF key of a
@@ -968,12 +969,12 @@ pub const ArchKey = struct {
 /// borrowed and extended with the tensor infos; `prefix` their name prefix;
 /// `n_tensors` receives their count.
 /// Return: the model, owned by the caller (`llama_model_free`).
-pub fn ownedLlamaLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_dev_t, gdst: ?*llama.impl.llama_c.struct_gguf_context, prefix: []const u8, n_tensors: *usize) mod.clip.Error!*llama.impl.llama_c.struct_llama_model {
-    var meta: ?*llama.impl.llama_c.ggml_context = null;
-    const gparams: llama.impl.llama_c.struct_gguf_init_params = .{ .no_alloc = true, .ctx = &meta };
-    const gsrc = llama.impl.llama_c.gguf_init_from_file(fname, gparams);
-    defer if (meta != null) llama.impl.llama_c.ggml_free(meta);
-    defer if (gsrc != null) llama.impl.llama_c.gguf_free(gsrc);
+pub fn ownedLlamaLoad(fname: [*:0]const u8, device: ggml.backend.ggml_backend_dev_t, gdst: ?*ggml.gguf.gguf_context, prefix: []const u8, n_tensors: *usize) mod.clip.Error!*llama.api.types.llama_model {
+    var meta: ?*ggml.types.ggml_context = null;
+    const gparams: ggml.gguf.gguf_init_params = .{ .no_alloc = true, .ctx = &meta };
+    const gsrc = ggml.gguf.gguf_init_from_file(fname, gparams);
+    defer if (meta != null) ggml.context.ggml_free(meta);
+    defer if (gsrc != null) ggml.gguf.gguf_free(gsrc);
     if (gsrc == null) {
         return mod.clip.throwErr("failed to read %s", .{fname});
     }
@@ -987,22 +988,22 @@ pub fn ownedLlamaLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_back
     defer norm_prefix.deinit(std.heap.c_allocator);
     try norm_prefix.print(std.heap.c_allocator, "{s}output_norm.", .{prefix});
     var i: i64 = 0;
-    while (i < llama.impl.llama_c.gguf_get_n_tensors(gsrc)) : (i += 1) {
-        const name = std.mem.span(llama.impl.llama_c.gguf_get_tensor_name(gsrc, i));
+    while (i < ggml.gguf.gguf_get_n_tensors(gsrc)) : (i += 1) {
+        const name = std.mem.span(ggml.gguf.gguf_get_tensor_name(gsrc, i));
         if (!std.mem.startsWith(u8, name, blk_prefix.items) and !std.mem.startsWith(u8, name, norm_prefix.items)) {
             continue;
         }
         // the synthetic model only takes the type from here, the shapes come from the hparams
-        var t = llama.impl.llama_c.ggml_get_tensor(meta, name.ptr).*;
-        var sub: [llama.impl.llama_c.GGML_MAX_NAME]u8 = @splat(0);
+        var t = ggml.context.ggml_get_tensor(meta.?, name.ptr).?.*;
+        var sub: [ggml.types.GGML_MAX_NAME]u8 = @splat(0);
         const rest = name[prefix.len..];
         @memcpy(sub[0..@min(rest.len, sub.len - 1)], rest[0..@min(rest.len, sub.len - 1)]);
-        _ = llama.impl.llama_c.ggml_set_name(&t, &sub);
-        llama.impl.llama_c.gguf_add_tensor(gdst, &t);
+        _ = ggml.context.ggml_set_name(&t, @ptrCast(&sub));
+        ggml.gguf.gguf_add_tensor(gdst, &t);
         const key = try std.heap.c_allocator.dupe(u8, std.mem.sliceTo(&t.name, 0));
         const gop = try src.tensors.getOrPut(std.heap.c_allocator, key);
         if (gop.found_existing) std.heap.c_allocator.free(key);
-        gop.value_ptr.* = .{ .off = llama.impl.llama_c.gguf_get_data_offset(gsrc) + llama.impl.llama_c.gguf_get_tensor_offset(gsrc, i), .size = llama.impl.llama_c.ggml_nbytes(&t) };
+        gop.value_ptr.* = .{ .off = ggml.gguf.gguf_get_data_offset(gsrc) + ggml.gguf.gguf_get_tensor_offset(gsrc, i), .size = ggml.types.ggml_nbytes(&t) };
     }
     n_tensors.* = src.tensors.count();
     src.f = std.c.fopen(fname, "rb");
@@ -1011,8 +1012,8 @@ pub fn ownedLlamaLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_back
     }
 
     var mparams = llama.api.model.llama_model_default_params();
-    var devs: [2]llama.impl.llama_c.ggml_backend_dev_t = .{ device, null };
-    if (device != null and llama.impl.llama_c.ggml_backend_dev_type(device) != llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_CPU) {
+    var devs: [2]ggml.backend.ggml_backend_dev_t = .{ device, null };
+    if (device != null and ggml.backend.ggml_backend_dev_type(device) != ggml.backend.GGML_BACKEND_DEVICE_TYPE_CPU) {
         mparams.devices = &devs;
         mparams.n_gpu_layers = -1;
     } else {
@@ -1034,27 +1035,27 @@ pub fn ownedLlamaLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_back
 /// Parameters: `fname` the mmproj path; `device` where the layers go;
 /// `hparams` the gen model's hparams.
 /// Return: the model, owned by the caller (`llama_model_free`).
-fn yue2NarLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_dev_t, hparams: *const mod.model.Hparams) mod.clip.Error!*llama.impl.llama_c.struct_llama_model {
+fn yue2NarLoad(fname: [*:0]const u8, device: ggml.backend.ggml_backend_dev_t, hparams: *const mod.model.Hparams) mod.clip.Error!*llama.api.types.llama_model {
     const arch: llama.arch_table.Arch = .qwen3;
-    const gdst = llama.impl.llama_c.gguf_init_empty();
-    defer llama.impl.llama_c.gguf_free(gdst);
+    const gdst = ggml.gguf.gguf_init_empty();
+    defer ggml.gguf.gguf_free(gdst);
     const K = struct {
         fn key(kv: llama.arch_table.Kv) ArchKey {
             return ArchKey.init(.qwen3, kv);
         }
     };
     const g = mod.models.yue2_gen;
-    llama.impl.llama_c.gguf_set_val_str(gdst, K.key(.general_architecture).ptr(), llama.api.model.llama_arch_name(arch).ptr);
-    llama.impl.llama_c.gguf_set_val_str(gdst, K.key(.tokenizer_model).ptr(), "none");
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.vocab_size).ptr(), 1);
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.context_length).ptr(), g.n_ctx_max);
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.embedding_length).ptr(), @bitCast(hparams.n_embd));
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.feed_forward_length).ptr(), @bitCast(hparams.n_ff));
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.block_count).ptr(), @bitCast(hparams.n_layer));
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.attention_head_count).ptr(), @bitCast(hparams.n_head));
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.attention_head_count_kv).ptr(), @bitCast(hparams.n_head_kv));
-    llama.impl.llama_c.gguf_set_val_f32(gdst, K.key(.attention_layernorm_rms_eps).ptr(), hparams.eps);
-    llama.impl.llama_c.gguf_set_val_f32(gdst, K.key(.rope_freq_base).ptr(), g.rope_theta);
+    ggml.gguf.gguf_set_val_str(gdst, K.key(.general_architecture).ptr(), llama.api.model.llama_arch_name(arch).ptr);
+    ggml.gguf.gguf_set_val_str(gdst, K.key(.tokenizer_model).ptr(), "none");
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.vocab_size).ptr(), 1);
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.context_length).ptr(), g.n_ctx_max);
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.embedding_length).ptr(), @bitCast(hparams.n_embd));
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.feed_forward_length).ptr(), @bitCast(hparams.n_ff));
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.block_count).ptr(), @bitCast(hparams.n_layer));
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.attention_head_count).ptr(), @bitCast(hparams.n_head));
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.attention_head_count_kv).ptr(), @bitCast(hparams.n_head_kv));
+    ggml.gguf.gguf_set_val_f32(gdst, K.key(.attention_layernorm_rms_eps).ptr(), hparams.eps);
+    ggml.gguf.gguf_set_val_f32(gdst, K.key(.rope_freq_base).ptr(), g.rope_theta);
 
     var n_tensors: usize = 0;
     const model = try ownedLlamaLoad(fname, device, gdst, "a.gen.nar.", &n_tensors);
@@ -1072,26 +1073,26 @@ fn yue2NarLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_dev
 /// Parameters: `fname` the mmproj path; `device` where the layers go;
 /// `hparams` the gen model's hparams.
 /// Return: the model, owned by the caller (`llama_model_free`).
-fn voxcpm2ResLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_dev_t, hparams: *const mod.model.Hparams) mod.clip.Error!*llama.impl.llama_c.struct_llama_model {
+fn voxcpm2ResLoad(fname: [*:0]const u8, device: ggml.backend.ggml_backend_dev_t, hparams: *const mod.model.Hparams) mod.clip.Error!*llama.api.types.llama_model {
     const g = mod.models.voxcpm2_gen;
-    var meta: ?*llama.impl.llama_c.ggml_context = null;
-    const gparams: llama.impl.llama_c.struct_gguf_init_params = .{ .no_alloc = true, .ctx = &meta };
-    const gsrc = llama.impl.llama_c.gguf_init_from_file(fname, gparams);
-    defer if (meta != null) llama.impl.llama_c.ggml_free(meta);
-    defer if (gsrc != null) llama.impl.llama_c.gguf_free(gsrc);
+    var meta: ?*ggml.types.ggml_context = null;
+    const gparams: ggml.gguf.gguf_init_params = .{ .no_alloc = true, .ctx = &meta };
+    const gsrc = ggml.gguf.gguf_init_from_file(fname, gparams);
+    defer if (meta != null) ggml.context.ggml_free(meta);
+    defer if (gsrc != null) ggml.gguf.gguf_free(gsrc);
     if (gsrc == null) {
         return mod.clip.throwErr("failed to read %s", .{fname});
     }
     const Shape = struct {
-        fn get(m: ?*llama.impl.llama_c.ggml_context, name: [*:0]const u8) mod.clip.Error!*const llama.impl.llama_c.ggml_tensor {
-            return llama.impl.llama_c.ggml_get_tensor(m, name) orelse mod.clip.throwErr("voxcpm2: missing tensor %s", .{name});
+        fn get(m: ?*ggml.types.ggml_context, name: [*:0]const u8) mod.clip.Error!*const ggml.types.ggml_tensor {
+            return ggml.context.ggml_get_tensor(m.?, name) orelse mod.clip.throwErr("voxcpm2: missing tensor %s", .{name});
         }
     };
     var n_layer: u32 = 0;
     while (true) {
         var nb: [64]u8 = undefined;
         const name = std.fmt.bufPrintSentinel(&nb, "a.gen.res.blk.{d}.attn_norm.weight", .{n_layer}, 0) catch unreachable;
-        if (llama.impl.llama_c.ggml_get_tensor(meta, name.ptr) == null) break;
+        if (ggml.context.ggml_get_tensor(meta.?, name.ptr) == null) break;
         n_layer += 1;
     }
     const q = try Shape.get(meta, "a.gen.res.blk.0.attn_q.weight");
@@ -1102,27 +1103,27 @@ fn voxcpm2ResLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_
     }
 
     const arch: llama.arch_table.Arch = .granite;
-    const dst = llama.impl.llama_c.gguf_init_empty();
-    defer llama.impl.llama_c.gguf_free(dst);
+    const dst = ggml.gguf.gguf_init_empty();
+    defer ggml.gguf.gguf_free(dst);
     const K = struct {
         fn key(kv: llama.arch_table.Kv) ArchKey {
             return ArchKey.init(.granite, kv);
         }
     };
-    llama.impl.llama_c.gguf_set_val_str(dst, K.key(.general_architecture).ptr(), llama.api.model.llama_arch_name(arch).ptr);
-    llama.impl.llama_c.gguf_set_val_str(dst, K.key(.tokenizer_model).ptr(), "none");
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.vocab_size).ptr(), 1);
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.context_length).ptr(), g.n_ctx_res);
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.embedding_length).ptr(), @intCast(q.ne[0]));
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.feed_forward_length).ptr(), @intCast(gate.ne[1]));
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.block_count).ptr(), n_layer);
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.attention_head_count).ptr(), @intCast(@divTrunc(q.ne[1], g.head_dim)));
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.attention_head_count_kv).ptr(), @intCast(@divTrunc(k.ne[1], g.head_dim)));
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.attention_key_length).ptr(), g.head_dim); // kv_channels, may differ from n_embd / n_head
-    llama.impl.llama_c.gguf_set_val_u32(dst, K.key(.attention_value_length).ptr(), g.head_dim);
-    llama.impl.llama_c.gguf_set_val_f32(dst, K.key(.attention_layernorm_rms_eps).ptr(), hparams.eps);
-    llama.impl.llama_c.gguf_set_val_f32(dst, K.key(.logit_scale).ptr(), 1.0);
-    llama.impl.llama_c.gguf_set_val_bool(dst, K.key(.rope_scaling_finetuned).ptr(), false);
+    ggml.gguf.gguf_set_val_str(dst, K.key(.general_architecture).ptr(), llama.api.model.llama_arch_name(arch).ptr);
+    ggml.gguf.gguf_set_val_str(dst, K.key(.tokenizer_model).ptr(), "none");
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.vocab_size).ptr(), 1);
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.context_length).ptr(), g.n_ctx_res);
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.embedding_length).ptr(), @intCast(q.ne[0]));
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.feed_forward_length).ptr(), @intCast(gate.ne[1]));
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.block_count).ptr(), n_layer);
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.attention_head_count).ptr(), @intCast(@divTrunc(q.ne[1], g.head_dim)));
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.attention_head_count_kv).ptr(), @intCast(@divTrunc(k.ne[1], g.head_dim)));
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.attention_key_length).ptr(), g.head_dim); // kv_channels, may differ from n_embd / n_head
+    ggml.gguf.gguf_set_val_u32(dst, K.key(.attention_value_length).ptr(), g.head_dim);
+    ggml.gguf.gguf_set_val_f32(dst, K.key(.attention_layernorm_rms_eps).ptr(), hparams.eps);
+    ggml.gguf.gguf_set_val_f32(dst, K.key(.logit_scale).ptr(), 1.0);
+    ggml.gguf.gguf_set_val_bool(dst, K.key(.rope_scaling_finetuned).ptr(), false);
 
     var n_tensors: usize = 0;
     const model = try ownedLlamaLoad(fname, device, dst, "a.gen.res.", &n_tensors);
@@ -1141,28 +1142,28 @@ fn voxcpm2ResLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_
 /// `hparams` the gen model's hparams; `prefix` the tensor prefix; `n_layer`
 /// the stack's depth.
 /// Return: the model, owned by the caller (`llama_model_free`).
-fn tinyVocaStackLoad(fname: [*:0]const u8, device: llama.impl.llama_c.ggml_backend_dev_t, hparams: *const mod.model.Hparams, prefix: [:0]const u8, n_layer: c_int) mod.clip.Error!*llama.impl.llama_c.struct_llama_model {
+fn tinyVocaStackLoad(fname: [*:0]const u8, device: ggml.backend.ggml_backend_dev_t, hparams: *const mod.model.Hparams, prefix: [:0]const u8, n_layer: c_int) mod.clip.Error!*llama.api.types.llama_model {
     const arch: llama.arch_table.Arch = .tiny_voca;
-    const gdst = llama.impl.llama_c.gguf_init_empty();
-    defer llama.impl.llama_c.gguf_free(gdst);
+    const gdst = ggml.gguf.gguf_init_empty();
+    defer ggml.gguf.gguf_free(gdst);
     const K = struct {
         fn key(kv: llama.arch_table.Kv) ArchKey {
             return ArchKey.init(.tiny_voca, kv);
         }
     };
     const g = mod.models.tiny_voca;
-    llama.impl.llama_c.gguf_set_val_str(gdst, K.key(.general_architecture).ptr(), llama.api.model.llama_arch_name(arch).ptr);
-    llama.impl.llama_c.gguf_set_val_str(gdst, K.key(.tokenizer_model).ptr(), "none");
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.vocab_size).ptr(), 1);
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.context_length).ptr(), g.n_max_frames);
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.embedding_length).ptr(), @bitCast(hparams.n_embd));
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.feed_forward_length).ptr(), @bitCast(hparams.n_ff));
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.block_count).ptr(), @bitCast(n_layer));
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.attention_head_count).ptr(), @bitCast(hparams.n_head));
-    llama.impl.llama_c.gguf_set_val_u32(gdst, K.key(.attention_head_count_kv).ptr(), @bitCast(hparams.n_head));
-    llama.impl.llama_c.gguf_set_val_f32(gdst, K.key(.attention_layernorm_eps).ptr(), hparams.eps);
-    llama.impl.llama_c.gguf_set_val_f32(gdst, K.key(.rope_freq_base).ptr(), g.rope_theta);
-    llama.impl.llama_c.gguf_set_val_bool(gdst, K.key(.attention_causal).ptr(), false);
+    ggml.gguf.gguf_set_val_str(gdst, K.key(.general_architecture).ptr(), llama.api.model.llama_arch_name(arch).ptr);
+    ggml.gguf.gguf_set_val_str(gdst, K.key(.tokenizer_model).ptr(), "none");
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.vocab_size).ptr(), 1);
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.context_length).ptr(), g.n_max_frames);
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.embedding_length).ptr(), @bitCast(hparams.n_embd));
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.feed_forward_length).ptr(), @bitCast(hparams.n_ff));
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.block_count).ptr(), @bitCast(n_layer));
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.attention_head_count).ptr(), @bitCast(hparams.n_head));
+    ggml.gguf.gguf_set_val_u32(gdst, K.key(.attention_head_count_kv).ptr(), @bitCast(hparams.n_head));
+    ggml.gguf.gguf_set_val_f32(gdst, K.key(.attention_layernorm_eps).ptr(), hparams.eps);
+    ggml.gguf.gguf_set_val_f32(gdst, K.key(.rope_freq_base).ptr(), g.rope_theta);
+    ggml.gguf.gguf_set_val_bool(gdst, K.key(.attention_causal).ptr(), false);
 
     var n_tensors: usize = 0;
     const model = try ownedLlamaLoad(fname, device, gdst, prefix, &n_tensors);
@@ -1190,17 +1191,17 @@ pub const Context = struct {
     ctx_gen_a: ?*mod.clip.Ctx = null, // audio
 
     // yue2: the NAR layers, run on a llama_context of their own, see mtmd_gen_flow_yue2()
-    yue2_nar: ?*llama.impl.llama_c.struct_llama_model = null,
-    yue2_flash_attn: llama.impl.llama_c.enum_llama_flash_attn_type = llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO,
+    yue2_nar: ?*llama.api.types.llama_model = null,
+    yue2_flash_attn: llama.api.types.llama_flash_attn_type = llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO,
 
     // voxcpm2: the residual LM, each gen state has a llama_context of it, see mtmd_gen_code_voxcpm2()
-    voxcpm2_res: ?*llama.impl.llama_c.struct_llama_model = null,
-    voxcpm2_flash_attn: llama.impl.llama_c.enum_llama_flash_attn_type = llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO,
+    voxcpm2_res: ?*llama.api.types.llama_model = null,
+    voxcpm2_flash_attn: llama.api.types.llama_flash_attn_type = llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO,
 
     // tiny-voca: the frame stacks, run on llama_contexts of their own, see mtmd_gen_wav_tiny_voca()
-    tiny_voca_prosody: ?*llama.impl.llama_c.struct_llama_model = null,
-    tiny_voca_acoustic: ?*llama.impl.llama_c.struct_llama_model = null,
-    tiny_voca_flash_attn: llama.impl.llama_c.enum_llama_flash_attn_type = llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO,
+    tiny_voca_prosody: ?*llama.api.types.llama_model = null,
+    tiny_voca_acoustic: ?*llama.api.types.llama_model = null,
+    tiny_voca_flash_attn: llama.api.types.llama_flash_attn_type = llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO,
 
     // gen-side reference data of the last encoded chunk (chatterbox), see mtmd_gen_state_set_ref()
     gen_ref: mod.impl.GenRef = .{},
@@ -1209,8 +1210,8 @@ pub const Context = struct {
     n_threads: c_int = 0,
     media_marker: Str = .{},
     n_embd_text: c_int = -1, // -1 means llm context not provided, skip checking this
-    vocab: ?*const llama.impl.llama_c.struct_llama_vocab = null, // can be nullptr if text_model is not provided
-    text_model: ?*const llama.impl.llama_c.struct_llama_model = null, // for the token embeddings of mtmd_audio_stream
+    vocab: ?*const llama.api.types.llama_vocab = null, // can be nullptr if text_model is not provided
+    text_model: ?*const llama.api.types.llama_model = null, // for the token embeddings of mtmd_audio_stream
     // The C++ leaves this indeterminate without a text model; `normal` is
     // what fresh heap memory gives.
     pos_type: PosType = .normal,
@@ -1226,14 +1227,14 @@ pub const Context = struct {
     // for llava-uhd style models, we need special tokens in-between slices
     // minicpmv calls them "slices", llama 4 calls them "tiles"
     slice_tmpl: SliceTmpl = .none,
-    tok_ov_img_start: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // overview image
-    tok_ov_img_end: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // overview image
-    tok_slices_start: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // start of all slices
-    tok_slices_end: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // end of all slices
-    tok_sli_img_start: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // single slice start
-    tok_sli_img_end: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // single slice end
-    tok_sli_img_mid: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // between 2 slices
-    tok_row_end: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // end of row
+    tok_ov_img_start: std.ArrayList(llama.api.types.llama_token) = .empty, // overview image
+    tok_ov_img_end: std.ArrayList(llama.api.types.llama_token) = .empty, // overview image
+    tok_slices_start: std.ArrayList(llama.api.types.llama_token) = .empty, // start of all slices
+    tok_slices_end: std.ArrayList(llama.api.types.llama_token) = .empty, // end of all slices
+    tok_sli_img_start: std.ArrayList(llama.api.types.llama_token) = .empty, // single slice start
+    tok_sli_img_end: std.ArrayList(llama.api.types.llama_token) = .empty, // single slice end
+    tok_sli_img_mid: std.ArrayList(llama.api.types.llama_token) = .empty, // between 2 slices
+    tok_row_end: std.ArrayList(llama.api.types.llama_token) = .empty, // end of row
     tok_row_end_trail: bool = false,
     ov_img_first: bool = false,
 
@@ -1256,7 +1257,7 @@ pub const Context = struct {
     /// contexts as the C++'s does -- its destructor never runs for an
     /// object whose constructor threw, and the pointers are raw -- so that
     /// freeing them logs nothing upstream does not.
-    fn create(mmproj_fname: [*:0]const u8, text_model: ?*const llama.impl.llama_c.struct_llama_model, ctx_params: *const ContextParams, no_alloc: bool) mod.clip.Error!*Context {
+    fn create(mmproj_fname: [*:0]const u8, text_model: ?*const llama.api.types.llama_model, ctx_params: *const ContextParams, no_alloc: bool) mod.clip.Error!*Context {
         const self = try std.heap.c_allocator.create(Context);
         self.* = .{};
         // errdefers run last-registered first: the members go before the
@@ -1284,8 +1285,8 @@ pub const Context = struct {
         if (text_model != null) {
             const decoder_rope_type = llama.api.model.llama_model_rope_type(text_model);
             switch (decoder_rope_type) {
-                llama.impl.llama_c.LLAMA_ROPE_TYPE_NONE, llama.impl.llama_c.LLAMA_ROPE_TYPE_NORM, llama.impl.llama_c.LLAMA_ROPE_TYPE_NEOX => self.pos_type = .normal,
-                llama.impl.llama_c.LLAMA_ROPE_TYPE_MROPE, llama.impl.llama_c.LLAMA_ROPE_TYPE_IMROPE => self.pos_type = .mrope,
+                llama.api.types.LLAMA_ROPE_TYPE_NONE, llama.api.types.LLAMA_ROPE_TYPE_NORM, llama.api.types.LLAMA_ROPE_TYPE_NEOX => self.pos_type = .normal,
+                llama.api.types.LLAMA_ROPE_TYPE_MROPE, llama.api.types.LLAMA_ROPE_TYPE_IMROPE => self.pos_type = .mrope,
                 else => return mod.clip.throwErr("unsupported decoder rope type: %d\n", .{@as(c_int, decoder_rope_type)}),
             }
         }
@@ -1301,9 +1302,9 @@ pub const Context = struct {
         };
 
         const buft = if (device != null)
-            llama.impl.llama_c.ggml_backend_dev_buffer_type(device)
+            ggml.backend.ggml_backend_dev_buffer_type(device)
         else
-            llama.impl.llama_c.ggml_backend_dev_buffer_type(llama.impl.llama_c.ggml_backend_dev_by_type(llama.impl.llama_c.GGML_BACKEND_DEVICE_TYPE_CPU));
+            ggml.backend.ggml_backend_dev_buffer_type(ggml.backend_reg.ggml_backend_dev_by_type(ggml.backend.GGML_BACKEND_DEVICE_TYPE_CPU));
         self.models = try mod.clip.modelLoad(std.mem.span(mmproj_fname), &model_params, buft);
 
         // soprano and pocket-tts without voice cloning have no encoder
@@ -1344,9 +1345,9 @@ pub const Context = struct {
         {
             const be = self.backends.?;
             for (be.ptrs.items, 0..) |b, i| {
-                const size = llama.impl.llama_c.ggml_backend_sched_get_buffer_size(be.sched, b);
+                const size = ggml.backend_sched.ggml_backend_sched_get_buffer_size(be.sched, b);
                 if (size > 1) {
-                    mod.impl.logInf("%s: %10s compute buffer size = %8.2f MiB\n", .{ "mtmd_context", llama.impl.llama_c.ggml_backend_buft_name(be.bufts.items[i]), @as(f64, @floatFromInt(size)) / 1024.0 / 1024.0 });
+                    mod.impl.logInf("%s: %10s compute buffer size = %8.2f MiB\n", .{ "mtmd_context", ggml.backend.ggml_backend_buft_name(be.bufts.items[i]), @as(f64, @floatFromInt(size)) / 1024.0 / 1024.0 });
                 }
             }
         }
@@ -1384,7 +1385,7 @@ pub const Context = struct {
         return self;
     }
 
-    fn setTokens(list: *std.ArrayList(llama.impl.llama_c.llama_token), toks: []const llama.impl.llama_c.llama_token) !void {
+    fn setTokens(list: *std.ArrayList(llama.api.types.llama_token), toks: []const llama.api.types.llama_token) !void {
         list.clearRetainingCapacity();
         try list.appendSlice(std.heap.c_allocator, toks);
     }
@@ -1882,13 +1883,13 @@ pub const Context = struct {
 
     /// Ports `lookup_token` (mtmd.cpp:1621 @1579b0254): the first token
     /// whose special piece is `token_text`.
-    fn lookupToken(self: *const Context, token_text: []const u8) llama.impl.llama_c.llama_token {
+    fn lookupToken(self: *const Context, token_text: []const u8) llama.api.types.llama_token {
         // TODO @ngxson : this case is currently hit by mtmd_get_memory_usage
         const vocab = self.vocab orelse return token_null;
         const n_vocab = llama.api.vocab.llama_vocab_n_tokens(vocab);
         var piece: std.ArrayList(u8) = .empty;
         defer piece.deinit(std.heap.c_allocator);
-        var i: llama.impl.llama_c.llama_token = 0;
+        var i: llama.api.types.llama_token = 0;
         while (i < n_vocab) : (i += 1) {
             tokenToPiece(vocab, i, true, &piece) catch return token_null;
             if (std.mem.eql(u8, piece.items, token_text)) return i;
@@ -1898,7 +1899,7 @@ pub const Context = struct {
 
     /// Ports `token_to_piece` (mtmd.cpp:1636 @1579b0254). The first try
     /// uses libc++'s short-string capacity, 22 bytes.
-    fn tokenToPiece(vocab: *const llama.impl.llama_c.struct_llama_vocab, token: llama.impl.llama_c.llama_token, special: bool, piece: *std.ArrayList(u8)) !void {
+    fn tokenToPiece(vocab: *const llama.api.types.llama_vocab, token: llama.api.types.llama_token, special: bool, piece: *std.ArrayList(u8)) !void {
         try resizeZero(u8, piece, 22); // using string internal cache
         const n_chars = llama.api.vocab.llama_token_to_piece(vocab, token, piece.items.ptr, @intCast(piece.items.len), 0, special);
         if (n_chars < 0) {
@@ -1912,7 +1913,7 @@ pub const Context = struct {
 };
 
 /// Ports `mtmd_init_from_file` (mtmd.cpp:1654 @1579b0254).
-pub fn mtmd_init_from_file(mmproj_fname: [*:0]const u8, text_model: ?*const llama.impl.llama_c.struct_llama_model, ctx_params: ContextParams) callconv(.c) ?*Context {
+pub fn mtmd_init_from_file(mmproj_fname: [*:0]const u8, text_model: ?*const llama.api.types.llama_model, ctx_params: ContextParams) callconv(.c) ?*Context {
     return Context.create(mmproj_fname, text_model, &ctx_params, false) catch |e| {
         mod.impl.logErr("%s: error: %s\n", .{ "mtmd_init_from_file", whatOf(e) });
         return null;
@@ -1989,7 +1990,7 @@ const Tokenizer = struct {
     input_text: []const u8, // note: can contain null bytes
     add_special: bool,
     parse_special: bool,
-    vocab: ?*const llama.impl.llama_c.struct_llama_vocab,
+    vocab: ?*const llama.api.types.llama_vocab,
 
     parts: std.ArrayList(InternalPart) = .empty,
     // these will be freed when the tokenizer finishes
@@ -2212,7 +2213,7 @@ const Tokenizer = struct {
     }
 
     /// Ports `add_text` (mtmd.cpp:1913 @1579b0254), the tokens overload.
-    fn addTextTokens(self: *Tokenizer, tokens: []const llama.impl.llama_c.llama_token) !void {
+    fn addTextTokens(self: *Tokenizer, tokens: []const llama.api.types.llama_token) !void {
         if (tokens.len == 0) return;
         // if last entry is also a text chunk, add tokens to it instead of creating new chunk
         const entries = self.cur.entries.items;
@@ -2794,12 +2795,12 @@ const Tokenizer = struct {
 
     /// Ports `mtmd_tokenize_text_internal` (mtmd.cpp:2527 @1579b0254),
     /// copied upstream from `common_tokenize`. The caller owns the tokens.
-    fn tokenizeTextInternal(vocab: *const llama.impl.llama_c.struct_llama_vocab, text: []const u8, add_special: bool, parse_special: bool) mod.clip.Error!std.ArrayList(llama.impl.llama_c.llama_token) {
+    fn tokenizeTextInternal(vocab: *const llama.api.types.llama_vocab, text: []const u8, add_special: bool, parse_special: bool) mod.clip.Error!std.ArrayList(llama.api.types.llama_token) {
         // upper limit for the number of tokens
         var n_tokens: c_int = @truncate(@as(isize, @intCast(text.len)) + 2 * @as(isize, @intFromBool(add_special)));
-        var result: std.ArrayList(llama.impl.llama_c.llama_token) = .empty;
+        var result: std.ArrayList(llama.api.types.llama_token) = .empty;
         errdefer result.deinit(std.heap.c_allocator);
-        try resizeZero(llama.impl.llama_c.llama_token, &result, @intCast(n_tokens));
+        try resizeZero(llama.api.types.llama_token, &result, @intCast(n_tokens));
         // libllama's throw (a vocabulary with no byte token for a byte) is
         // `error.Thrown` here, rethrown for `mtmd_tokenize`'s catch, as the
         // C++'s exception reaches it.
@@ -2810,7 +2811,7 @@ const Tokenizer = struct {
             return mod.clip.throwStr("Tokenization failed: input text too large, tokenization result exceeds int32_t limit");
         }
         if (n_tokens < 0) {
-            try resizeZero(llama.impl.llama_c.llama_token, &result, @intCast(-n_tokens));
+            try resizeZero(llama.api.types.llama_token, &result, @intCast(-n_tokens));
             const check = llama.api.vocab.tokenize(vocab, text, result.items, add_special, parse_special, &exc) catch
                 return mod.clip.throwStr(exc.what());
             mod.impl.ggmlAssert(check == -n_tokens, "mtmd.cpp", 2545, "check == -n_tokens");
@@ -3899,8 +3900,8 @@ pub const GenState = struct {
     zonos3_synth: ?*mod.audio.Zonos3Synth = null,
 
     // voxcpm2: residual LM context of the sequence (its KV keeps the previous rows), and the patch of the last frame
-    voxcpm2_res: ?*llama.impl.llama_c.struct_llama_context = null,
-    voxcpm2_n_past: llama.impl.llama_c.llama_pos = 0,
+    voxcpm2_res: ?*llama.api.types.llama_context = null,
+    voxcpm2_n_past: llama.api.types.llama_pos = 0,
     voxcpm2_cond: std.ArrayList(f32) = .empty,
     // minimax_music3: tail of the previous window, the next one starts from it, see mtmd_gen_wav_music3()
     flow_prev_latent: std.ArrayList(f32) = .empty,
@@ -3955,7 +3956,7 @@ fn genStateInitImpl(ctx: *Context, params: GenStateParams) mod.clip.Error!?*GenS
         cparams.n_threads = ctx.n_threads;
         cparams.n_threads_batch = ctx.n_threads;
         cparams.embeddings = true;
-        cparams.pooling_type = llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE;
+        cparams.pooling_type = llama.api.types.LLAMA_POOLING_TYPE_NONE;
         cparams.flash_attn_type = ctx.voxcpm2_flash_attn;
         cparams.no_perf = true;
         if (ctx.voxcpm2_res != null) {
@@ -4271,17 +4272,17 @@ fn genCodeVoxcpm2(ctx: *Context, state: *GenState, inp: *const GenInp, out: *Gen
         defer llama.api.batch.llama_batch_ext_free(lbatch);
         var i: c_int = 0;
         while (i < n_rows) : (i += 1) {
-            const row: llama.impl.llama_c.struct_llama_embd = .{ .data = res_out.items.ptr + @as(usize, @intCast(i)) * n_text, .n_rows = 1, .n_embd = n_text };
+            const row: llama.api.types.llama_embd = .{ .data = res_out.items.ptr + @as(usize, @intCast(i)) * n_text, .n_rows = 1, .n_embd = n_text };
             const idx = llama.api.batch.llama_batch_ext_add_embd(lbatch, 0, row);
             if (idx < 0) {
                 mod.impl.logErr("%s: failed to add a row to the batch (error %d)\n", .{ func, idx });
                 return 1;
             }
-            const p: llama.impl.llama_c.llama_pos = state.voxcpm2_n_past + i;
+            const p: llama.api.types.llama_pos = state.voxcpm2_n_past + i;
             _ = llama.api.batch.llama_batch_ext_set_pos(lbatch, idx, &p);
             _ = llama.api.batch.llama_batch_ext_set_output_embd(lbatch, idx, true); // required with embeddings on, only the last is read
         }
-        if (llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, lbatch) != 0) {
+        if (llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, lbatch) != 0) {
             mod.impl.logErr("%s: residual LM decode failed\n", .{func});
             return 1;
         }
@@ -4350,7 +4351,7 @@ fn genCodeVoxcpm2(ctx: *Context, state: *GenState, inp: *const GenInp, out: *Gen
 ///
 /// Parameters: `inp` holds the backbone state; `n_rows` NAR rows per pass.
 /// Return: the context, owned by the caller (`llama_free`), or null.
-fn yue2NarContext(ctx: *Context, inp: *const GenInp, n_rows: i32) ?*llama.impl.llama_c.struct_llama_context {
+fn yue2NarContext(ctx: *Context, inp: *const GenInp, n_rows: i32) ?*llama.api.types.llama_context {
     const func = "yue2_nar_context";
     var cparams = llama.api.context.llama_context_default_params();
     cparams.n_ctx = @bitCast(inp.backbone_n_past + n_rows);
@@ -4360,14 +4361,14 @@ fn yue2NarContext(ctx: *Context, inp: *const GenInp, n_rows: i32) ?*llama.impl.l
     cparams.n_threads = ctx.n_threads;
     cparams.n_threads_batch = ctx.n_threads;
     cparams.embeddings = true;
-    cparams.pooling_type = llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE;
-    cparams.attention_type = llama.impl.llama_c.LLAMA_ATTENTION_TYPE_NON_CAUSAL;
+    cparams.pooling_type = llama.api.types.LLAMA_POOLING_TYPE_NONE;
+    cparams.attention_type = llama.api.types.LLAMA_ATTENTION_TYPE_NON_CAUSAL;
     cparams.no_perf = true;
 
-    var fa_buf: [2]llama.impl.llama_c.enum_llama_flash_attn_type = .{ ctx.yue2_flash_attn, 0 };
-    var fa_types: []const llama.impl.llama_c.enum_llama_flash_attn_type = fa_buf[0..1];
-    if (ctx.yue2_flash_attn == llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_AUTO) {
-        fa_buf = .{ llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_ENABLED, llama.impl.llama_c.LLAMA_FLASH_ATTN_TYPE_DISABLED };
+    var fa_buf: [2]llama.api.types.llama_flash_attn_type = .{ ctx.yue2_flash_attn, 0 };
+    var fa_types: []const llama.api.types.llama_flash_attn_type = fa_buf[0..1];
+    if (ctx.yue2_flash_attn == llama.api.types.LLAMA_FLASH_ATTN_TYPE_AUTO) {
+        fa_buf = .{ llama.api.types.LLAMA_FLASH_ATTN_TYPE_ENABLED, llama.api.types.LLAMA_FLASH_ATTN_TYPE_DISABLED };
         fa_types = fa_buf[0..2];
     }
     for (fa_types) |fa| {
@@ -4397,9 +4398,9 @@ const Yue2Flow = struct {
     n_embd: usize,
     n_rows: usize,
     n_past: i64,
-    lctx: ?*llama.impl.llama_c.struct_llama_context,
-    mem: llama.impl.llama_c.llama_memory_t,
-    batch: ?*llama.impl.llama_c.struct_llama_batch_ext,
+    lctx: ?*llama.api.types.llama_context,
+    mem: llama.api.types.llama_memory_t,
+    batch: ?*llama.api.types.llama_batch_ext,
     pos_embd: []const f32,
     x_rows: std.ArrayList(f32) = .empty,
     embd: std.ArrayList(f32) = .empty,
@@ -4471,8 +4472,8 @@ const Yue2Flow = struct {
             for (0..n_embd) |j| {
                 self.embd.items[i * n_embd + j] = self.embd.items[i * n_embd + j] + temb[j] + self.pos_embd[i * n_embd + j];
             }
-            const row: llama.impl.llama_c.struct_llama_embd = .{ .data = self.embd.items.ptr + i * n_embd, .n_rows = 1, .n_embd = n_embd };
-            const p: llama.impl.llama_c.llama_pos = @intCast(self.n_past + @as(i64, @intCast(i)));
+            const row: llama.api.types.llama_embd = .{ .data = self.embd.items.ptr + i * n_embd, .n_rows = 1, .n_embd = n_embd };
+            const p: llama.api.types.llama_pos = @intCast(self.n_past + @as(i64, @intCast(i)));
             const idx = llama.api.batch.llama_batch_ext_add_embd(self.batch, 0, row);
             if (idx < 0) {
                 mod.impl.logErr("%s: failed to add a row to the batch (error %d)\n", .{ func, idx });
@@ -4481,7 +4482,7 @@ const Yue2Flow = struct {
             _ = llama.api.batch.llama_batch_ext_set_pos(self.batch, idx, &p);
             _ = llama.api.batch.llama_batch_ext_set_output_embd(self.batch, idx, true);
         }
-        if (llama.api.context.llama_process(self.lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, self.batch) != 0) {
+        if (llama.api.context.llama_process(self.lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, self.batch) != 0) {
             mod.impl.logErr("%s: NAR decode failed\n", .{func});
             return false;
         }
@@ -4792,7 +4793,7 @@ fn genWavMusic3(ctx: *Context, state: *GenState, inp: *const GenInp, out: *GenOu
 /// Ports `tiny_voca_stack` (mtmd.cpp:3828 @1579b0254): one pass of a
 /// tiny-voca frame stack, embedding rows in -> hidden rows out, on a
 /// non-causal llama_context of its own.
-fn tinyVocaStack(ctx: *Context, model: ?*llama.impl.llama_c.struct_llama_model, in: []const f32, out: *std.ArrayList(f32)) mod.clip.Error!bool {
+fn tinyVocaStack(ctx: *Context, model: ?*llama.api.types.llama_model, in: []const f32, out: *std.ArrayList(f32)) mod.clip.Error!bool {
     const func = "tiny_voca_stack";
     const n_embd: usize = @intCast(llama.api.model.llama_model_n_embd(model));
     const n_rows: i32 = @intCast(in.len / n_embd);
@@ -4805,8 +4806,8 @@ fn tinyVocaStack(ctx: *Context, model: ?*llama.impl.llama_c.struct_llama_model, 
     cparams.n_threads = ctx.n_threads;
     cparams.n_threads_batch = ctx.n_threads;
     cparams.embeddings = true;
-    cparams.pooling_type = llama.impl.llama_c.LLAMA_POOLING_TYPE_NONE;
-    cparams.attention_type = llama.impl.llama_c.LLAMA_ATTENTION_TYPE_NON_CAUSAL;
+    cparams.pooling_type = llama.api.types.LLAMA_POOLING_TYPE_NONE;
+    cparams.attention_type = llama.api.types.LLAMA_ATTENTION_TYPE_NON_CAUSAL;
     cparams.flash_attn_type = ctx.tiny_voca_flash_attn;
     cparams.no_perf = true;
     const lctx = llama.api.context.llama_init_from_model(model, cparams) orelse {
@@ -4819,8 +4820,8 @@ fn tinyVocaStack(ctx: *Context, model: ?*llama.impl.llama_c.struct_llama_model, 
     defer llama.api.batch.llama_batch_ext_free(batch);
     var i: i32 = 0;
     while (i < n_rows) : (i += 1) {
-        const row: llama.impl.llama_c.struct_llama_embd = .{ .data = in.ptr + @as(usize, @intCast(i)) * n_embd, .n_rows = 1, .n_embd = n_embd };
-        const p: llama.impl.llama_c.llama_pos = i;
+        const row: llama.api.types.llama_embd = .{ .data = in.ptr + @as(usize, @intCast(i)) * n_embd, .n_rows = 1, .n_embd = n_embd };
+        const p: llama.api.types.llama_pos = i;
         const idx = llama.api.batch.llama_batch_ext_add_embd(batch, 0, row);
         if (idx < 0) {
             mod.impl.logErr("%s: failed to add a row to the batch (error %d)\n", .{ func, idx });
@@ -4829,7 +4830,7 @@ fn tinyVocaStack(ctx: *Context, model: ?*llama.impl.llama_c.struct_llama_model, 
         _ = llama.api.batch.llama_batch_ext_set_pos(batch, idx, &p);
         _ = llama.api.batch.llama_batch_ext_set_output_embd(batch, idx, true);
     }
-    if (llama.api.context.llama_process(lctx, llama.impl.llama_c.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+    if (llama.api.context.llama_process(lctx, llama.api.types.LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
         mod.impl.logErr("%s: frame stack decode failed\n", .{func});
         return false;
     }
@@ -5650,10 +5651,10 @@ pub fn mtmd_input_chunk_get_type(chunk: *const InputChunk) callconv(.c) ChunkTyp
 }
 
 /// Ports `mtmd_input_chunk_get_tokens_text` (mtmd.cpp:4902 @1579b0254).
-pub fn mtmd_input_chunk_get_tokens_text(chunk: *const InputChunk, n_tokens_output: *usize) callconv(.c) ?[*]const llama.impl.llama_c.llama_token {
+pub fn mtmd_input_chunk_get_tokens_text(chunk: *const InputChunk, n_tokens_output: *usize) callconv(.c) ?[*]const llama.api.types.llama_token {
     if (chunk.type == .text) {
         n_tokens_output.* = chunk.tokens_text.items.len;
-        return dataPtr(llama.impl.llama_c.llama_token, &chunk.tokens_text);
+        return dataPtr(llama.api.types.llama_token, &chunk.tokens_text);
     }
     n_tokens_output.* = 0;
     return null;
@@ -5676,7 +5677,7 @@ pub fn mtmd_input_chunk_get_n_tokens(chunk: *const InputChunk) callconv(.c) usiz
 }
 
 /// Ports `mtmd_input_chunk_get_n_pos` (mtmd.cpp:4930 @1579b0254).
-pub fn mtmd_input_chunk_get_n_pos(chunk: *const InputChunk) callconv(.c) llama.impl.llama_c.llama_pos {
+pub fn mtmd_input_chunk_get_n_pos(chunk: *const InputChunk) callconv(.c) llama.api.types.llama_pos {
     return switch (chunk.type) {
         .text => @truncate(@as(isize, @intCast(chunk.tokens_text.items.len))),
         .image => mtmd_image_tokens_get_n_pos(chunk.tokens_image.?),
@@ -5818,7 +5819,7 @@ fn canvasScale(coord: u32, grid: u32, canvas: u32) u32 {
 /// fills its own cell, and the time component is the origin, in slot z. A
 /// tile takes one position in slot t (the KV cache position), the
 /// separators after it take one position each.
-fn canvasDecoderPos(image_tokens: *const ImageTokens, pos_0: llama.impl.llama_c.llama_pos, i_in: usize) DecoderPos {
+fn canvasDecoderPos(image_tokens: *const ImageTokens, pos_0: llama.api.types.llama_pos, i_in: usize) DecoderPos {
     const entries = image_tokens.batch_f32.entries.items;
     const grid = entries[0].anyres;
     const nx = image_tokens.nx;
@@ -5872,7 +5873,7 @@ fn canvasDecoderPos(image_tokens: *const ImageTokens, pos_0: llama.impl.llama_c.
 /// Ports `mtmd_image_tokens_get_decoder_pos` (mtmd.cpp:5106 @1579b0254).
 /// The arithmetic is the C++'s: `llama_pos + size_t` in `size_t`,
 /// truncated into each `uint32_t`.
-pub fn mtmd_image_tokens_get_decoder_pos(image_tokens: *const ImageTokens, pos_0: llama.impl.llama_c.llama_pos, i: usize) callconv(.c) DecoderPos {
+pub fn mtmd_image_tokens_get_decoder_pos(image_tokens: *const ImageTokens, pos_0: llama.api.types.llama_pos, i: usize) callconv(.c) DecoderPos {
     var pos: DecoderPos = undefined;
     const p0: usize = @bitCast(@as(isize, pos_0));
     const p0u: u32 = @bitCast(pos_0);
@@ -5931,7 +5932,7 @@ pub fn mtmd_image_tokens_get_id(image_tokens: *const ImageTokens) callconv(.c) [
 }
 
 /// Ports `mtmd_image_tokens_get_n_pos` (mtmd.cpp:5176 @1579b0254).
-pub fn mtmd_image_tokens_get_n_pos(image_tokens: *const ImageTokens) callconv(.c) llama.impl.llama_c.llama_pos {
+pub fn mtmd_image_tokens_get_n_pos(image_tokens: *const ImageTokens) callconv(.c) llama.api.types.llama_pos {
     return switch (image_tokens.pos) {
         .mrope => @bitCast(@max(image_tokens.nx, image_tokens.ny)),
         .normal => @bitCast(image_tokens.nTokens()),
@@ -5941,9 +5942,9 @@ pub fn mtmd_image_tokens_get_n_pos(image_tokens: *const ImageTokens) callconv(.c
         .hunyuanvl => @bitCast(image_tokens.nTokens()),
         .canvas => blk: {
             // one position per tile, plus one per separator
-            var n_pos: llama.impl.llama_c.llama_pos = 0;
+            var n_pos: llama.api.types.llama_pos = 0;
             for (image_tokens.batch_f32.entries.items) |*entry| {
-                n_pos +%= 1 +% @as(llama.impl.llama_c.llama_pos, @intCast(mod.impl.suffixRows(entry.suffix_type).len));
+                n_pos +%= 1 +% @as(llama.api.types.llama_pos, @intCast(mod.impl.suffixRows(entry.suffix_type).len));
             }
             break :blk n_pos;
         },
@@ -5974,7 +5975,7 @@ pub fn mtmd_test_create_input_chunks() callconv(.c) ?*InputChunks {
 }
 
 /// Ports `mtmd_log_set` (mtmd.cpp:5239 @1579b0254).
-pub fn mtmd_log_set(log_callback: llama.impl.llama_c.ggml_log_callback, user_data: ?*anyopaque) callconv(.c) void {
+pub fn mtmd_log_set(log_callback: ggml.types.ggml_log_callback, user_data: ?*anyopaque) callconv(.c) void {
     mod.impl.g_logger_state.log_callback = log_callback orelse mod.impl.logCallbackDefault;
     mod.impl.g_logger_state.log_callback_user_data = user_data;
 }
@@ -5988,7 +5989,7 @@ pub fn mtmd_get_cap_from_file(fname: [*:0]const u8) callconv(.c) Caps {
     return .{ .inp_audio = tmp.has_audio, .inp_vision = tmp.has_vision, .gen_audio = tmp.has_gen_audio };
 }
 
-fn stubLogCallback(level: llama.impl.llama_c.enum_ggml_log_level, text: [*c]const u8, user_data: ?*anyopaque) callconv(.c) void {
+fn stubLogCallback(level: ggml.types.ggml_log_level, text: [*c]const u8, user_data: ?*anyopaque) callconv(.c) void {
     _ = level;
     _ = text;
     _ = user_data;
@@ -6059,7 +6060,7 @@ pub const AudioStreamParams = extern struct {
 
     // tokens that open the stream, they go out with the first rows (default: none)
     // with the prompt of its "asr" chat template, LFM3-Audio transcribes live
-    prompt: ?[*]const llama.impl.llama_c.llama_token,
+    prompt: ?[*]const llama.api.types.llama_token,
     n_prompt: usize,
 };
 
@@ -6074,7 +6075,7 @@ const StreamVoxtralRt = struct {
     n_right_pad: c_int = 0, // silence tokens added by flush()
     log_mel_max: f32 = 0.0, // global_log_mel_max in params.json
 
-    prefix: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // text tokens paired with the first rows
+    prefix: std.ArrayList(llama.api.types.llama_token) = .empty, // text tokens paired with the first rows
 
     cache: mod.audio.Cache = .{},
 
@@ -6100,9 +6101,9 @@ const StreamLfm3a = struct {
     win: c_int = 0, // samples per mel frame
     enc_state: ?*mod.clip.EncState = null,
 
-    prompt: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // empty: the rows of a chat turn
-    tok_text_end: llama.impl.llama_c.llama_token = token_null,
-    tok_mixed_end: llama.impl.llama_c.llama_token = token_null,
+    prompt: std.ArrayList(llama.api.types.llama_token) = .empty, // empty: the rows of a chat turn
+    tok_text_end: llama.api.types.llama_token = token_null,
+    tok_mixed_end: llama.api.types.llama_token = token_null,
     soft_seq_rows: i64 = 0,
     max_seq_rows: i64 = 0,
 
@@ -6114,7 +6115,7 @@ const StreamLfm3a = struct {
     n_chunk_text: i32 = 0,
     n_chunk_rows: i64 = 0,
     n_seq_rows: i64 = 0, // audio rows since the sequence started
-    closing: std.ArrayList(llama.impl.llama_c.llama_token) = .empty, // the tokens that close the last chunk, they go in before the next one
+    closing: std.ArrayList(llama.api.types.llama_token) = .empty, // the tokens that close the last chunk, they go in before the next one
     tok_embd: std.ArrayList(f32) = .empty,
     // the audio markers of the model (LFM3-Omni), as rows around the audio
     beg_rows: std.ArrayList(f32) = .empty,
@@ -6152,7 +6153,7 @@ const StreamMoshi = struct {
     enc_state: ?*mod.clip.EncState = null,
 
     n_q: c_int = 0,
-    tok_text_start: llama.impl.llama_c.llama_token = token_null,
+    tok_text_start: llama.api.types.llama_token = token_null,
 
     codes_embd: std.ArrayList(f32) = .empty, // n_q rows per encoded frame, from frame codes_off
     codes_off: i64 = 0,
@@ -6348,7 +6349,7 @@ pub const AudioStream = struct {
         self.samples_per_tok = mod.models.moshi.n_samples_per_frame;
 
         const name = "<|text_start|>";
-        var toks: [4]llama.impl.llama_c.llama_token = undefined;
+        var toks: [4]llama.api.types.llama_token = undefined;
         if (llama.api.vocab.llama_tokenize(self.ctx.vocab, name, name.len, &toks, toks.len, false, true) != 1) {
             mod.impl.logErr("%s: cannot find the %s token\n", .{ func, name });
             return false;
@@ -6422,7 +6423,7 @@ pub const AudioStream = struct {
     }
 
     /// Ports `step` (mtmd.cpp:6680 @1579b0254), a member of `mtmd_audio_stream_moshi`.
-    fn moshiStep(self: *AudioStream, last_token: llama.impl.llama_c.llama_token) mod.clip.Error!i32 {
+    fn moshiStep(self: *AudioStream, last_token: llama.api.types.llama_token) mod.clip.Error!i32 {
         const m = &self.model.moshi;
         const n_embd: usize = @intCast(self.n_embd);
         self.n_rows_done = self.n_rows;
@@ -6498,7 +6499,7 @@ pub const AudioStream = struct {
         m.n_right_pad = n_delay + 1 + 10;
         {
             const pad_str = "[STREAMING_PAD]";
-            var pad: [8]llama.impl.llama_c.llama_token = undefined;
+            var pad: [8]llama.api.types.llama_token = undefined;
             const n_pad = llama.api.vocab.llama_tokenize(vocab, pad_str, pad_str.len, &pad, pad.len, false, true);
             if (n_pad != 1) {
                 mod.impl.logErr("%s: cannot find the %s token\n", .{ func, @as([*:0]const u8, pad_str) });
@@ -6614,7 +6615,7 @@ pub const AudioStream = struct {
 
     /// Ports `mtmd_audio_stream_add_rows` (mtmd.cpp:5884 @1579b0254): out rows =
     /// audio embeddings + token embeddings.
-    fn voxtralAddRows(self: *AudioStream, tokens: [*]const llama.impl.llama_c.llama_token, n: usize) mod.clip.Error!bool {
+    fn voxtralAddRows(self: *AudioStream, tokens: [*]const llama.api.types.llama_token, n: usize) mod.clip.Error!bool {
         const m = &self.model.voxtral_rt;
         const n_embd: usize = @intCast(self.n_embd);
         try resizeZero(f32, &m.tok_embd, n * n_embd);
@@ -6630,7 +6631,7 @@ pub const AudioStream = struct {
     }
 
     /// Ports `step` (mtmd.cpp:5899 @1579b0254), a member of `mtmd_audio_stream_voxtral_rt`.
-    fn voxtralStep(self: *AudioStream, last_token_in: llama.impl.llama_c.llama_token) mod.clip.Error!i32 {
+    fn voxtralStep(self: *AudioStream, last_token_in: llama.api.types.llama_token) mod.clip.Error!i32 {
         const m = &self.model.voxtral_rt;
         var last_token = last_token_in;
         const force = self.pending_flush;
@@ -6668,8 +6669,8 @@ pub const AudioStream = struct {
     // ---- LFM3-Audio ----
 
     /// The `find_token` lambda of `mtmd_audio_stream_lfm3a::init`.
-    fn lfm3aFindToken(vocab: ?*const llama.impl.llama_c.struct_llama_vocab, piece: [:0]const u8) llama.impl.llama_c.llama_token {
-        var tok: [2]llama.impl.llama_c.llama_token = undefined;
+    fn lfm3aFindToken(vocab: ?*const llama.api.types.llama_vocab, piece: [:0]const u8) llama.api.types.llama_token {
+        var tok: [2]llama.api.types.llama_token = undefined;
         const n = llama.api.vocab.llama_tokenize(vocab, piece.ptr, @intCast(piece.len), &tok, 2, false, true);
         return if (n == 1) tok[0] else token_null;
     }
@@ -6682,7 +6683,7 @@ pub const AudioStream = struct {
         if (text.len == 0) return true;
         const ctx = self.ctx;
         const vocab = llama.api.model.llama_model_get_vocab(ctx.text_model);
-        const tokens = try std.heap.c_allocator.alloc(llama.impl.llama_c.llama_token, text.len + 4);
+        const tokens = try std.heap.c_allocator.alloc(llama.api.types.llama_token, text.len + 4);
         defer std.heap.c_allocator.free(tokens);
         @memset(tokens, 0);
         const n = llama.api.vocab.llama_tokenize(vocab, text.ptr, @intCast(text.len), tokens.ptr, @intCast(tokens.len), false, true);
@@ -6826,7 +6827,7 @@ pub const AudioStream = struct {
     }
 
     /// Ports `step` (mtmd.cpp:6084 @1579b0254), a member of `mtmd_audio_stream_lfm3a`.
-    fn lfm3aStep(self: *AudioStream, last_token: llama.impl.llama_c.llama_token) mod.clip.Error!i32 {
+    fn lfm3aStep(self: *AudioStream, last_token: llama.api.types.llama_token) mod.clip.Error!i32 {
         const m = &self.model.lfm3a;
         const flush = self.pending_flush;
         self.pending_flush = false;
@@ -6859,7 +6860,7 @@ pub const AudioStream = struct {
     }
 
     /// Ports `add_tokens` (mtmd.cpp:6120 @1579b0254), a member of `mtmd_audio_stream_lfm3a`.
-    fn lfm3aAddTokens(self: *AudioStream, tokens: [*]const llama.impl.llama_c.llama_token, n: usize) mod.clip.Error!bool {
+    fn lfm3aAddTokens(self: *AudioStream, tokens: [*]const llama.api.types.llama_token, n: usize) mod.clip.Error!bool {
         if (n == 0) return true;
         const m = &self.model.lfm3a;
         try resizeZero(f32, &m.tok_embd, n * @as(usize, @intCast(self.n_embd)));
@@ -6874,7 +6875,7 @@ pub const AudioStream = struct {
     /// Ports `step_live` (mtmd.cpp:6134 @1579b0254), a member of `mtmd_audio_stream_lfm3a`:
     /// `last_token` continues the text of the chunk, or <|text_end|> closes it
     /// and the next 12 rows go out (the rest at the end).
-    fn lfm3aStepLive(self: *AudioStream, last_token_in: llama.impl.llama_c.llama_token) mod.clip.Error!i32 {
+    fn lfm3aStepLive(self: *AudioStream, last_token_in: llama.api.types.llama_token) mod.clip.Error!i32 {
         const m = &self.model.lfm3a;
         var last_token = last_token_in;
         self.out.clearRetainingCapacity();
@@ -7097,7 +7098,7 @@ pub const AudioStream = struct {
             // next segment starts from a zero state
             m.seg_start = seg_end;
             self.n_frames = 0;
-            llama.impl.llama_c.ggml_backend_buffer_clear(m.enc_state.?.buf, 0);
+            ggml.backend.ggml_backend_buffer_clear(m.enc_state.?.buf, 0);
         }
 
         // rows carry no text, all of them go out at once and last_token is not used
@@ -7447,7 +7448,7 @@ pub fn mtmd_audio_stream_flush(s: *AudioStream, end: bool) callconv(.c) i32 {
 /// `last_token` is the token sampled from the previous row, `LLAMA_TOKEN_NULL`
 /// before the first sample. `> 0` rows ready, 0 more audio is needed, -1 end of
 /// stream, -2 error.
-pub fn mtmd_audio_stream_step(s: *AudioStream, last_token: llama.impl.llama_c.llama_token) callconv(.c) i32 {
+pub fn mtmd_audio_stream_step(s: *AudioStream, last_token: llama.api.types.llama_token) callconv(.c) i32 {
     s.ctx.compute_mutex.lock();
     defer s.ctx.compute_mutex.unlock();
     return (switch (s.model) {
@@ -7512,5 +7513,5 @@ test "decoder positions" {
     var t: ImageTokens = .{ .nx = 3, .ny = 2, .pos = .mrope };
     const p = mtmd_image_tokens_get_decoder_pos(&t, 10, 4);
     try std.testing.expectEqual(DecoderPos{ .t = 10, .x = 11, .y = 11, .z = 0 }, p);
-    try std.testing.expectEqual(@as(llama.impl.llama_c.llama_pos, 3), mtmd_image_tokens_get_n_pos(&t));
+    try std.testing.expectEqual(@as(llama.api.types.llama_pos, 3), mtmd_image_tokens_get_n_pos(&t));
 }
