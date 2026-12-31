@@ -22,7 +22,6 @@ pub const arg_options2 = @import("arg_options2.zig");
 pub const arg_options3 = @import("arg_options3.zig");
 pub const arg_options4 = @import("arg_options4.zig");
 pub const common = @import("common.zig");
-pub const cpu = @import("cpu.zig");
 pub const init = @import("init.zig");
 pub const sampling = @import("sampling.zig");
 pub const reasoning_budget = @import("reasoning_budget.zig");

@@ -25,7 +25,7 @@ LINT_FILES := $(filter-out $(LINT_EXCLUDE),build.zig $(shell find $(LINT_DIRS) -
 
 .DEFAULT_GOAL := build
 
-.PHONY: test distclean build cli llama.cpp graph-diff sched-diff ops-diff repack-diff sampler-diff host-arms-diff vk-toolchain vk-gen-diff vk-repro vk-builds vk-backend-diff vk-node-diff vk-ops-diff vk-push-layout vk-parity-cli blas-builds blas-diff blas-node-diff x86-quants-diff x86-repack-diff x86-ops-diff x86-node-diff x86-gates win-host-diffs libcxx-diff regex-diff json-diff schema-diff peg-diff chat-msg-diff chat-parse-diff spec-diff server-diff server-task-diff server-core-consumer http-diff unicode-diff vocab-diff arch-diff loader-diff batch-diff chat-diff jinja-diff context-diff moe-slru-diff arch-fixtures arch-model-diff mtp-diff gemma4-assistant-diff adapter-diff api-diff abi-check tuning-diff struct-layout metal-diff metal-ops-diff backend-ops parity-cli cnv-diff fit-diff tools-diff parity-port parity-port-cpu node-diff cuda-ops-diff cuda-node-diff cuda-backend-diff cuda-parity-cli cuda-require-linux port oneshot chat ref ref-chat web check-carried validate xcframework xcframework-check perf perf-cpu
+.PHONY: test distclean build cli llama.cpp graph-diff sched-diff ops-diff repack-diff sampler-diff host-arms-diff vk-toolchain vk-gen-diff vk-repro vk-builds vk-backend-diff vk-node-diff vk-ops-diff vk-push-layout vk-parity-cli blas-builds blas-diff blas-node-diff x86-quants-diff x86-repack-diff x86-ops-diff x86-node-diff x86-gates win-host-diffs libcxx-diff regex-diff json-diff schema-diff peg-diff chat-msg-diff chat-parse-diff spec-diff server-diff server-task-diff server-core-consumer http-diff unicode-diff vocab-diff arch-diff loader-diff batch-diff chat-diff jinja-diff context-diff moe-slru-diff arch-fixtures arch-model-diff mtp-diff gemma4-assistant-diff adapter-diff api-diff abi-check tuning-diff struct-layout metal-diff metal-ops-diff backend-ops parity-cli cnv-diff fit-diff tools-diff parity-port parity-port-cpu node-diff cuda-ops-diff cuda-node-diff cuda-backend-diff cuda-parity-cli cuda-require-linux port benchmark oneshot chat ref ref-chat web check-carried validate xcframework xcframework-check perf perf-cpu
 
 MODEL   ?= Qwen3.5-2B-Q4_K_M.gguf
 # `make oneshot` / `make chat` models: the zigtrain base and SFT models
@@ -122,6 +122,43 @@ port: buildcli
 	@printf '\n$$ %s -m %s -p %s -n %s --temp %s -s %s %s\n' "$(PORT_CLI)" "$(MODEL)" "'$(PROMPT)'" "$(NPRED)" "$(TEMP)" "$(SEED)" "$(ARGS)"
 	@$(PORT_CLI) -m "$(MODEL)" -p "$(PROMPT)" -n $(NPRED) --temp $(TEMP) -s $(SEED) -st $(ARGS)
 	@printf '\n'
+
+# One chat turn through our CLI, reporting the model, context, KV cache and
+# sampler it ran with, the time to first token and tokens/second: the rows and
+# definitions of `make benchmark` in llama.cpp.zmake, which runs stock
+# llama-cli, so the two compare line by line (cli/benchmark.zig). The report is
+# on stderr, the reply on stdout. No token limit, as there. MODEL, PROMPT,
+# NPRED, TEMP, SEED and ARGS override. On macOS the run goes through
+# testing/metrics/resources.c, which adds the peak memory, CPU and GPU use.
+RESOURCES := testing/metrics/build/resources
+ifeq ($(shell uname -s),Darwin)
+benchmark: METER = $(RESOURCES)
+benchmark: resources
+endif
+
+.PHONY: resources
+resources:
+	@mkdir -p $(dir $(RESOURCES))
+	@zig cc -O2 -std=c11 testing/metrics/resources.c -framework IOKit -framework CoreFoundation \
+	    -F "$$(xcrun --sdk macosx --show-sdk-path)/System/Library/Frameworks" -o $(RESOURCES)
+
+# Its own defaults, only where `?=` above supplied one: a target-specific
+# value would otherwise override the environment's.
+ifeq ($(origin NPRED),file)
+benchmark: NPRED = -1
+endif
+ifeq ($(origin PROMPT),file)
+BENCHMARK_PROMPT := Write the code to open a file and print the contents to the screen using Objective-C on macOS.
+else
+BENCHMARK_PROMPT := $(value PROMPT)
+endif
+
+# Through the environment, as typed: neither make nor the shell expands it.
+benchmark: export BENCHMARK_TEXT := $(value BENCHMARK_PROMPT)
+benchmark:
+	zig build cli --release=fast
+	@printf '\n$$ %s -m %s -p %s -n %s --temp %s -s %s --jinja -st --no-display-prompt %s\n' "$(PORT_CLI)" "$(MODEL)" "'$$BENCHMARK_TEXT'" "$(NPRED)" "$(TEMP)" "$(SEED)" "$(ARGS)"
+	@LLAMAZIG_BENCHMARK=1 $(METER) $(PORT_CLI) -m "$(MODEL)" -p "$$BENCHMARK_TEXT" -n $(NPRED) --temp $(TEMP) -s $(SEED) --jinja -st --no-display-prompt $(ARGS)
 
 # Run `make port` on the zigtrain base model; TRAIN_MODEL picks another.
 oneshot: MODEL = $(TRAIN_MODEL)

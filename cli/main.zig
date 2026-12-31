@@ -85,7 +85,8 @@ pub fn main(init: std.process.Init) !void {
                 try err.flush();
             }
             const trace = init.environ_map.get("LLAMAZIG_CNV_TRACE") != null;
-            run(init.gpa, init.io, &settings, .{ .kwargs = kwargs, .color = color, .trace = trace }, err, out) catch |e| {
+            const benchmark = init.environ_map.get("LLAMAZIG_BENCHMARK") != null;
+            run(init.gpa, init.io, &settings, .{ .kwargs = kwargs, .color = color, .trace = trace, .benchmark = benchmark }, err, out) catch |e| {
                 try err.print("error: {s}\n", .{describe(e)});
                 try err.flush();
                 std.process.exit(1);
@@ -104,6 +105,9 @@ const RunOptions = struct {
     /// layers `--fit` left, and each turn's cache report
     /// (`Session.turn_trace`), to `err`.
     trace: bool,
+    /// Whether `LLAMAZIG_BENCHMARK` is set (`make benchmark`), sending
+    /// `mod.benchmark`'s report to `err` in place of the timings line.
+    benchmark: bool,
 };
 
 /// Loads the model and generates.
@@ -130,7 +134,15 @@ fn run(
     // Quiet by default: libllama logs load progress at INFO, which upstream's
     // llama-cli hides unless asked. Ours does the same, so a completion is the
     // only thing on stdout and the output is usable in a pipeline.
-    llama.api.impl.llama_log_set(quietLog, null);
+    var report: ?mod.Benchmark = if (opts.benchmark) try mod.Benchmark.init(gpa) else null;
+    defer if (report) |*r| r.deinit();
+    if (report) |*r| {
+        llama.api.impl.llama_log_set(benchmarkLog, r);
+    } else {
+        llama.api.impl.llama_log_set(quietLog, null);
+    }
+    // The report dies with this frame, and the library may log after it.
+    defer llama.api.impl.llama_log_set(quietLog, null);
 
     llama.api.llama.llama_backend_init();
     defer llama.api.llama.llama_backend_free();
@@ -172,7 +184,11 @@ fn run(
         _ = try session.generate(prompt, out);
     }
 
-    if (settings.show_timings) try session.reportTimings(out);
+    if (report) |*r| {
+        try r.write(&session, err);
+    } else if (settings.show_timings) {
+        try session.reportTimings(out);
+    }
 }
 
 /// Loads the chat templates and the system prompt, as upstream's server does
@@ -309,7 +325,7 @@ fn readMaybeFile(
     path: []const u8,
 ) ![]u8 {
     if (literal.len > 0) return gpa.dupe(u8, literal);
-    if (path.len > 0) return std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(4 << 20));
+    if (path.len > 0) return std.Io.Dir.cwd().readFileAlloc(io, path, gpa, std.Io.Limit.limited(4 << 20));
     return gpa.alloc(u8, 0);
 }
 
@@ -336,7 +352,7 @@ fn resolveGrammar(gpa: std.mem.Allocator, io: std.Io, src: mod.args.GrammarSourc
     const text: []const u8 = switch (src) {
         .none => return "",
         .gbnf => |g| return g,
-        .gbnf_file, .schema_file => |path| std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(4 << 20)) catch |e| {
+        .gbnf_file, .schema_file => |path| std.Io.Dir.cwd().readFileAlloc(io, path, gpa, std.Io.Limit.limited(4 << 20)) catch |e| {
             if (e == error.OutOfMemory) return e;
             // the message of `read_file` (common/arg.cpp:44 @1579b0254), newline included
             try grammar_error.print(gpa, "error: failed to open file '{s}'\n", .{path});
@@ -374,6 +390,21 @@ fn quietLog(level: c_uint, text: [*c]const u8, user_data: ?*anyopaque) callconv(
     if (level == ggml.types.GGML_LOG_LEVEL_ERROR or level == ggml.types.GGML_LOG_LEVEL_WARN) {
         std.debug.print("{s}", .{std.mem.span(text)});
     }
+}
+
+/// `quietLog`, handing INFO lines to the benchmark report instead of
+/// dropping them, and WARN lines to both: libllama says at WARN that it
+/// turned flash attention off.
+///
+/// - `level`, `text`: As `quietLog`'s.
+/// - `user_data`: The `mod.Benchmark`.
+/// - Returns: Nothing. A line that does not fit in memory is lost, and its row
+///   with it: a log callback cannot fail.
+fn benchmarkLog(level: c_uint, text: [*c]const u8, user_data: ?*anyopaque) callconv(.c) void {
+    quietLog(level, text, null);
+    if (level != ggml.types.GGML_LOG_LEVEL_INFO and level != ggml.types.GGML_LOG_LEVEL_WARN) return;
+    const report: *mod.Benchmark = @ptrCast(@alignCast(user_data.?));
+    report.add(std.mem.span(text)) catch {};
 }
 
 /// Turns an error into the sentence a user should read.

@@ -44,6 +44,9 @@ The v1.1.1 sync ran on the Mac; its CUDA, Vulkan and Windows gates ran before th
   - **Windows: clear.** DESKTOP-BR7J5S9: `x86-gates`, `win-host-diffs`, `json-diff`; LAPTOP-7VRPJ0S9: `arm-win-gates`, `arm-win-host-diffs` at `generic` and `oryon_1`; `llama-cli.exe` and the tools build for both and start there.
   - **GB10: clear**, on the default CUDA build: every CUDA and Vulkan gate (all four arms), the CUDA build from the carried kernels and headers, the Linux arm64 CPU set at `baseline` and `generic`, every model, libmtmd, chat, tools and server gate, `context-diff` and `arch-model-diff` with their GPU-only cases. `parity-port` built `-Dcuda=false`. The exceptions are listed under "Known not to reproduce against itself".
   - **Mac: clear.** Every Step 6 gate through `testing/build.zig`, the CPU set at all five CPUs, `check-fetchable` on the working tree.
+- **Vulkan host-allocation lock (v1.1.1+3): open.** `buffer.zig`'s `host_allocations_mutex` is a `stdlib.sync.Mutex`, not a pthread rwlock.
+  - **GB10:** `vk-backend-diff`, `vk-node-diff` and `vk-parity-cli`, built `-Dcuda=false`.
+  - **Windows:** a run of `llama-cli.exe` built `-Dvulkan` on a machine with a Vulkan driver. It links from the Mac for `x86_64-windows-gnu`, over an import library made from zmake's `vulkan-1.def`.
 - **JWHLPTOP: excluded** (no access). Carries every AVX-512 item since v0.4.0, now including `ggml_vec_dot_f16_f32` and Q2_0's AVX512-VBMI/VNNI arms.
 
 ### Known not to reproduce against itself

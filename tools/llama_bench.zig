@@ -462,7 +462,7 @@ const Defaults = struct {
 
     fn init(a: std.mem.Allocator) !Defaults {
         const n_threads = try a.alloc(c_int, 1);
-        n_threads[0] = tools_common.cpu.numMath();
+        n_threads[0] = stdlib.cpu.numMath();
         const ts = try a.alloc(f32, llama.api.llama.llama_max_devices());
         @memset(ts, 0);
         const tss = try a.alloc([]const f32, 1);

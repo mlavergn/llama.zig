@@ -452,7 +452,7 @@ pub fn postprocessCpuParams(cpuparams: *mod.params.CpuParams, role_model: ?*cons
         if (role_model) |r| {
             cpuparams.* = r.*;
         } else {
-            cpuparams.n_threads = mod.cpu.numMath();
+            cpuparams.n_threads = stdlib.cpu.numMath();
         }
     }
 

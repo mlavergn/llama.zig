@@ -372,7 +372,9 @@ fn vulkanOptions(b: *std.Build) ?llamacpp.Vulkan {
     if (!enabled) return null;
 
     const tools = b.root.joinString(b.allocator, ".tools/vulkan") catch @panic("OOM");
-    const have_tools = if (std.Io.Dir.accessAbsolute(b.graph.io, b.pathJoin(&.{ tools, "bin", "glslc" }), .{})) true else |_| false;
+    // Probed through the build root's own handle: as a dependency the root is
+    // relative to the consumer's build, which `accessAbsolute` asserts against.
+    const have_tools = if (b.root.access(b.graph.io, ".tools/vulkan/bin/glslc", .{})) true else |_| false;
     const glslc = glslc_opt orelse if (have_tools)
         b.pathJoin(&.{ tools, "bin", "glslc" })
     else

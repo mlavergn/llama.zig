@@ -31,7 +31,7 @@ Exactly four markdown files. Never add another.
 | `src/llama/` | libllama. `api/` holds every `llama.h` function (unexported); `lib.zig` exports them (with `exports.zig`) only as the compilation root or under test, so harnesses import `module.zig` |
 | `src/mtmd/` | libmtmd; same wiring (`lib.zig`, `exports.zig`) |
 | `stdlib/` | The platform layer every module shares: locks (`sync/`), standard streams, files, the file system and paths, clocks, the environment, `errno`, C number parsing and `GGML_PAD`, strings, libm (`libm.zig`), every C library function still called (`libc.zig`, the ledger), the Objective-C runtime and Block ABI (`objc.zig`), the libc++ reproductions (`libcxx.zig`), CPU count, tty, subprocesses. Its own module (`build/llamacpp.zig`'s `stdlibModule`) |
-| `cli/` | `llama-cli`: `args.zig`, `fit.zig`, `session.zig`, `conversation.zig`, `common_chat/`, `json/`, `peg/` |
+| `cli/` | `llama-cli`: `args.zig`, `fit.zig`, `session.zig`, `conversation.zig`, `benchmark.zig` and `turn_stats.zig` (`LLAMAZIG_BENCHMARK`'s report), `common_chat/`, `json/`, `peg/` |
 | `tools/` | `llama-server` (`tools/server/`), the ten tools, `llama-tts`, `llama-mtmd-cli`, shared `tools/common/` |
 | `testing/` | **Everything that exists only to port or to check the port**; nothing under it ships |
 | `testing/harness/` | Gate drivers and reference-side code (`*_ref.cpp` wrap upstream's C++ in a C ABI) |
@@ -107,7 +107,7 @@ Exactly four markdown files. Never add another.
 
 - **Metal:** all host C++ and Objective-C is Zig (`src/ggml/metal/`; `device.zig` and `context.zig` send messages through `stdlib/objc.zig`, blocks as `_f` dispatch calls or Block-ABI literals). Kernels embedded as flattened MSL (`build/metal_embed.zig`), compiled by the driver; never `xcrun metal`. `impl_c.zig`'s constants and `kargs.zig` (generated, `testing/scripts/gen-kargs`) are checked by `make struct-layout`. `tuning.zig` exports C++-mangled names via `@export` (take them from `nm`).
 - **CUDA**: 278 files; unmodified `.cu` compiled to embedded fatbins loaded with `cuLibraryLoadData`, each kernel named by its demangled template spelling from a generated table, every launch's argument sizes checked against `cuKernelGetParamInfo` in every build mode, CUB behind `cub_shim.cu`; launches go through `cuLaunchKernelEx` from `src/ggml/cuda/`. Env flags `GGML_CUDA_ENABLE_UNIFIED_MEMORY`, `_NO_PINNED`, `_REGISTER_HOST` are `atoi != 0`. A CUDA build's own executables link the host's `libstdc++.so` for `nvcc`'s objects; a gate's never does (`moduleArgs` and the references' ggml leave it out, Zig's libc++ supplying `cub_shim.o`): on the line it wins `__gxx_personality_v0` and every throw in upstream's code aborts. Every GB10 gate runs on the default CUDA build.
-- **Vulkan**: host in `src/ggml/vulkan/`; the carried GLSL is compiled by the SDK's `glslc` through `build/vulkan_shaders_gen.zig` (the port of `vulkan-shaders-gen.cpp`, held to it by `vk-gen-diff`), once per build graph and embedded (`build/vulkan_shaders.zig`): the gates share one generation, since `glslc -O` is not reproducible on `tri_f16`. No C++ compiles on a `-Dvulkan` path. Four GB10 arms: coopmat2, KHR coopmat, none, none without integer dot. Vulkan gates build `-Dcuda=false`.
+- **Vulkan**: host in `src/ggml/vulkan/`; the carried GLSL is compiled by the SDK's `glslc` through `build/vulkan_shaders_gen.zig` (the port of `vulkan-shaders-gen.cpp`, held to it by `vk-gen-diff`), once per build graph and embedded (`build/vulkan_shaders.zig`): the gates share one generation, since `glslc -O` is not reproducible on `tri_f16`. No C++ compiles on a `-Dvulkan` path. It builds for Windows too: the loader links as `vulkan-1`, and `vulkanOptions` probes `.tools/vulkan` through the build root's handle, so `-Dvulkan` configures when llama.zig is a dependency (`accessAbsolute` asserted on its relative root). Four GB10 arms: coopmat2, KHR coopmat, none, none without integer dot. Vulkan gates build `-Dcuda=false`.
 - **`supports_op`** on CUDA and Vulkan is the C's predicate alone. `-D<backend>-port=false` builds upstream's host layer for the gates.
 
 ## Gates
@@ -242,6 +242,7 @@ testing/scripts/sync-build test-port   # ggml's unit tests and goldens (also tes
 make validate             # fast consistency check
 make port / make ref      # same loop, port vs stock C; must match (MODEL PROMPT NPRED TEMP SEED=42 ARGS)
 make zmake                # build the reference through llama.cpp.zmake
+make benchmark            # one chat turn's parameters, TTFT, tok/s, resources; rows match zmake's `make benchmark`
 ```
 
 - **Gates build through `testing/scripts/sync-build`**, never the root's `zig build`: it is `zig build --build-file testing/build.zig` sharing the root's `.zig-cache` and `zig-out`, and has every root step too. A new reference or gate build goes under `testing/build/`, through the root's builder (`dep.builder`) so its paths are the repository's.
@@ -254,11 +255,13 @@ make zmake                # build the reference through llama.cpp.zmake
 
 ## Code conventions
 
+- **`../styleguide/ZIGSTYLE.md` governs code that is not a port** (new files in `cli/`, `tools/`, `stdlib/`, `build/`, `testing/`; `cli/benchmark.zig` is the model): one struct per file named for it, `const Self = @This();` first, helpers inside the struct, qualified calls (`Self.row(...)`, `std.heap.ArenaAllocator.init(...)`, never `.init(...)`), a scoped logger (`.llamazig_<file>`), `std.mem.find*` over the deprecated `indexOf*`.
+- **Where this file and the guide differ, this file wins**: ported code keeps upstream's names, free functions and file layout; same-directory siblings import by name; library code (`src/`, `stdlib/`) has no `std.log`. Older files are not converted wholesale.
 - **Barrels.** Each directory's `module.zig` re-exports its files (`pub const x = @import("x.zig")`) and forces nothing. A file outside a directory reaches it only through that directory's barrel (`const quants = @import("../../quants/module.zig"); quants.blocks.X`); a parent's file through the parent's barrel (`const mtmd = @import("../module.zig"); mtmd.clip.x()`). Same-directory siblings import each other by name; a file importing its own barrel names it `mod`. `src/root.zig` is docs-only.
 - **No file-scope member aliases** (`const libc = @import("stdlib").libc;`, `const Vocab = mod.Vocab;`, `const c = impl.c;`): write the full path at the use (`stdlib.libc.write(...)`). Values in a function may be named.
 - **The C API is the library's, not the consumers'.** Ported code declares `pub fn … callconv(.c)`, never `export fn`; each library's `lib.zig` (`src/ggml/lib.zig`, `src/llama/lib.zig`, `src/mtmd/lib.zig`) is the one place those become C symbols, and the library's barrel forces it only when that library is the compilation root or under test. `tools/server/core.zig` is `llama-server-core`'s own C-FFI root. No other `comptime {}` keeps code alive: static layout checks only. `cli/`, `tools/` and the server call the Zig API (`llama.api.llama_decode(...)`). Harnesses call upstream by C name.
 - Allocator first, owner frees; `init(allocator, ...)` stores it.
 - `init` returns an error union even when it cannot fail.
-- Public functions: doc comment with `Parameters:` and `Return:` (what it borrows, how long). Struct `///` says why it exists.
+- Public functions: doc comment with a bullet per parameter and `- Returns:` (what it borrows, how long), as the guide has it; older files say `Parameters:` and `Return:`. Struct `///` says why it exists.
 - Tests at the bottom under `// ---` / `// Unit Tests`, starting `test { std.testing.refAllDecls(...) }`. `std.testing.allocator` is the leak check.
 - Executables stay thin: `main.zig` unpacks `std.process.Init` and delegates.

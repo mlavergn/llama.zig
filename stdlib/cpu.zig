@@ -9,12 +9,12 @@
 //! path upstream's own `#if` takes: `hardware_concurrency` halved.
 
 const std = @import("std");
-const stdlib = @import("stdlib");
+const mod = @import("module.zig");
 const builtin = @import("builtin");
 
-// `std.c` declares no `fgets`.
-
 /// Ports `common_cpu_get_num_physical_cores` (common/common.cpp:82 @1579b0254).
+///
+/// - Returns: The physical cores; on Apple silicon the performance ones.
 pub fn numPhysicalCores() i32 {
     if (comptime builtin.os.tag == .linux) {
         // enumerate the set of thread siblings, num entries is num cores
@@ -26,15 +26,15 @@ pub fn numPhysicalCores() i32 {
         while (cpu < std.math.maxInt(u32)) : (cpu += 1) {
             var path_buf: [96]u8 = undefined;
             const path = std.fmt.bufPrintSentinel(&path_buf, "/sys/devices/system/cpu/cpu{d}/topology/thread_siblings", .{cpu}, 0) catch break;
-            const std_io = stdlib.file.defaultIo();
-            const f = stdlib.file.openIn(std_io, path) catch break; // no more cpus
+            const std_io = mod.file.defaultIo();
+            const f = mod.file.openIn(std_io, path) catch break; // no more cpus
             defer f.close(std_io);
             // `std::getline`'s first line, as `fgets` into 256 bytes reads it
             var line: [255]u8 = undefined;
             const n = f.readPositionalAll(std_io, &line, 0) catch continue;
             if (n == 0) continue;
             var s: []u8 = line[0..n];
-            if (std.mem.indexOfScalar(u8, s, '\n')) |k| s = s[0..k];
+            if (std.mem.findScalar(u8, s, '\n')) |k| s = s[0..k];
             var dup = false;
             for (seen[0..n_seen]) |x| {
                 if (std.mem.eql(u8, x, s)) dup = true;
@@ -53,7 +53,7 @@ pub fn numPhysicalCores() i32 {
         if (std.c.sysctlbyname("hw.perflevel0.physicalcpu", &num_physical_cores, &len, null, 0) == 0) return num_physical_cores;
         if (std.c.sysctlbyname("hw.physicalcpu", &num_physical_cores, &len, null, 0) == 0) return num_physical_cores;
     }
-    const n_threads = stdlib.thread.hardwareConcurrency();
+    const n_threads = mod.thread.hardwareConcurrency();
     return @intCast(if (n_threads > 0) (if (n_threads <= 4) n_threads else n_threads / 2) else 4);
 }
 
@@ -91,7 +91,7 @@ const CpuSet = [128]u8;
 fn pinCpu(cpu: usize) c_int {
     var mask: CpuSet = @splat(0);
     mask[cpu / 8] |= @as(u8, 1) << @intCast(cpu % 8);
-    return stdlib.thread.setAffinity(@sizeOf(CpuSet), &mask);
+    return mod.thread.setAffinity(@sizeOf(CpuSet), &mask);
 }
 
 /// Ports `cpu_count_math_cpus` (common/common.cpp:186 @1579b0254).
@@ -110,15 +110,17 @@ fn countMathCpus(n_cpu: usize) i32 {
 /// Ports `common_cpu_get_num_math` (common/common.cpp:206 @1579b0254): the CPUs
 /// useful for math. Its `__riscv` and `__powerpc__` arms are not ported: the
 /// port builds for neither.
+///
+/// - Returns: The thread count, at least 1.
 pub fn numMath() i32 {
     if (comptime builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux and builtin.abi != .android) {
-        const n_cpu = stdlib.thread.hardwareConcurrency();
+        const n_cpu = mod.thread.hardwareConcurrency();
         if (n_cpu < 1) return numPhysicalCores();
         if (isHybridCpu()) {
             var affinity: CpuSet = undefined;
-            if (stdlib.thread.getAffinity(@sizeOf(CpuSet), &affinity) == 0) {
+            if (mod.thread.getAffinity(@sizeOf(CpuSet), &affinity) == 0) {
                 const result = countMathCpus(n_cpu);
-                _ = stdlib.thread.setAffinity(@sizeOf(CpuSet), &affinity);
+                _ = mod.thread.setAffinity(@sizeOf(CpuSet), &affinity);
                 if (result > 0) return result;
             }
         }
@@ -131,4 +133,10 @@ pub fn numMath() i32 {
 
 test {
     std.testing.refAllDecls(@This());
+}
+
+test "the default is between one thread and every CPU" {
+    const n = numMath();
+    try std.testing.expect(n >= 1);
+    try std.testing.expect(n <= @max(4, mod.thread.hardwareConcurrency()));
 }

@@ -11,6 +11,16 @@ The detail behind any line is in that commit's diff and message.
 
 ---
 
+## 1.1.1+3 -- 2026-12-30 -- upstream v1.1.1 (`1579b0254`, `b12977`)
+
+- **Changed:**
+  - `make benchmark` (`LLAMAZIG_BENCHMARK`): one chat turn's model, context, KV cache and sampler, TTFT and tokens/second, row for row as zmake's over stock; on macOS `testing/metrics/resources.c` adds peak memory, CPU and GPU
+  - `-Dvulkan` builds for Windows (`vulkan-1`) and configures when llama.zig is a dependency
+  - the unused `zigbuildx` dependency is gone: a consumer fetched it for nothing
+- **Found:**
+  - `llama-cli` left libllama's 4 threads standing; it now takes upstream's default (`stdlib.cpu.numMath`), and `-t 0` is every CPU (`make benchmark`)
+  - the chat parsers were fed text without its tokens, so a `</think>` matched by id was never seen and the answer read as reasoning; `cnv-diff`'s reference had the same hole (`make benchmark`)
+
 ## 1.1.1+2 -- 2026-12-18 -- upstream v1.1.1 (`1579b0254`, `b12977`)
 
 The self-contained build: the port builds from its own tree and is fetchable by URL; the sync has its own build.

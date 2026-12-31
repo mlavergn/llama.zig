@@ -29,10 +29,11 @@ What is not Zig: `src/ggml/varargs.c` (ggml's variadic entry points on aarch64 L
 | iOS, tvOS, visionOS (devices and simulators) | Through `llama.xcframework`, minimum OS 26.0 |
 | Linux arm64 | CPU; CUDA (`-Dcuda`, when `nvcc` is found); Vulkan (`-Dvulkan`) |
 | Linux x86_64, Windows x86_64 (`x86_64-windows-gnu`) | CPU at `x86_64_v3` (AVX2) or `x86_64_v4`/`tigerlake` (AVX-512). No `llama-server` on Windows |
+| Windows x86_64, arm64 | Vulkan (`-Dvulkan`), linking the loader's `vulkan-1` import library from `-Dvulkan-lib` (the Vulkan SDK's `Lib`) |
 
 - **Zig 0.17.0**; `zig build` alone builds everything. No CMake.
 - **No library dependencies.** `llama-cli` and `llama-server` use one: [`zigjinja`](https://github.com/mlavergn/zigjinja), for chat templates.
-- System libraries: macOS Foundation, Metal, MetalKit, Accelerate; Linux libc, plus the CUDA runtime, cuBLAS and driver, or the Vulkan loader, when those backends are built.
+- System libraries: macOS Foundation, Metal, MetalKit, Accelerate; Linux libc, plus the CUDA runtime, cuBLAS and driver, or the Vulkan loader (`vulkan-1` on Windows), when those backends are built.
 
 ## Build and run
 
@@ -44,6 +45,8 @@ make port PROMPT="def fibonacci(n):" TEMP=0
 ```
 
 `make port` and `make ref` run the same completion loop over the port and over stock upstream; their output is identical. Both take `MODEL`, `PROMPT`, `NPRED`, `TEMP`, `SEED` (fixed at 42) and `ARGS`.
+
+`make benchmark` asks the default model one question through its chat template and reports, on stderr, the model, context, KV cache and sampler parameters, the time to first token and tokens/second, row for row as `make benchmark` in `llama.cpp.zmake` does for stock `llama-cli`. It takes the same variables; `NPRED` defaults to no limit. On macOS it adds the peak memory, CPU and GPU use, measured from outside by the same program on both sides (`testing/metrics/resources.c`). `LLAMAZIG_BENCHMARK=1` gives the same report on any `llama-cli` run.
 
 ## As a Zig dependency
 
@@ -69,7 +72,7 @@ Generates from `-p` and exits, or under `-cnv` holds a conversation on stdin. Fl
 | `-fit`, `--fit on\|off` | `on` | Fit unset parameters to free memory |
 | `-fitt`, `--fit-target MiB,...` | `1024` | Memory left free per device |
 | `-fitc`, `--fit-ctx N` | `4096` | Least context `--fit` shrinks to |
-| `-t`, `--threads N` | `0` | `0` = libllama's choice |
+| `-t`, `--threads N` | physical cores | CPU threads; the default leaves out efficiency cores on Apple silicon and hybrid x86 Linux; `0` = every CPU |
 | `-s`, `--seed N` | random | RNG seed |
 | `--temp`, `--temperature F` | `0.80` | `<= 0` is greedy |
 | `--top-k N` / `--top-p F` / `--min-p F` | `40` / `0.95` / `0.05` | |

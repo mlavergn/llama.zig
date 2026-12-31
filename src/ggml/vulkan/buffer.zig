@@ -412,9 +412,9 @@ pub const HostAllocation = struct {
 /// Ports `vk_instance_t`'s members `host_allocations` and
 /// `host_allocations_mutex` (ggml-vulkan-types.h:1462, 1463 @1579b0254), which
 /// live here rather than in `instance.zig`'s `Instance`. Every lock the C++ takes on the
-/// `std::shared_mutex` is a unique one, so a write lock stands for each.
+/// `std::shared_mutex` is a unique one, so a plain mutex stands for it.
 var host_allocations: std.ArrayList(HostAllocation) = .empty;
-var host_allocations_mutex: std.c.pthread_rwlock_t = .{};
+var host_allocations_mutex: stdlib.sync.Mutex = .{};
 
 /// Ports `ggml_vk_host_allocation_find` (ggml-vulkan-buffers.cpp:272 @1579b0254).
 /// The caller must hold `host_allocations_mutex`.
@@ -447,8 +447,8 @@ pub fn hostMalloc(size: usize) ?*anyopaque {
 
         const ptr = portableAlignedMalloc(alignment, alloc_size) orelse return null;
 
-        _ = std.c.pthread_rwlock_wrlock(&host_allocations_mutex);
-        defer _ = std.c.pthread_rwlock_unlock(&host_allocations_mutex);
+        host_allocations_mutex.lock();
+        defer host_allocations_mutex.unlock();
         host_allocations.append(std.heap.c_allocator, .{ .base = ptr, .size = alloc_size }) catch oom();
         return ptr;
     }
@@ -468,8 +468,8 @@ pub fn hostMalloc(size: usize) ?*anyopaque {
     var entry: HostAllocation = .{ .base = buf.?.ptr, .size = size };
     entry.views[dev0.idx] = buf;
 
-    _ = std.c.pthread_rwlock_wrlock(&host_allocations_mutex);
-    defer _ = std.c.pthread_rwlock_unlock(&host_allocations_mutex);
+    host_allocations_mutex.lock();
+    defer host_allocations_mutex.unlock();
     host_allocations.append(std.heap.c_allocator, entry) catch oom();
     return entry.base;
 }
@@ -480,8 +480,8 @@ pub fn hostFree(ptr: ?*anyopaque) void {
     logMemory("ggml_vk_host_free(%p)", .{ptr});
 
     var entry: HostAllocation = blk: {
-        _ = std.c.pthread_rwlock_wrlock(&host_allocations_mutex);
-        defer _ = std.c.pthread_rwlock_unlock(&host_allocations_mutex);
+        host_allocations_mutex.lock();
+        defer host_allocations_mutex.unlock();
         const index = hostAllocationFind(ptr) orelse {
             ggml.impl.fprintfStderr("WARNING: failed to free pinned memory: memory not in map\n", .{});
             return;
@@ -504,8 +504,8 @@ pub fn hostFree(ptr: ?*anyopaque) void {
 pub fn hostGet(device: *ggml.vulkan.device.Device, ptr: ?*const anyopaque, buf_offset: *usize) ?*Buffer {
     buf_offset.* = 0;
 
-    _ = std.c.pthread_rwlock_wrlock(&host_allocations_mutex);
-    defer _ = std.c.pthread_rwlock_unlock(&host_allocations_mutex);
+    host_allocations_mutex.lock();
+    defer host_allocations_mutex.unlock();
 
     const index = hostAllocationFind(ptr) orelse return null;
     const entry = &host_allocations.items[index];

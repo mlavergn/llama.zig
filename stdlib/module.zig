@@ -6,7 +6,8 @@
 //!
 //! **Not a port**, except where a file says so: `subproc.zig` ports
 //! upstream's `common_subproc` and the vendored `subprocess.h` under it,
-//! the one process layer upstream has. It is its own module because those
+//! the one process layer upstream has, and `cpu.zig` the default thread
+//! count from `common.cpp`. It is its own module because those
 //! are separate modules,
 //! and a Zig module cannot import a file outside its own directory. Every
 //! component takes the same instance, so a lock or a stream buffer is one
@@ -41,6 +42,7 @@ pub const libc = @import("libc.zig");
 /// Darwin only: the Objective-C runtime is libobjc's.
 pub const objc = if (@import("builtin").os.tag.isDarwin()) @import("objc.zig") else struct {};
 pub const thread = @import("thread.zig");
+pub const cpu = @import("cpu.zig");
 pub const tty = @import("tty.zig");
 pub const subproc = @import("subproc.zig");
 

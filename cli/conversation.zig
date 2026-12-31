@@ -319,7 +319,7 @@ pub const Reply = struct {
         return .{ .ctx = self, .text = onText };
     }
 
-    fn onText(ctx: *anyopaque, text: []const u8) anyerror!bool {
+    fn onText(ctx: *anyopaque, text: *const common_chat.input.Input) anyerror!bool {
         const self: *Reply = @ptrCast(@alignCast(ctx));
         return self.update(text, true);
     }
@@ -327,7 +327,8 @@ pub const Reply = struct {
     /// The final, whole parse.
     pub fn finish(self: *Reply) !bool {
         if (self.failed) return false;
-        return self.update("", false);
+        const none = common_chat.input.Input.init(self.gpa);
+        return self.update(&none, false);
     }
 
     /// Ports `task_result_state`'s `update_chat_msg`
@@ -337,15 +338,14 @@ pub const Reply = struct {
     /// nobody, as upstream's CLI reads neither. A parse that throws ends the
     /// stream with its error, as the server's stream does.
     ///
-    /// The server feeds each piece with the token that produced it; this
-    /// feeds the text alone. Nothing in the parser reads the tokens yet, so
-    /// the messages are the same.
+    /// Parameters:
+    /// - `added`: the new text, with the token that produced each piece.
+    ///   Parsers match special tokens by id: without them a `</think>` is
+    ///   never seen and the answer reads as reasoning.
     ///
     /// Return: false when the parse failed.
-    fn update(self: *Reply, text: []const u8, is_partial: bool) !bool {
-        var added = try common_chat.input.Input.fromText(self.gpa, text);
-        defer added.deinit();
-        const parsed = (if (is_partial) self.session.feed(&added) else self.session.finish(&added)) catch |e| {
+    fn update(self: *Reply, added: *const common_chat.input.Input, is_partial: bool) !bool {
+        const parsed = (if (is_partial) self.session.feed(added) else self.session.finish(added)) catch |e| {
             if (e == error.OutOfMemory) return e;
             return self.reject(e);
         };

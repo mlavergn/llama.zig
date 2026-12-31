@@ -70,8 +70,12 @@ pub const Args = struct {
     /// upstream's `-c` handler sets `fit_params_min_ctx` so
     /// (common/arg.cpp:1636 @1579b0254). The later of the two flags wins.
     fit_min_ctx: u32 = 4096,
-    /// `-t, --threads`. 0 lets llama.cpp pick.
-    n_threads: i32 = 0,
+    /// `-t, --threads`. Negative, the default, takes `stdlib.cpu.numMath()`,
+    /// as upstream's `postprocess_cpu_params` does (common/common.cpp:309
+    /// @1579b0254): the physical cores, without the efficiency ones on Apple
+    /// silicon and hybrid x86 Linux only. `parse` has already turned a given
+    /// value of 0 or less into every CPU.
+    n_threads: i32 = -1,
     /// `-s, --seed`. `LLAMA_DEFAULT_SEED` asks for a random one.
     seed: u32 = 0xFFFFFFFF,
     /// `--temp, --temperature`. <= 0 samples greedily.
@@ -364,7 +368,7 @@ const specs = [_]Spec{
     .{ .names = &.{ "-fit", "--fit" }, .value = "on|off", .help = "fit unset context and layers to free memory (default: on)" },
     .{ .names = &.{ "-fitt", "--fit-target" }, .value = "MiB0,MiB1,...", .help = "memory --fit leaves free per device (default: 1024)" },
     .{ .names = &.{ "-fitc", "--fit-ctx" }, .value = "N", .help = "least context --fit shrinks to (default: 4096)" },
-    .{ .names = &.{ "-t", "--threads" }, .value = "N", .help = "threads to use" },
+    .{ .names = &.{ "-t", "--threads" }, .value = "N", .help = "threads to use (default: the physical cores, less any efficiency cores on Apple silicon and x86 Linux; 0 = every CPU)" },
     .{ .names = &.{ "-s", "--seed" }, .value = "N", .help = "RNG seed" },
     .{ .names = &.{ "--temp", "--temperature" }, .value = "F", .help = "temperature (<= 0 = greedy)" },
     .{ .names = &.{"--top-k"}, .value = "N", .help = "top-k sampling" },
@@ -524,6 +528,9 @@ pub fn parse(argv: []const []const u8, w: *std.Io.Writer) !Result {
             args.n_gpu_layers = parseI32(value(argv, &i) orelse return missing(a)) catch return bad(a);
         } else if (eq(a, &.{ "-t", "--threads" })) {
             args.n_threads = parseI32(value(argv, &i) orelse return missing(a)) catch return bad(a);
+            // `hardware_concurrency` (common/arg.cpp:1513 @1579b0254), as
+            // upstream's handler of the flag
+            if (args.n_threads <= 0) args.n_threads = @intCast(stdlib.thread.hardwareConcurrency());
         } else if (eq(a, &.{ "-s", "--seed" })) {
             const v = value(argv, &i) orelse return missing(a);
             args.seed = std.fmt.parseInt(u32, v, 10) catch return bad(v);
@@ -1149,4 +1156,15 @@ test "the kwarg flags are kept in command-line order" {
     try std.testing.expectEqualStrings("{\"a\":1}", ops[0].object);
     try std.testing.expectEqualStrings("high", ops[1].effort);
     try std.testing.expectEqualStrings("false", ops[2].set.value);
+}
+
+test "threads default to the session's choice, and 0 means every CPU" {
+    const none = try parseForTest(&.{ "llamazig", "-m", "m.gguf" });
+    try std.testing.expectEqual(@as(i32, -1), none.ok.n_threads);
+    const three = try parseForTest(&.{ "llamazig", "-m", "m.gguf", "-t", "3" });
+    try std.testing.expectEqual(@as(i32, 3), three.ok.n_threads);
+    for ([_][:0]const u8{ "0", "-1" }) |v| {
+        const all = try parseForTest(&.{ "llamazig", "-m", "m.gguf", "--threads", v });
+        try std.testing.expectEqual(@as(i32, @intCast(stdlib.thread.hardwareConcurrency())), all.ok.n_threads);
+    }
 }

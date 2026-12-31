@@ -42,7 +42,8 @@
 //! - **Warmup** (unless `--no-warmup`): a throwaway decode, a memory clear,
 //!   `llama_perf_context_reset`.
 //! - **Timings** (unless `--no-show-timings`): one stdout line,
-//!   `[ Prompt: <N> t/s | Generation: <N> t/s ]`.
+//!   `[ Prompt: <N> t/s | Generation: <N> t/s ]`. Under
+//!   `LLAMAZIG_BENCHMARK` a report on stderr replaces it (`main.zig`).
 //!
 //! # Lifetimes
 //!
@@ -55,6 +56,7 @@ const mod = @import("module.zig");
 const llama = @import("llama");
 const cli_fit = @import("cli_fit");
 const ggml = @import("ggml");
+const stdlib = @import("stdlib");
 
 /// Failures that are worth telling apart from each other.
 ///
@@ -127,11 +129,12 @@ pub const TurnGrammar = union(enum) {
 };
 
 /// Where a chat turn's reply goes, a piece at a time: text the server would
-/// have sent, after its stop-string and UTF-8 hold-back.
+/// have sent, after its stop-string and UTF-8 hold-back, with the token each
+/// piece came from: the chat parsers match special tokens by id.
 pub const Sink = struct {
     ctx: *anyopaque,
     /// Takes the text sent since the last call; false stops generating.
-    text: *const fn (ctx: *anyopaque, text: []const u8) anyerror!bool,
+    text: *const fn (ctx: *anyopaque, text: *const mod.common_chat.input.Input) anyerror!bool,
 };
 
 /// A loaded model and everything needed to generate from it.
@@ -181,6 +184,8 @@ pub const Session = struct {
     /// conversation that keeps its prefix from one that silently re-decodes
     /// everything.
     turn_trace: ?*std.Io.Writer = null,
+    /// The most recent generation's timings.
+    stats: mod.TurnStats = .{},
     /// The `n_gpu_layers` the model was loaded with, after `--fit`: what
     /// `main.zig` reports under `LLAMAZIG_CNV_TRACE` beside the context size,
     /// so `testing/scripts/cnv-diff` sees what the fit decided reach libllama.
@@ -258,10 +263,11 @@ pub const Session = struct {
         // -- measured on the UNO Q, 15,616 tokens against upstream's 18,176.
         ctx_params.n_outputs_max = 1;
         ctx_params.n_outputs_max_per_seq = 1;
-        if (settings.n_threads > 0) {
-            ctx_params.n_threads = settings.n_threads;
-            ctx_params.n_threads_batch = settings.n_threads;
-        }
+        // libllama's own default is 4 whatever the machine; upstream's
+        // `llama-cli` never leaves it standing.
+        const n_threads = if (settings.n_threads < 0) stdlib.cpu.numMath() else settings.n_threads;
+        ctx_params.n_threads = n_threads;
+        ctx_params.n_threads_batch = n_threads;
         // `llama_context_default_params` sets `no_perf = true`, so the
         // counters `timings()` reads are not collected unless this is turned
         // off. Upstream splits collection (`--perf`) from display
@@ -577,6 +583,8 @@ pub const Session = struct {
             try w.flush();
         }
 
+        self.stats = .{ .n_prompt = tokens.len, .t_start = stdlib.clock.steadyUs() };
+
         // `llama_batch_get_one` borrows rather than copies, and the batch built
         // at the end of one iteration is not read until the decode at the top
         // of the next -- so the sampled token must outlive the loop body.
@@ -590,6 +598,7 @@ pub const Session = struct {
             if (llama.api.context.llama_decode(self.ctx, batch) != 0) return Error.DecodeFailed;
 
             id = try self.sampleNext(null, self.grammar);
+            self.stats.sampled(stdlib.clock.steadyUs());
             if (!self.settings.ignore_eos and llama.api.vocab.llama_vocab_is_eog(self.vocab, id)) {
                 self.last_stop = .eog;
                 break;
@@ -662,6 +671,7 @@ pub const Session = struct {
         const n_ctx = llama.api.context.llama_n_ctx(self.ctx);
         if (tokens.len >= n_ctx) return Error.PromptTooLong;
 
+        self.stats = .{ .t_start = stdlib.clock.steadyUs() };
         var keep: usize = 0;
         while (keep < tokens.len and keep < self.decoded.items.len and
             tokens[keep] == self.decoded.items[keep]) : (keep += 1)
@@ -683,14 +693,16 @@ pub const Session = struct {
         }
 
         const suffix = tokens[self.decoded.items.len..];
+        self.stats.n_prompt = suffix.len;
         if (self.turn_trace) |t| {
             try t.print("[turn: kept {d}, decoding {d}]\n", .{ self.decoded.items.len, suffix.len });
             try t.flush();
         }
         try self.decoded.appendSlice(self.allocator, suffix);
 
-        var text: std.ArrayList(u8) = .empty;
-        defer text.deinit(self.allocator);
+        // `slot.generated`
+        var generated_text = mod.common_chat.input.Input.init(self.allocator);
+        defer generated_text.deinit();
         var n_sent: usize = 0;
 
         var id: llama.api.types.llama_token = undefined;
@@ -702,6 +714,7 @@ pub const Session = struct {
             if (llama.api.context.llama_decode(self.ctx, batch) != 0) return Error.DecodeFailed;
 
             id = try self.sampleNext(opts.rbudget, grmr);
+            self.stats.sampled(stdlib.clock.steadyUs());
             if (!self.settings.ignore_eos and llama.api.vocab.llama_vocab_is_eog(self.vocab, id)) {
                 self.last_stop = .eog;
                 break;
@@ -712,24 +725,25 @@ pub const Session = struct {
             var piece: [256]u8 = undefined;
             const n = llama.api.vocab.llama_token_to_piece(self.vocab, id, &piece, piece.len, 0, special);
             const token_str = piece[0..@intCast(@max(n, 0))];
-            try text.appendSlice(self.allocator, token_str);
+            try generated_text.append(token_str, id);
 
             var stopped = false;
             // Nothing is sent while the text ends inside a character.
-            if (validUtf8Len(text.items) == text.items.len) {
-                const pos = @min(n_sent, text.items.len);
-                const str_test = text.items[pos..];
+            if (validUtf8Len(generated_text.text.items) == generated_text.size()) {
+                const pos = @min(n_sent, generated_text.size());
+                const str_test = generated_text.text.items[pos..];
                 var send = true;
                 if (findStop(opts.stops, str_test, token_str.len, true)) |stop_pos| {
-                    text.shrinkRetainingCapacity(pos + stop_pos);
+                    generated_text.truncate(pos + stop_pos);
                     stopped = true;
                 } else if (findStop(opts.stops, str_test, token_str.len, false) != null) {
                     send = false;
                 }
-                if (send and text.items.len > n_sent) {
-                    const fresh = text.items[n_sent..];
-                    n_sent = text.items.len;
-                    if (!try sink.text(sink.ctx, fresh)) {
+                if (send and generated_text.size() > n_sent) {
+                    var fresh = try generated_text.substr(self.allocator, n_sent, mod.common_chat.util.npos);
+                    defer fresh.deinit();
+                    n_sent = generated_text.size();
+                    if (!try sink.text(sink.ctx, &fresh)) {
                         self.last_stop = .rejected;
                         break;
                     }
@@ -1019,4 +1033,11 @@ fn buildSampler(settings: mod.args.Args, vocab: *const llama.api.types.llama_voc
     llama.sampler.chain.llama_sampler_chain_add(chain, if (greedy) llama.sampler.basic.llama_sampler_init_greedy() else llama.sampler.basic.llama_sampler_init_dist(settings.seed));
 
     return chain;
+}
+
+// -----------------------------------------------------------------------------
+// Unit Tests
+
+test {
+    std.testing.refAllDecls(@This());
 }

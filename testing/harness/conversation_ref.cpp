@@ -24,7 +24,8 @@
 //     server's schema builds (server-schema.cpp:335 @620d2225c);
 //   - each piece is held back and cut at stop strings as `process_token`
 //     (server-context.cpp:1976 @620d2225c) does, then fed to the session
-//     and diffed with `compute_diffs` as `update_chat_msg`
+//     with the token each piece came from -- parsers match special tokens by
+//     id, so text alone leaves a `</think>` unseen -- and diffed with `compute_diffs` as `update_chat_msg`
 //     (server-task.cpp:159 @620d2225c) does;
 //   - the display is upstream's own `ui::assistant_turn` and `ui::show_error`
 //     (tools/cli/cli-ui.h @620d2225c) over `console`, included, not copied.
@@ -529,7 +530,7 @@ int main(int argc, char ** argv) {
         }
         common_sampler * smpl = common_sampler_init(model, sp);
 
-        std::string     text;     // slot.generated.text
+        common_chat_input text;   // slot.generated
         size_t          n_sent = 0;
         common_chat_msg msg_prv = session->msg();  // task_result_state::chat_msg
         std::string     content, reasoning;
@@ -539,9 +540,8 @@ int main(int argc, char ** argv) {
         {
             ui::assistant_turn a;
             // update_chat_msg and generate_completion's handling of the deltas.
-            auto update = [&](const std::string & added, bool is_partial) -> bool {
+            auto update = [&](const common_chat_input & chunk, bool is_partial) -> bool {
                 try {
-                    common_chat_input chunk(added);
                     common_chat_msg new_msg = is_partial ? session->feed(chunk) : session->finish(chunk);
                     if (!new_msg.empty()) {
                         auto diffs = common_chat_msg_diff::compute_diffs(msg_prv, new_msg);
@@ -576,21 +576,21 @@ int main(int argc, char ** argv) {
                 generated++;
 
                 const std::string token_str = common_token_to_piece(vocab, id, sp.preserved_tokens.count(id) != 0);
-                text += token_str;
+                text.append(token_str, id);
                 bool stopped = false;
-                if (validate_utf8(text) == text.size()) {
+                if (validate_utf8(text.text) == text.size()) {
                     size_t pos = std::min(n_sent, text.size());
-                    const std::string str_test = text.substr(pos);
+                    const std::string str_test = text.text.substr(pos);
                     bool send = true;
                     size_t stop_pos = find_stopping_strings(session->additional_stops(), str_test, token_str.size(), true);
                     if (stop_pos != std::string::npos) {
-                        text.erase(pos + stop_pos);
+                        text.truncate(pos + stop_pos);
                         stopped = true;
                     } else if (find_stopping_strings(session->additional_stops(), str_test, token_str.size(), false) != std::string::npos) {
                         send = false;
                     }
                     if (send && text.size() > n_sent) {
-                        const std::string added = text.substr(n_sent);
+                        const common_chat_input added = text.substr(n_sent);
                         n_sent = text.size();
                         if (!update(added, true)) { stop = REJECTED; break; }
                     }
@@ -603,7 +603,7 @@ int main(int argc, char ** argv) {
                 decoded.push_back(id);
                 batch = llama_batch_get_one(&id, 1);
             }
-            if (rc == 0 && !failed) update("", false);
+            if (rc == 0 && !failed) update({}, false);
         }
         common_sampler_free(smpl);
         if (rc != 0) break;

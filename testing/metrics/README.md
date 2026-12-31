@@ -96,3 +96,15 @@ Things each source cannot do, measured rather than assumed:
 a difference this run can claim.** The results file is `results/<stamp>.tsv`
 with a header recording commit, upstream commit, chip, macOS, power source
 and Low Power Mode; a battery run is not comparable to a mains run.
+
+## resources: one command, from outside
+
+`make resources` (from the root) builds `build/resources`, which runs any
+command and reports its peak memory, CPU and GPU use on stderr when it ends.
+`make benchmark` runs our `llama-cli` through it. It needs no root and no
+change to what it measures, so it compares whole binaries where the driver
+above compares libraries. `llama.cpp.zmake` has a copy,
+`zig/benchmark/resources.c`, for its own `make benchmark`: keep the two alike.
+
+A script's descendants are watched too; the report is of the process with the
+largest footprint. The averages cover the process's life, model load included.

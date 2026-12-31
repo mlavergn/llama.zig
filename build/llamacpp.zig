@@ -1141,7 +1141,10 @@ fn addVulkanPort(b: *std.Build, mod: *std.Build.Module, vk: Vulkan, shaders: Vul
 pub fn addVulkanLibraries(_: *std.Build, mod: *std.Build.Module, vulkan: ?Vulkan) void {
     const vk = vulkan orelse return;
     for (vk.lib_dirs) |dir| mod.addLibraryPath(.{ .cwd_relative = dir });
-    mod.linkSystemLibrary("vulkan", .{});
+    // Windows' loader is vulkan-1.dll, whose import library the Vulkan SDK
+    // ships as vulkan-1.lib.
+    const windows = if (mod.resolved_target) |target| target.result.os.tag == .windows else false;
+    mod.linkSystemLibrary(if (windows) "vulkan-1" else "vulkan", .{});
 }
 
 /// Flattens one Metal kernel and returns the assembly stub that embeds it.
